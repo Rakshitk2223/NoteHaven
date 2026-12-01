@@ -77,10 +77,14 @@ function upstream(opts: { tmdbDown?: boolean } = {}) {
       const media = (type: 'ANIME' | 'MANGA') => type === 'ANIME'
         ? [{ id: 16498, title: { english: 'Attack on Titan' }, format: 'TV', countryOfOrigin: 'JP', episodes: 25, coverImage: {}, startDate: { year: 2013 }, synonyms: [] },
            { id: 20958, title: { english: 'Attack on Titan Season 2' }, format: 'TV', countryOfOrigin: 'JP', episodes: 12, coverImage: {}, startDate: { year: 2017 }, synonyms: [] }]
-        : [{ id: 53390, title: { english: 'Attack on Titan' }, format: 'MANGA', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2009 }, synonyms: [] }];
+        : [{ id: 53390, title: { english: 'Attack on Titan' }, format: 'MANGA', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2009 }, synonyms: [] },
+           // A novel that slipped past the source filter: the comic leg must still drop it.
+           { id: 86000, title: { english: 'Attack on Titan: Before the Fall' }, format: 'NOVEL', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2011 }, synonyms: [] }];
+      const novels = [{ id: 86000, title: { english: 'Attack on Titan: Before the Fall' }, format: 'NOVEL', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2011 }, synonyms: [] }];
       const data: Record<string, unknown> = {};
       if (q.includes('anime: Page')) data.anime = { media: media('ANIME') };
       if (q.includes('comic: Page')) data.comic = { media: media('MANGA') };
+      if (q.includes('novel: Page')) data.novel = { media: novels };
       return res(200, { data });
     }
     if (source === 'tmdb') {
@@ -92,7 +96,10 @@ function upstream(opts: { tmdbDown?: boolean } = {}) {
         { media_type: 'person', id: 5, name: 'Someone' },
       ] });
     }
-    if (source === 'mangaupdates') return res(200, { results: [{ record: { series_id: 9, title: 'Attack on Titan', type: 'Manga' } }] });
+    if (source === 'mangaupdates') return res(200, { results: [
+      { record: { series_id: 9, title: 'Attack on Titan', type: 'Manga' } },
+      { record: { series_id: 10, title: 'Attack on Titan: Before the Fall', type: 'Novel' } },
+    ] });
     if (source === 'mangadex') return res(200, { data: [] });
     if (source === 'tvmaze') return res(200, [{ show: { id: 919, name: 'Attack on Titan', premiered: '2013-04-07', language: 'Japanese', status: 'Ended' } }]);
     return res(404, {});
@@ -166,6 +173,45 @@ describe('find (the add box, one call)', () => {
     await handleV2('find', url({ action: 'find', q: 'x', family: 'screen' }), {}, down.d as never);
     const r = await handleV2('find', url({ action: 'find', q: 'x', family: 'screen' }), {}, down.d as never);
     expect((await r.json()).cached).toBe(false);
+  });
+
+  it('novel leg: one AniList request (novel alias only), one MangaUpdates search, nothing else', async () => {
+    const u = upstream();
+    const r = await find(u.d as never, 'Attack on Titan', ['novel'], 6);
+    expect(count(u.calls, 'anilist')).toBe(1);
+    expect(count(u.calls, 'mangaupdates')).toBe(1);
+    expect(count(u.calls, 'tmdb') + count(u.calls, 'mangadex') + count(u.calls, 'tvmaze')).toBe(0);
+    const body = u.calls.find((c) => c.source === 'anilist')!.body!;
+    expect(body).toContain('format_in: [NOVEL]');
+    expect(body).not.toContain('comic: Page');
+    // MU can't be narrowed at the source here: a wider page, routed by type.
+    expect(JSON.parse(u.calls.find((c) => c.source === 'mangaupdates')!.body!).perpage).toBe(25);
+    expect(Object.keys(r.legs)).toEqual(['novel']);
+    expect(r.legs.novel!.candidates.map((c) => `${c.source}:${c.source_id}`)).toEqual(['anilist:86000', 'mangaupdates:10']);
+    expect(r.legs.novel!.candidates.every((c) => c.leg === 'novel' && c.kind === 'chapters' && c.medium === 'novel')).toBe(true);
+    expect(r.legs.novel!.sources.map((s) => s.source)).toEqual(['anilist', 'mangaupdates']);
+  });
+
+  it('comic leg never shows a novel, from any source; the AniList comic alias excludes NOVEL', async () => {
+    const u = upstream();
+    const r = await find(u.d as never, 'Attack on Titan', ['comic', 'novel'], 6);
+    expect(count(u.calls, 'anilist')).toBe(1); // both aliases in the same request
+    expect(count(u.calls, 'mangaupdates')).toBe(1);
+    expect(u.calls.find((c) => c.source === 'anilist')!.body).toContain('format_not_in: [NOVEL]');
+    expect(r.legs.comic!.candidates.some((c) => c.medium === 'novel')).toBe(false);
+    expect(r.legs.comic!.candidates.map((c) => `${c.source}:${c.source_id}`)).toEqual(['anilist:53390', 'mangaupdates:9']);
+    expect(r.legs.novel!.candidates).toHaveLength(2);
+  });
+
+  it('handleV2 find: family=novel answers (no 400); family=all stays the four legs', async () => {
+    const u = upstream();
+    const nov = await handleV2('find', new URL('https://x/?action=find&q=Attack%20on%20Titan&family=novel'), {}, u.d as never);
+    expect(nov.status).toBe(200);
+    expect(Object.keys((await nov.json()).legs)).toEqual(['novel']);
+    const all = await handleV2('find', new URL('https://x/?action=find&q=Attack%20on%20Titan&family=all'), {}, u.d as never);
+    expect(Object.keys((await all.json()).legs)).toEqual(['comic', 'anime', 'tv', 'film']);
+    const other = await handleV2('find', new URL('https://x/?action=find&q=a&family=other'), {}, u.d as never);
+    expect(other.status).toBe(400); // 'other' never searches
   });
 
   it('handleV2 find: legs or family required; unknown legs ignored', async () => {

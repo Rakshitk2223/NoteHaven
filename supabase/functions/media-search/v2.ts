@@ -677,7 +677,7 @@ export async function searchBatch(d: V2Deps, items: Array<{ q: string; type: TTy
 // ---------------------------------------------------------------------------
 // Find (the add box): any set of families in ONE call
 // ---------------------------------------------------------------------------
-// GET ?action=find&q&legs=comic,anime,tv,film | &family=all|comic|anime|screen
+// GET ?action=find&q&legs=comic,anime,tv,film,novel | &family=all|comic|anime|screen|novel
 //     [&country=CN][&limit=6]
 // Five upstream calls at most, whatever the legs: one aliased AniList request
 // (MANGA and ANIME pages together), one TMDB /search/multi (tv + movie), one
@@ -693,16 +693,27 @@ export async function searchBatch(d: V2Deps, items: Array<{ q: string; type: TTy
 // being guessed together. Every candidate carries `leg` and `kind`, beside its
 // own format, country and year, so the UI can group and label it.
 
-export type Leg = 'comic' | 'anime' | 'tv' | 'film';
-export const LEGS: readonly Leg[] = ['comic', 'anime', 'tv', 'film'];
-/** Sources per leg, in display order. */
+export type Leg = 'comic' | 'anime' | 'tv' | 'film' | 'novel';
+export const LEGS: readonly Leg[] = ['comic', 'anime', 'tv', 'film', 'novel'];
+/** Sources per leg, in display order. MangaDex has no novels. */
 export const LEG_SOURCES: Record<Leg, Source[]> = {
   comic: ['anilist', 'mangaupdates', 'mangadex'],
   anime: ['anilist', 'tmdb'],
   tv: ['tmdb', 'tvmaze'],
   film: ['tmdb'],
+  novel: ['anilist', 'mangaupdates'],
 };
-const FAMILY_LEGS: Record<string, readonly Leg[]> = { all: LEGS, comic: ['comic'], anime: ['anime'], screen: ['tv', 'film'] };
+// `all` is the add box's typeless search and stays the four it always was; a
+// novel is searched only when asked for (family=novel or legs=novel). The
+// families 'other' (no source fits) never call find.
+const FAMILY_LEGS: Record<string, readonly Leg[]> = {
+  all: ['comic', 'anime', 'tv', 'film'], comic: ['comic'], anime: ['anime'], screen: ['tv', 'film'], novel: ['novel'],
+};
+/** A light novel / web novel is the novel leg's, never the comic leg's (the mixing he saw). */
+const isNovel = (c: Candidate) => c.medium === 'novel';
+/** MangaUpdates search can't be narrowed to novels here (unverified filter), so a
+ *  wider page is asked for and routed by each record's own type. */
+const MU_NOVEL_PAGE = 25;
 /** How progress is counted: chapters | season + episode | done once. */
 type Kind = 'chapters' | 'episodes' | 'one-shot';
 
@@ -726,7 +737,7 @@ export interface FindCandidate extends Candidate {
 }
 
 const kindOf = (leg: Leg, c: Candidate): Kind =>
-  leg === 'comic' ? 'chapters' : leg === 'film' || c.format === 'Movie' ? 'one-shot' : 'episodes';
+  leg === 'comic' || leg === 'novel' ? 'chapters' : leg === 'film' || c.format === 'Movie' ? 'one-shot' : 'episodes';
 
 /** The formats that are a show's seasons; movies, OVAs and specials never fold. */
 const SEASON_FORMATS = new Set(['TV', 'TV Short', 'ONA']);
@@ -796,10 +807,13 @@ export function collapseFranchises(anilist: Candidate[], shows: Candidate[]): Ar
 }
 
 async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null) {
-  const want = (['comic', 'anime'] as const).filter((l) => legs.includes(l));
+  const want = (['comic', 'anime', 'novel'] as const).filter((l) => legs.includes(l));
   const cc = country ? ', countryOfOrigin: $c' : '';
+  // One request, one alias per leg. Novels are MANGA-typed on AniList, so the
+  // comic alias excludes them at the source and the novel alias asks only for them.
+  const filter = { comic: 'type: MANGA, format_not_in: [NOVEL]', anime: 'type: ANIME', novel: 'type: MANGA, format_in: [NOVEL]' };
   const pages = want.map((w) =>
-    `${w}: Page(perPage: $n) { media(search: $q, type: ${w === 'anime' ? 'ANIME' : 'MANGA'}, isAdult: false${cc}) { ...F } }`);
+    `${w}: Page(perPage: $n) { media(search: $q, ${filter[w]}, isAdult: false${cc}) { ...F } }`);
   const decl = ['$q: String', '$n: Int', ...(country ? ['$c: CountryCode'] : [])];
   const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
     method: 'POST',
@@ -811,7 +825,7 @@ async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
   });
   const data = await ok(res, 'anilist') as Loose;
   if (data?.errors && !data?.data) throw new Error(`anilist: ${String(data.errors?.[0]?.message ?? 'error').slice(0, 120)}`);
-  const out: Partial<Record<'comic' | 'anime', Candidate[]>> = {};
+  const out: Partial<Record<'comic' | 'anime' | 'novel', Candidate[]>> = {};
   for (const w of want) out[w] = ((data?.data?.[w]?.media || []) as Json[]).map(anilistCandidate).filter((c) => c.title);
   return out;
 }
@@ -836,7 +850,7 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
     const [al, tm, mu, md, tz] = await Promise.all([
       run(need.has('anilist'), () => aniListFind(dd, q, legs, limit, country)),
       run(need.has('tmdb'), () => tmdbMulti(dd, q)),
-      run(need.has('mangaupdates'), () => searchMangaUpdates(dd, q, limit, 0)),
+      run(need.has('mangaupdates'), () => searchMangaUpdates(dd, q, legs.includes('novel') ? MU_NOVEL_PAGE : limit, 0)),
       run(need.has('mangadex'), () => searchMangaDex(dd, q, limit)),
       run(need.has('tvmaze'), () => searchTVmaze(dd, q, limit)),
     ]);
@@ -857,8 +871,11 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
     const animeRows = tmdbRows.filter((r) => r.media_type === 'tv' && isAnimeShow(r));
     const movieRows = tmdbRows.filter((r) => r.media_type === 'movie');
 
+    const muRows = mu?.ok ? mu.value : [];
+    const notNovel = (cs: Candidate[] | undefined) => (cs ?? []).filter((c) => !isNovel(c));
     const fromSource: Record<Leg, Partial<Record<Source, Candidate[]>>> = {
-      comic: { anilist: take(alv.comic), mangaupdates: take(mu?.ok ? mu.value : []), mangadex: take(md?.ok ? md.value : []) },
+      comic: { anilist: take(notNovel(alv.comic)), mangaupdates: take(notNovel(muRows)), mangadex: take(notNovel(md?.ok ? md.value : [])) },
+      novel: { anilist: take((alv.novel ?? []).filter(isNovel)), mangaupdates: take(muRows.filter(isNovel)) },
       anime: { anilist: take(alv.anime), tmdb: take(animeRows.map(tmdbAnimeCandidate)) },
       tv: { tmdb: take(tvRows.map((r) => tmdbCandidate(r, 'tv'))), tvmaze: take(tz?.ok ? tz.value : []) },
       film: { tmdb: take(movieRows.map((r) => tmdbCandidate(r, 'movie'))) },
@@ -1221,14 +1238,14 @@ export async function handleV2(
     return json({ action, results: await searchBatch(d, items, limit) }, cors);
   }
 
-  // GET ?action=find&q&legs=comic,anime,tv,film (or family=all|comic|anime|screen)[&country][&limit]
+  // GET ?action=find&q&legs=comic,anime,tv,film,novel (or family=all|comic|anime|screen|novel)[&country][&limit]
   if (action === 'find') {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
     const legsParam = url.searchParams.get('legs');
     const legs: Leg[] = legsParam
       ? [...new Set(legsParam.split(',').map((l) => l.trim()).filter((l): l is Leg => (LEGS as readonly string[]).includes(l)))]
       : [...(FAMILY_LEGS[(url.searchParams.get('family') || 'all').toLowerCase()] ?? [])];
-    if (!q || !legs.length) return json({ action, error: 'q and at least one leg (comic, anime, tv, film) or a family are required' }, cors, 400);
+    if (!q || !legs.length) return json({ action, error: 'q and at least one leg (comic, anime, tv, film, novel) or a family are required' }, cors, 400);
     const cc = (url.searchParams.get('country') || '').trim().toUpperCase();
     const country = /^[A-Z]{2}$/.test(cc) ? cc : null;
     const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '6', 10) || 6, 1), 10);
