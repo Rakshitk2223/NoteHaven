@@ -876,6 +876,7 @@ export type Database = {
           kind: string
           media_id: number
           origin: string | null
+          part_key: string | null
           season: number | null
           to_value: number | null
           user_id: string
@@ -888,6 +889,7 @@ export type Database = {
           kind?: string
           media_id: number
           origin?: string | null
+          part_key?: string | null
           season?: number | null
           to_value?: number | null
           user_id?: string
@@ -900,6 +902,7 @@ export type Database = {
           kind?: string
           media_id?: number
           origin?: string | null
+          part_key?: string | null
           season?: number | null
           to_value?: number | null
           user_id?: string
@@ -1056,6 +1059,7 @@ export type Database = {
           latest_checked_at: string | null
           link_status: string
           linked_at: string | null
+          part_progress: Json | null
           platform: string | null
           rating: number | null
           reader_checked_at: string | null
@@ -1093,6 +1097,7 @@ export type Database = {
           latest_checked_at?: string | null
           link_status?: string
           linked_at?: string | null
+          part_progress?: Json | null
           platform?: string | null
           rating?: number | null
           reader_checked_at?: string | null
@@ -1130,6 +1135,7 @@ export type Database = {
           latest_checked_at?: string | null
           link_status?: string
           linked_at?: string | null
+          part_progress?: Json | null
           platform?: string | null
           rating?: number | null
           reader_checked_at?: string | null

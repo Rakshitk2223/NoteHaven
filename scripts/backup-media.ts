@@ -141,7 +141,7 @@ async function main() {
     const rows = await dumpTable(table);
     if (rows === null) {
       (manifest.tables as Record<string, unknown>)[table] = { not_set_up: true };
-      console.log(`  – ${table}: not set up yet (migration 29 not applied), skipped`);
+      console.log(`  – ${table}: not set up yet (its migration isn't pasted), skipped`);
       continue;
     }
     const json = JSON.stringify(rows, null, 2);
@@ -237,7 +237,8 @@ shasum -a 256 media_tracker.json
 `);
 
   console.log('\nManifest:');
-  for (const [t, info] of Object.entries(manifest.tables as Record<string, { rows: number; server_count: number | null; bytes: number; complete: boolean }>)) {
+  for (const [t, info] of Object.entries(manifest.tables as Record<string, { rows: number; server_count: number | null; bytes: number; complete: boolean; not_set_up?: boolean }>)) {
+    if (info.not_set_up) { console.log(`  – ${t.padEnd(16)} not set up yet (skipped)`); continue; }
     const kb = (info.bytes / 1024).toFixed(0);
     const mark = info.complete ? '✓' : '✗';
     console.log(`  ${mark} ${t.padEnd(16)} ${String(info.rows).padStart(6)} rows  ${kb.padStart(7)} KB  (server: ${info.server_count})`);
