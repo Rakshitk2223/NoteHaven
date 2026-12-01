@@ -105,7 +105,8 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
           void queryClient.invalidateQueries({ queryKey: ['mediaRails'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['mediaItems'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['mediaWall'], refetchType: 'none' });
-          void queryClient.invalidateQueries({ queryKey: ['mediaHistory'] });
+          // History refreshes once its row is in (the insert runs after the write, on its own).
+          void (out.logged ?? Promise.resolve()).then(() => queryClient.invalidateQueries({ queryKey: ['mediaHistory'] }));
           // Logged past what the source said (S3 when it lists two): ask it now, never block.
           if (out.confirmed && opts.kind !== 'undo') {
             try { checkAfterWrite(item as unknown as Parameters<typeof checkAfterWrite>[0], out.confirmed); } catch { /* a check never fails a write */ }

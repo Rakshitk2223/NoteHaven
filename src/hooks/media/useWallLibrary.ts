@@ -29,7 +29,33 @@ const WALL_COLS = [
 
 export type WallRow = MediaItem & { last_activity_at?: string | null; latest_checked_at?: string | null };
 
+/** The whole load (session read included) gives up after this: the error + Retry shows within 10 s. */
+export const WALL_DEADLINE_MS = 9000;
+
+/** `p`, or a TimeoutError after `ms` (pure helper; exported for tests). */
+export function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(Object.assign(new Error('Timed out'), { name: 'TimeoutError' })), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+export const isTimeout = (e: unknown): boolean => {
+  const n = (e as { name?: string } | null)?.name;
+  return n === 'TimeoutError' || n === 'AbortError';
+};
+
+/**
+ * No automatic retry: a retry after a fast failure could run a second 9 s load
+ * and push the error past 10 s. His Retry button is one tap away.
+ */
+export const wallRetry = (_failures: number, _e: unknown): boolean => false;
+
 async function loadWall(): Promise<WallRow[]> {
+  return withDeadline(loadWallRows(), WALL_DEADLINE_MS);
+}
+
+async function loadWallRows(): Promise<WallRow[]> {
   const { data: { session } } = await supabase.auth.getSession();
   const uid = session?.user?.id;
   if (!uid) return [];
@@ -54,7 +80,7 @@ export function useWallLibrary() {
   useEffect(() => { setCustomTypes(toTypeDefs(categories.data ?? [])); }, [categories.data]);
 
   // One quick retry, then he gets the error and a Retry button (not a long silent wait).
-  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall, retry: 1, retryDelay: 800 });
+  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall, retry: wallRetry });
   const ownNames = useMemo(() => (categories.data ?? []).map((c) => c.name), [categories.data]);
   return {
     items: wall.data ?? [],

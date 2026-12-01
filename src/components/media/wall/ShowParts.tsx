@@ -75,7 +75,10 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   // He's shown on his own season's part, but the entry still points at another: offer once to point it there.
   const li = linkedIndex(views, cursor);
   const linkedView = li >= 0 ? views[li] : null;
-  const offerRelink = !!mine && !!linkedView && li !== at && mine.source === 'anilist' && !asked(item.id);
+  // Only for REAL progress (a season and an episode he logged) that contradicts the linked part: never for a
+  // not-started entry, never with a blank number, never to re-point a correct link.
+  const realProgress = (item.current_season ?? 0) >= 1 && (item.current_episode ?? 0) >= 1;
+  const offerRelink = realProgress && !!mine && !!linkedView && li !== at && mine.source === 'anilist' && !asked(item.id);
 
   const refresh = () => { void qc.invalidateQueries({ queryKey: WALL_KEY }); void qc.invalidateQueries({ queryKey: ['mediaHistory'] }); };
 
@@ -157,7 +160,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
       )}
 
       <div className="flex flex-col gap-1">
-        <h3 className="text-xl font-bold text-foreground">{mine ? `${mine.label} · ${episodeLine(mine, ep)}` : `Season ${item.current_season ?? 1} · Episode ${ep}`}</h3>
+        <h3 className="text-xl font-bold text-foreground">{mine ? `${mine.label} · ${episodeLine(mine, ep)}` : `Season ${item.current_season ?? 1} · ${episodeLine(null, ep)}`}</h3>
         {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
         {ahead && <p className="text-sm text-muted-foreground">The source doesn’t list this season yet. You added it, so nothing is blocked.</p>}
         {ambiguous && views.length > 0 && <p className="text-sm font-medium text-foreground">Pick the part you’re on</p>}
@@ -167,7 +170,9 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
         <button type="button" disabled={busy || ep <= 0} onClick={() => onStep(item, -1)} aria-label="One less" className={cn(stepBtn, 'w-14 border-border-strong bg-secondary text-muted-foreground')}>
           <Minus className="h-5 w-5" />
         </button>
-        <span className={cn(stepBtn, 'border-border-strong bg-secondary text-foreground')}>S{item.current_season ?? 1} · E{ep}</span>
+        <span className={cn(stepBtn, 'border-border-strong bg-secondary text-foreground')}>
+          {mine && mine.kind !== 'season' ? mine.label : `S${item.current_season ?? 1}`} · {ep > 0 ? `E${ep}` : 'not started'}
+        </span>
         {atEnd && next ? (
           <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" disabled={busy || !!working} onClick={() => void moveTo(next, 1)}>
             {working === next.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Play className="h-4 w-4" aria-hidden="true" /> Start {next.label}</>}

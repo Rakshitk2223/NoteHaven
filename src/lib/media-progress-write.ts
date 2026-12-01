@@ -110,6 +110,8 @@ export interface CasWriteOutcome {
   wrote: boolean;
   /** The last position the server confirmed, or null if it was never read or written. */
   confirmed: ProgressPosition | null;
+  /** The History insert (never awaited by the write): settle it to refresh History views. Never rejects. */
+  logged?: Promise<void>;
 }
 
 /**
@@ -142,8 +144,9 @@ export async function casProgressWrite(
     const { data, error } = await q.select('id');
     if (error) throw error;
     if (data && data.length > 0) {
-      void appendProgressLog(item, base, after, opts.kind ?? 'log', opts.origin);
-      return { result, wrote: true, confirmed: after };
+      // History never blocks progress: the insert runs on its own; the caller may wait on it to refresh History.
+      const logged = appendProgressLog(item, base, after, opts.kind ?? 'log', opts.origin);
+      return { result, wrote: true, confirmed: after, logged };
     }
     // Lost the race: read what the server holds now.
     const { data: row, error: readErr } = await supabase

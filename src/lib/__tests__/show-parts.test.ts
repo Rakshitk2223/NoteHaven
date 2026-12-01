@@ -190,3 +190,34 @@ describe('showFacts: what he is getting, never a wrong total', () => {
     expect(showFacts([1, 2, 3, 4, 5].map((n) => part('ONA', `[audit] Sky Song ${n}`, 26)), 5)).toBe('5 seasons · 130 episodes');
   });
 });
+
+describe('an entry linked to an OVA / special / film', () => {
+  o = 0;
+  const WITH_OVA = [part('TV', '[audit] S1', 12), part('OVA', '[audit] The OVA', 2), part('TV', '[audit] S2', 12)];
+  it('Plan to Watch, not started, linked to the OVA: the OVA is his, nothing mapped onto Season 1', () => {
+    const c = { current_season: null, current_episode: 0, linkedKey: WITH_OVA[1].key };
+    const v = partViews(WITH_OVA, c, null);
+    expect(cursorPart(v, c)?.label).toBe('OVA');
+    expect(v.map((x) => [x.label, x.watched, x.state])).toEqual([
+      ['Season 1', 0, 'available'], ['OVA', 0, 'current'], ['Season 2', 0, 'available'],
+    ]);
+    expect(episodeLine(cursorPart(v, c), 0)).toBe('not started');
+  });
+  it('two episodes into the OVA: still the OVA, still nothing implied about the seasons', () => {
+    const c = { current_season: 1, current_episode: 2, linkedKey: WITH_OVA[1].key };
+    const v = partViews(WITH_OVA, c, null);
+    expect(cursorPart(v, c)?.label).toBe('OVA');
+    expect(v[0].state).toBe('available');
+  });
+  it('his season number says a later season: his number wins over the OVA link', () => {
+    const c = { current_season: 2, current_episode: 3, linkedKey: WITH_OVA[1].key };
+    expect(cursorPart(partViews(WITH_OVA, c, null), c)?.label).toBe('Season 2');
+  });
+});
+
+describe('episode 0 never reads "Episode 0"', () => {
+  it('not started', () => {
+    expect(episodeLine({ episodes: 12 }, 0)).toBe('not started');
+    expect(episodeLine(null, 0)).toBe('not started');
+  });
+});

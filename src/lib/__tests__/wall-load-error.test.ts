@@ -1,12 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
-const { wallLoadError } = await import('@/hooks/media/useWallLibrary');
+const { wallLoadError, withDeadline, wallRetry, WALL_DEADLINE_MS } = await import('@/hooks/media/useWallLibrary');
 
 describe('wallLoadError (never a raw "TypeError: Failed to fetch")', () => {
   it('plain words for a dead network, a timeout, and anything else', () => {
     expect(wallLoadError(new TypeError('Failed to fetch'))).toBe('Couldn’t reach NoteHaven. Check the connection and try again.');
     expect(wallLoadError(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }))).toBe('Your library took too long to load. Check the connection and try again.');
     expect(wallLoadError(new Error('permission denied for table'))).toBe('Couldn’t load your library. Try again.');
+  });
+});
+
+describe('the load gives up in time (error + Retry within 10 s)', () => {
+  it('a hung load rejects with a TimeoutError at the deadline', async () => {
+    vi.useFakeTimers();
+    const p = withDeadline(new Promise(() => {}), WALL_DEADLINE_MS);
+    const caught = p.catch((e) => e);
+    vi.advanceTimersByTime(WALL_DEADLINE_MS);
+    expect(await caught).toMatchObject({ name: 'TimeoutError' });
+    vi.useRealTimers();
+    expect(WALL_DEADLINE_MS).toBeLessThanOrEqual(10_000);
+  });
+  it('a fast answer passes through', async () => {
+    expect(await withDeadline(Promise.resolve(3), 50)).toBe(3);
+  });
+  it('no automatic retry: the error + Retry shows after one load at most (≤ 9 s)', () => {
+    expect(wallRetry(0, new TypeError('Failed to fetch'))).toBe(false);
+    expect(wallRetry(0, Object.assign(new Error('x'), { name: 'TimeoutError' }))).toBe(false);
   });
 });

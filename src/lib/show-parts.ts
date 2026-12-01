@@ -108,6 +108,9 @@ export function cursorIndex(parts: readonly ShowPart[], cursor: Cursor): number 
   if (cursor.linkedKey) {
     const l = parts.findIndex((p) => p.key === cursor.linkedKey);
     if (l >= 0 && tv.indexOf(l) === s - 1 && fits(l)) return l;
+    // Linked to an OVA / special / film: that IS his entry (nothing is mapped onto Season 1),
+    // unless his own season number says he's in a later season.
+    if (l >= 0 && kinds[l] !== 'season' && (cursor.current_season ?? 1) <= 1) return l;
   }
   const nth = tv[s - 1];
   return nth !== undefined && fits(nth) ? nth : -1;
@@ -143,8 +146,9 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     let watched: number;
     if (has) watched = Math.max(0, Math.floor(stored![p.key]));
     else if (isCursor) watched = myEp;
-    // Only a SEASON before his part is implied done (never a film / special / OVA / ONA, never after him).
-    else if (before && fits && kind === 'season') watched = total ?? 0;
+    // Only a SEASON before his part is implied done (never a film / special / OVA / ONA, never after him),
+    // and only when his part is itself a season (an entry for an OVA says nothing about the seasons).
+    else if (before && fits && kind === 'season' && kinds[at] === 'season') watched = total ?? 0;
     // Ambiguous (no part for him): seasons numbered below HIS season are still behind him.
     else if (at < 0 && kind === 'season' && season! < mySeason) watched = total ?? 0;
     else watched = 0;
@@ -155,15 +159,16 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     else if (total != null && total > 0 && watched >= total) state = 'done';
     else if (watched > 0) state = 'current';
     else if (before && fits && (has || kind !== 'season')) state = 'skipped';
-    else if (before && fits && kind === 'season') state = 'done'; // implied, total unknown
+    else if (before && fits && kind === 'season' && kinds[at] === 'season') state = 'done'; // implied, total unknown
     else if (at < 0 && kind === 'season' && season! < mySeason) state = 'done';
     else state = 'available';
     return { ...p, kind, label, season, watched, state, stored: has };
   });
 }
 
-/** "Episode 7 of 12" only when the part's total is known and fits; else "Episode 7" (pure). */
+/** "Episode 7 of 12" only when the part's total is known and fits; else "Episode 7"; 0 is "not started" (pure). */
 export function episodeLine(part: Pick<PartView, 'episodes'> | null, episode: number): string {
+  if (episode <= 0) return 'not started';
   const total = part?.episodes;
   return total != null && total >= episode ? `Episode ${episode} of ${total}` : `Episode ${episode}`;
 }

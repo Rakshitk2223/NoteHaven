@@ -107,3 +107,13 @@ describe('casProgressWrite (the one progress writer)', () => {
     expect(logs[0]).toMatchObject({ origin: 'tachimanga', from_value: 10, to_value: 40 });
   });
 });
+
+describe('History refreshes after its row is in', () => {
+  it('the write hands back the log insert; once it settles, the History row exists', async () => {
+    rows.set(1, chapterRow(20));
+    const out = await casProgressWrite(item, posOf(chapterRow(20)), plus(1), { explicit: false });
+    expect(out.logged).toBeInstanceOf(Promise);
+    await out.logged;
+    expect(logs).toEqual([expect.objectContaining({ media_id: 1, field: 'current_chapter', from_value: 20, to_value: 21 })]);
+  });
+});
