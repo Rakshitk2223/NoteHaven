@@ -86,7 +86,10 @@ export function useMediaDoor() {
     if (!field) return null;
     const now = item[field] ?? 0;
     patch(item.id, { [field]: 'set' in change ? change.set : now + change.delta });
-    return settle(item, await apply(item, field, change, { bounds: boundsFor(item, null) }));
+    const r = settle(item, await apply(item, field, change, { bounds: boundsFor(item, null) }));
+    // Not saved (offline, an error): the door shows the number the database still holds, at once.
+    if (!r) patch(item.id, { [field]: now });
+    return r;
   }, [apply, patch, settle]);
 
   const plusOne = useCallback((item: MediaItem) => update(item, { delta: 1 }), [update]);

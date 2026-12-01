@@ -37,7 +37,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
   const stop = useRef(false);
   const firstRun = runsSoFar() === 0;
 
-  const start = async () => {
+  const start = async (limit?: number) => {
     if (running || !queue.length || !gate.check()) return;
     setRunning(true);
     setResult(null);
@@ -53,7 +53,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
         newBatchId,
         cancelled: () => stop.current,
         onProgress: setProgress,
-      }, { firstRun });
+      }, { firstRun, limit });
       countRun();
       setResult(out);
     } catch (e) {
@@ -115,9 +115,17 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
             <Square className="h-4 w-4" aria-hidden="true" /> Stop after this step
           </Button>
         ) : queue.length > 0 && (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={!gate.backedUp} onClick={() => void start()}>
-            <ImageDown className="h-4 w-4" aria-hidden="true" /> {result ? 'Run again' : `Move ${queue.length.toLocaleString()} covers`}
-          </Button>
+          <div className="flex gap-2">
+            {/* The same path on five titles first: copy, save over the same picture, one journal batch, Undo. */}
+            {queue.length > 5 && (
+              <Button type="button" variant="outline" className="h-12" disabled={!gate.backedUp} onClick={() => void start(5)}>
+                Try 5 first
+              </Button>
+            )}
+            <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={!gate.backedUp} onClick={() => void start()}>
+              <ImageDown className="h-4 w-4" aria-hidden="true" /> {result ? `Move the rest (${result.left.toLocaleString()})` : `Move ${queue.length.toLocaleString()} covers`}
+            </Button>
+          </div>
         )}
       </DialogContent>
     </Dialog>

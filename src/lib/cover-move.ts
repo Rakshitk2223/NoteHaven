@@ -90,8 +90,13 @@ export interface CoverMoveOutcome extends CoverMoveProgress {
   hostsStopped: string[];
 }
 
-export async function runCoverMove<T extends CoverMoveRow>(rows: readonly T[], deps: CoverMoveDeps, opts: { firstRun?: boolean } = {}): Promise<CoverMoveOutcome> {
-  const queue = coverMoveQueue(rows);
+/**
+ * `limit` ("Try 5 first"): only the first N of the usual order, through the
+ * exact same path (copy, setCovers with expect, one journal batch, Undo).
+ */
+export async function runCoverMove<T extends CoverMoveRow>(rows: readonly T[], deps: CoverMoveDeps, opts: { firstRun?: boolean; limit?: number } = {}): Promise<CoverMoveOutcome> {
+  const all = coverMoveQueue(rows);
+  const queue = opts.limit != null && opts.limit > 0 ? all.slice(0, opts.limit) : all;
   const batchId = deps.newBatchId();
   const out: CoverMoveOutcome = { total: queue.length, done: 0, moved: 0, skipped: 0, batchId: null, stopped: null, left: queue.length, hostsStopped: [] };
   const tried = new Map<string, number>();
@@ -141,7 +146,7 @@ export async function runCoverMove<T extends CoverMoveRow>(rows: readonly T[], d
     emit();
     if (stop) { out.stopped = stop; break; }
   }
-  // Everything not moved is still outside (a skipped one too): the next run selects it again.
-  out.left = queue.length - out.moved;
+  // Everything not moved is still outside (a skipped one too, and what a limited run didn't reach).
+  out.left = all.length - out.moved;
   return out;
 }

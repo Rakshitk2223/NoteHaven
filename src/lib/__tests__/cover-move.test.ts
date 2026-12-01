@@ -104,3 +104,15 @@ describe('runCoverMove', () => {
     expect(await runCoverMove([row(), row()], h.d)).toMatchObject({ moved: 0, skipped: 2, left: 2, batchId: null });
   });
 });
+
+describe('Try 5 first', () => {
+  it('moves only the first five of the usual order, through the same path, and says how many are left', async () => {
+    const rows = Array.from({ length: 12 }, (_, k) => row({ status: k < 3 ? 'Reading' : 'Completed', updated_at: `2026-11-${String(10 + k).padStart(2, '0')}T00:00:00Z` }));
+    const h = deps(() => ({ url: OWN }));
+    const out = await runCoverMove(rows, h.d, { limit: 5 });
+    expect(h.copied.flat()).toHaveLength(5);
+    // the same order as a full run: the Reading ones (most recent first) lead
+    expect(h.saved.map((s) => s.id)).toEqual(coverMoveQueue(rows).slice(0, 5).map((r) => r.id));
+    expect(out).toMatchObject({ total: 5, moved: 5, left: 7, stopped: null, batchId: 'batch-1' });
+  });
+});

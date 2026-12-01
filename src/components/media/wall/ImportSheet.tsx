@@ -179,7 +179,11 @@ function Done({ summary, outcome, undone, onUndo, onDone }: {
         <span className="grid h-11 w-11 place-items-center rounded-xl bg-success/15 text-success"><Check className="h-5 w-5" aria-hidden="true" /></span>
         <div>
           <DialogTitle className="pr-12 text-xl font-bold text-foreground">{undone ? 'Import undone' : 'Import done'}</DialogTitle>
-          <DialogDescription>{summary.ignored.never ? `${summary.ignored.never} never imported` : 'Your list matches the backup'}</DialogDescription>
+          <DialogDescription>
+            {[summary.ignored.never ? `${summary.ignored.never} never imported` : null,
+              // "matches" only when nothing was added or updated.
+              !outcome.added && !outcome.updated ? 'Your list matches the backup' : null].filter(Boolean).join(' · ') || ' '}
+          </DialogDescription>
         </div>
       </div>
       <Counts items={[

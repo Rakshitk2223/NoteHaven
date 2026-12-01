@@ -27,6 +27,7 @@ import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 import { barPercent, heroActions, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
+import { failedText } from '@/hooks/media/progress-runner';
 import { ShowParts } from './ShowParts';
 import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
 import { pickCover } from '@/components/media/cover-row';
@@ -112,7 +113,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     if (error || !data?.length) {
       qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: from } : i)));
       void qc.invalidateQueries({ queryKey: WALL_KEY });
-      toast({ title: 'Couldn’t change the status', description: error?.message ?? 'It changed since.', variant: 'destructive' });
+      toast({
+        title: error ? failedText(typeof navigator !== 'undefined' && navigator.onLine === false) : 'Couldn’t change the status',
+        description: error ? 'The status is as it was.' : 'It changed since.',
+        variant: 'destructive',
+      });
       return false;
     }
     return true;
