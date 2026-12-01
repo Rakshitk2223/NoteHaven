@@ -88,7 +88,22 @@ describe('fromFind', () => {
       source: 'anilist', source_id: '11', url: 'al/11', cover: 's1art', title: '[audit] Show',
       alt_titles: ['[audit] Show Season 2'], structure: { source: 'tmdb', source_id: '900' }, seasons: 2,
     });
+    expect(fromFind(show).parts?.map((p) => p.source_id)).toEqual(['11', '12']); // "2 parts inside"
     expect(fromFind({ ...show, parts: [{ ...show.parts![0], cover: null }] }).cover).toBe('poster');
+  });
+  it('an AniList show row (seasons with their own names attached by AniList links) keeps its parts; a TMDB twin gives the structure', () => {
+    const part = (id: string, order: number, title: string) => ({ key: `anilist:${id}`, order, source: 'anilist' as const, source_id: id, title, year: 2020 + order, episodes: 12, format: 'TV', status: 'completed' as const, cover: null, url: null });
+    const row = fc({
+      source: 'anilist', source_id: '21', title: '[audit] First Name', medium: 'anime', format: 'TV', leg: 'anime', kind: 'episodes',
+      parts: [part('21', 1, '[audit] First Name'), part('22', 2, '[audit] A Different Second Name'), part('23', 3, '[audit] Third: Subtitle')],
+      parts_seen: 3, parts_total: null, also: [{ source: 'tmdb', source_id: '777' }],
+    });
+    const out = fromFind(row);
+    expect(out).toMatchObject({ source: 'anilist', source_id: '21', seasons: 3, structure: { source: 'tmdb', source_id: '777' } });
+    expect(out.parts?.map((p) => p.key)).toEqual(['anilist:21', 'anilist:22', 'anilist:23']);
+    expect(out).not.toHaveProperty('parts_seen');
+    // no TMDB twin: parts, no structure
+    expect(fromFind({ ...row, also: undefined })).not.toHaveProperty('structure');
   });
   it('a TMDB anime show with no parts is a plain TMDB pick (no structure needed)', () => {
     expect(fromFind(fc({ source: 'tmdb', source_id: '5', medium: 'anime', leg: 'anime' }))).toMatchObject({ source: 'tmdb', source_id: '5' });

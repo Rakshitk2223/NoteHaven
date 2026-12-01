@@ -304,6 +304,8 @@ export interface ShowExtras {
   structure?: StructureLink | null;
   /** A collapsed show: how many seasons (entries) it folded. */
   seasons?: number;
+  /** A collapsed show's parts (seasons, specials, films), for "N parts inside". */
+  parts?: FindPart[];
 }
 
 export interface TypelessSearchAdapter {
@@ -352,14 +354,23 @@ export const fanOutSearch: TypelessSearchAdapter = {
 
 /** A `find` part: an AniList entry a TMDB anime show absorbed (oldest first). */
 export interface FindPart {
-  source: 'anilist'; source_id: string; title: string; year: number | null; episodes: number | null;
+  /** Stable across walks: 'anilist:<id>' or 'tmdb:s<n>' (part progress is keyed on it). Absent from older edges. */
+  key?: string;
+  /** 1-based release order within the show. */
+  order?: number;
+  source: MediaSource; source_id: string; title: string; year: number | null; episodes: number | null;
   format: string | null; status: SourceStatus | null; cover: string | null; url: string | null;
 }
-/** A `find` candidate: today's Candidate + its leg and kind (+ parts on a collapsed anime show). */
+/** A `find` candidate: today's Candidate + its leg and kind (+ parts on a show that folded its seasons). */
 export type FindCandidate = Omit<Candidate, 'fit'> & {
   leg: SearchLeg;
   kind: 'chapters' | 'episodes' | 'one-shot';
   parts?: FindPart[];
+  /** How many parts the search page held; parts_total only when it provably saw the whole franchise. */
+  parts_seen?: number;
+  parts_total?: number | null;
+  /** The same show listed by another source, merged into this row. */
+  also?: Array<{ source: MediaSource; source_id: string }>;
 };
 type FindSource = { source: MediaSource; state: SourceState; count: number; reason?: string; retry_after?: number };
 type FindBody = {
@@ -375,9 +386,15 @@ type FindBody = {
  * link will actually save: the first season's cover, else the show's poster.
  */
 export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras {
-  const { leg: _leg, kind: _kind, parts, ...base } = c;
-  const first = parts?.[0];
-  if (!first || c.source !== 'tmdb') return base;
+  const { leg: _leg, kind: _kind, parts, parts_seen: _seen, parts_total: _total, also, ...base } = c;
+  const first = parts?.find((p) => p.source === 'anilist') ?? parts?.[0];
+  if (!first || !parts?.length) return base;
+  if (c.source !== 'tmdb') {
+    // An AniList show row with its seasons attached through AniList's own links;
+    // a TMDB twin merged into it gives the seasons and airing (structure).
+    const tv = also?.find((a) => a.source === 'tmdb' || a.source === 'tvmaze');
+    return { ...base, parts, seasons: parts.length, ...(tv ? { structure: { source: tv.source as 'tmdb' | 'tvmaze', source_id: tv.source_id } } : {}) };
+  }
   return {
     ...base,
     source: 'anilist',
@@ -387,6 +404,7 @@ export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras 
     alt_titles: [...new Set([...base.alt_titles, ...parts!.map((p) => p.title)].filter((t) => t && t !== base.title))],
     structure: { source: 'tmdb', source_id: c.source_id },
     seasons: parts!.length,
+    parts,
   };
 }
 
