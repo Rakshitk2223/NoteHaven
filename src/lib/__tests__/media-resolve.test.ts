@@ -317,7 +317,8 @@ describe('createResolver', () => {
       expect(h.searched).toEqual([]);
       expect(h.resolver.getProgress()).toMatchObject({ state: 'idle', runningElsewhere: true });
     } finally {
-      if (desc) Object.defineProperty(globalThis, 'navigator', desc);
+      // Put back exactly what was there (Node 20 has no navigator of its own: delete ours).
+      if (desc) Object.defineProperty(globalThis, 'navigator', desc); else delete (globalThis as { navigator?: unknown }).navigator;
     }
   });
 });

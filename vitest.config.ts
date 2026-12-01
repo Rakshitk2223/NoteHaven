@@ -10,5 +10,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'supabase/functions/**/*.test.ts'],
     environment: 'node',
+    // The same Web Locks on Node 20 (CI, .nvmrc) as on Node 24: see the file.
+    setupFiles: ['src/test/web-locks.ts'],
   },
 });
