@@ -151,8 +151,14 @@ const queryWords = (q: string): string[] => foldTitle(q).split(' ').filter(Boole
 const ms = (s: string | null | undefined): number => (s ? Date.parse(s) || 0 : 0);
 
 /** When the title last changed for him: a new chapter out, or his own tap. */
-export const updatedAt = (i: WallItem): number =>
-  Math.max(ms(i.latest_changed_at), ms(i.last_activity_at), ms(i.updated_at), ms(i.created_at));
+/**
+ * "Recently updated" = what HE did lately: last_activity_at (written only by his
+ * own progress, part and status changes and the reader import's real chapter
+ * changes), else when he added it. Never updated_at: bookkeeping (a cover move,
+ * a link refresh, the update pass, a category move) bumps that on hundreds of
+ * rows and would reorder his wall.
+ */
+export const updatedAt = (i: WallItem): number => ms(i.last_activity_at) || ms(i.created_at);
 
 const byTitle = (a: WallItem, b: WallItem) =>
   a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || a.id - b.id;
@@ -222,8 +228,9 @@ export function recentStrip<T extends WallItem>(items: readonly T[], ctx: WallCo
     .slice(0, max);
   const seen = new Set(fresh.map((i) => i.id));
   const touched = items
-    .filter((i) => !seen.has(i.id) && ms(i.last_activity_at ?? i.updated_at) > 0)
-    .sort((a, b) => ms(b.last_activity_at ?? b.updated_at) - ms(a.last_activity_at ?? a.updated_at) || byTitle(a, b))
+    // "Touched" is his own activity only (never a bookkeeping write, never just being added long ago).
+    .filter((i) => !seen.has(i.id) && ms(i.last_activity_at) > 0)
+    .sort((a, b) => ms(b.last_activity_at) - ms(a.last_activity_at) || byTitle(a, b))
     .slice(0, Math.max(0, max - fresh.length));
   return [
     ...fresh.map((item) => ({ item, reason: signal.get(item.id)! })),

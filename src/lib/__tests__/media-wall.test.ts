@@ -59,8 +59,14 @@ describe('sorts', () => {
   const c = item('[audit] Charlie 10', { created_at: day(20), updated_at: day(3) });
   const d = item('[audit] Charlie 9', { created_at: day(40) });
   const lib = [a, b, c, d];
-  it('recently updated: a new chapter or his own tap, newest first', () => {
-    expect(titles(wallView(lib, f({ sort: 'updated' })))).toEqual(['[audit] Bravo', '[audit] Charlie 10', '[audit] Alpha', '[audit] Charlie 9']);
+  it('recently updated: HIS activity, else when he added it; never updated_at or a source change', () => {
+    expect(titles(wallView(lib, f({ sort: 'updated' })))).toEqual(['[audit] Alpha', '[audit] Bravo', '[audit] Charlie 10', '[audit] Charlie 9']);
+  });
+  it('a cover move (updated_at bumped on hundreds of rows) does not change the order', () => {
+    const before = titles(wallView(lib, f({ sort: 'updated' })));
+    const moved = lib.map((x) => ({ ...x, updated_at: day(0) }));
+    expect(titles(wallView(moved, f({ sort: 'updated' })))).toEqual(before);
+    expect(recentStrip(moved, { now: NOW }).map((s) => s.item.title)).toEqual(recentStrip(lib, { now: NOW }).map((s) => s.item.title));
   });
   it('recently added', () => {
     expect(titles(wallView(lib, f({ sort: 'added' })))).toEqual(['[audit] Bravo', '[audit] Charlie 10', '[audit] Alpha', '[audit] Charlie 9']);
@@ -87,8 +93,9 @@ describe('recentStrip', () => {
     const caught = item('[audit] Caught Up', { latest_changed_at: day(2) });
     const parked = item('[audit] Parked', { status: 'On Hold', latest_changed_at: day(1) });
     const touched = item('[audit] Touched', { last_activity_at: day(0.5) });
-    const touched2 = item('[audit] Touched Earlier', { updated_at: day(2) });
-    const lib = [old, touched2, parked, caught, touched, fresh];
+    const touched2 = item('[audit] Touched Earlier', { last_activity_at: day(2) });
+    const coverMoved = item('[audit] Cover Moved', { updated_at: day(0) }); // bookkeeping: never "touched"
+    const lib = [old, touched2, parked, caught, touched, fresh, coverMoved];
     const behind = (i: WallItem) => (i.id === caught.id ? 0 : 4);
     const strip = recentStrip(lib, { now: NOW, behindOf: behind }, 3);
     expect(strip.map((s) => [s.item.title, s.reason])).toEqual([
