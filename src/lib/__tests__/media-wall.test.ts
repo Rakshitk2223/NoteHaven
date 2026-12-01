@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, agoText, categoryChips, foldTitle, recentStrip, updateTruth, wallSignal, wallView, type WallFilter, type WallItem,
+  DEFAULT_WALL_FILTER, agoText, categoryChips, latestBy, foldTitle, recentStrip, updateTruth, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
 afterEach(() => setCustomTypes([]));
@@ -165,5 +165,15 @@ describe('updateTruth (item 5)', () => {
     expect(agoText(NOW - 30 * 3600_000, NOW)).toBe('yesterday');
     expect(agoText(NOW - 9 * 86400_000, NOW)).toBe('9 d ago');
     expect(agoText(NOW + 5000, NOW)).toBe('just now');
+  });
+});
+
+describe('latestBy', () => {
+  it('the import when its chapter is the higher one; the source otherwise; nothing for shows', () => {
+    expect(latestBy({ type: 'Manhwa', reader_latest_chapter: 136, last_known_latest_chapter: 134 })).toBe('the import');
+    expect(latestBy({ type: 'Manhwa', reader_latest_chapter: 130, last_known_latest_chapter: 134 })).toBe('the source');
+    expect(latestBy({ type: 'Manhwa', reader_latest_chapter: 12 })).toBe('the import');
+    expect(latestBy({ type: 'Manhwa' })).toBeNull();
+    expect(latestBy({ type: 'Anime', reader_latest_chapter: 12 })).toBeNull();
   });
 });

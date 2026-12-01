@@ -22,7 +22,7 @@ import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaIt
 import { originLabel } from '@/components/media/history-labels';
 import { checkTitleOnOpen, walkPartsOnOpen } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
-import { updateTruth, agoText } from '@/lib/media-wall';
+import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 import { barPercent, heroActions, posterLabel } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
@@ -156,7 +156,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                 {truth.kind === 'checking' ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   : truth.canLink ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                   : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-                <span>{truth.text}</span>
+                <span>{truth.text}{truth.kind === 'checked' && latestBy(item) ? ` · updated by ${latestBy(item)}` : ''}</span>
               </div>
             </DialogDescription>
             {truth.canLink && (
@@ -258,9 +258,13 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </Button>
         )}
 
-        {(history.data?.length ?? 0) > 0 && (
-          <section aria-label="History" className="flex flex-col gap-2">
+        <section aria-label="History" className="flex flex-col gap-2">
             <h3 className="text-base font-bold text-foreground">History</h3>
+            {history.isLoading ? (
+              <div className="loading-shimmer h-12 rounded-xl" aria-busy="true" />
+            ) : !(history.data?.length) ? (
+              <p className="rounded-xl border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">Nothing logged yet. Every +1, import and undo shows up here.</p>
+            ) : (
             <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
               {history.data!.map((h) => (
                 <li key={h.id} className="flex items-center gap-3 px-3.5 py-3 text-sm">
@@ -272,8 +276,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                 </li>
               ))}
             </ul>
-          </section>
-        )}
+            )}
+        </section>
       </DialogContent>
     </Dialog>
   );

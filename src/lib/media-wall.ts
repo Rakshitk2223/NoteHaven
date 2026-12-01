@@ -246,3 +246,16 @@ export function updateTruth(i: WallItem, ctx: { now?: number; checking?: Readonl
   if (!at) return { kind: 'pending', text: 'Not checked yet', canLink: false };
   return { kind: 'checked', text: `Checked ${agoText(at, now)}`, canLink: false, at };
 }
+
+/**
+ * What gave a comic its latest chapter: the weekly reader import (its number is
+ * the higher one) or the source (the update pass). Null when neither is known,
+ * and for anything not counted in chapters (pure).
+ */
+export function latestBy(i: { type: string; reader_latest_chapter?: number | null; last_known_latest_chapter?: number | null }): 'the import' | 'the source' | null {
+  if (!isReadingType(i.type)) return null;
+  const reader = i.reader_latest_chapter ?? null;
+  const source = i.last_known_latest_chapter ?? null;
+  if (reader != null && (source == null || reader > source)) return 'the import';
+  return source != null ? 'the source' : null;
+}
