@@ -4,10 +4,11 @@ import type { EdgeResult } from '@/lib/edge-function';
 const answers = new Map<string, EdgeResult>();
 const asked: Array<Record<string, unknown>> = [];
 vi.mock('@/lib/edge-function', () => ({
-  mediaSearchCall: async (params: Record<string, unknown>) => { asked.push(params); return answers.get(String(params.type)) ?? { ok: false, reason: 'network', status: null }; },
+  mediaSearchCall: async (params: Record<string, unknown>) => { asked.push(params); return answers.get(params.action === 'find' ? 'find' : String(params.type)) ?? { ok: false, reason: 'network', status: null }; },
   mediaSearchGet: async () => null,
 }));
-const { fanOutSearch, typelessSearch } = await import('@/lib/media-sources');
+const { fanOutSearch, findSearch, fromFind, typelessSearch, resetFindState } = await import('@/lib/media-sources');
+type FindCandidate = import('@/lib/media-sources').FindCandidate;
 
 const run = async () => {
   const out = new Map<string, unknown>();
@@ -21,8 +22,8 @@ describe('fanOutSearch (the typeless adapter today)', () => {
     await run();
     expect(asked.map((p) => p.type).sort()).toEqual(['anime', 'manhwa', 'movie', 'series']);
     expect(asked.every((p) => p.action === 'search' && p.q === 'solo')).toBe(true);
-    expect(typelessSearch).toBe(fanOutSearch);
     expect(fanOutSearch.sourcesOf('comic')).toEqual(['anilist', 'mangaupdates', 'mangadex']);
+    expect(fanOutSearch.sourcesOf('anime')).toEqual(['anilist', 'tmdb']);
     expect(fanOutSearch.sourcesOf('film')).toEqual(['tmdb']);
   });
 
@@ -51,5 +52,112 @@ describe('fanOutSearch (the typeless adapter today)', () => {
     for (const t of ['manhwa', 'anime', 'series', 'movie']) answers.set(t, { ok: true, data: { results: [] } });
     const out = await run();
     expect(out.get('comic')).toEqual({ ok: false, reason: 'server' });
+  });
+});
+
+// ---- action=find ---------------------------------------------------------------
+const fc = (over: Partial<FindCandidate>): FindCandidate => ({
+  source: 'anilist', source_id: '1', title: '[audit] T', alt_titles: [], cover: null, year: 2020, authors: [], format: 'Manhwa',
+  medium: 'comic', country: 'KR', status: 'ongoing', chapters: null, episodes: null, latest_chapter: null, score: null, url: null,
+  leg: 'comic', kind: 'chapters', ...over,
+});
+const findBody = (legs: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ action: 'find', query: 'solo', country: null, cached: false, legs, ...extra });
+const runFind = async (legs: Array<'comic' | 'anime' | 'tv' | 'film'> = ['comic', 'anime', 'tv', 'film']) => {
+  const out = new Map<string, unknown>();
+  await findSearch.search('solo', legs, { onLeg: (leg, o) => out.set(leg, o) });
+  return out;
+};
+
+describe('fromFind', () => {
+  it('a plain candidate drops leg / kind and is otherwise today\'s Candidate', () => {
+    const c = fromFind(fc({}));
+    expect(c).not.toHaveProperty('leg');
+    expect(c).not.toHaveProperty('kind');
+    expect(c).toMatchObject({ source: 'anilist', source_id: '1' });
+    expect(c).not.toHaveProperty('structure');
+  });
+  it('a collapsed show links its first AniList season and takes its seasons from the TMDB show', () => {
+    const show = fc({
+      source: 'tmdb', source_id: '900', title: '[audit] Show', medium: 'anime', format: 'TV', country: 'JP', cover: 'poster', leg: 'anime', kind: 'episodes',
+      parts: [
+        { source: 'anilist', source_id: '11', title: '[audit] Show', year: 2020, episodes: 12, format: 'TV', status: 'completed', cover: 's1art', url: 'al/11' },
+        { source: 'anilist', source_id: '12', title: '[audit] Show Season 2', year: 2022, episodes: 12, format: 'TV', status: 'ongoing', cover: 's2art', url: 'al/12' },
+      ],
+    });
+    expect(fromFind(show)).toMatchObject({
+      source: 'anilist', source_id: '11', url: 'al/11', cover: 's1art', title: '[audit] Show',
+      alt_titles: ['[audit] Show Season 2'], structure: { source: 'tmdb', source_id: '900' }, seasons: 2,
+    });
+    expect(fromFind({ ...show, parts: [{ ...show.parts![0], cover: null }] }).cover).toBe('poster');
+  });
+  it('a TMDB anime show with no parts is a plain TMDB pick (no structure needed)', () => {
+    expect(fromFind(fc({ source: 'tmdb', source_id: '5', medium: 'anime', leg: 'anime' }))).toMatchObject({ source: 'tmdb', source_id: '5' });
+    expect(fromFind(fc({ source: 'tmdb', source_id: '5', medium: 'anime', leg: 'anime' }))).not.toHaveProperty('structure');
+  });
+});
+
+describe('findSearch', () => {
+  it('one call for all legs; each leg answered from the body, retry_after per source in ms', async () => {
+    resetFindState(); answers.clear(); asked.length = 0;
+    answers.set('find', { ok: true, data: findBody({
+      comic: { candidates: [fc({})], sources: [{ source: 'anilist', state: 'ok', count: 1 }, { source: 'mangaupdates', state: 'rate_limited', count: 0, retry_after: 4 }, { source: 'mangadex', state: 'empty', count: 0 }] },
+      anime: { candidates: [], sources: [{ source: 'anilist', state: 'error', count: 0, reason: 'timeout' }, { source: 'tmdb', state: 'empty', count: 0 }] },
+      tv: { candidates: [], sources: [{ source: 'tmdb', state: 'empty', count: 0 }, { source: 'tvmaze', state: 'empty', count: 0 }] },
+      film: { candidates: [], sources: [{ source: 'tmdb', state: 'empty', count: 0 }] },
+    }) });
+    const out = await runFind();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ action: 'find', q: 'solo', legs: 'comic,anime,tv,film' });
+    expect(out.get('comic')).toMatchObject({ ok: true, candidates: [{ source_id: '1' }], sources: [{ state: 'ok' }, { state: 'rate_limited', retryAfterMs: 4000 }, { state: 'empty' }] });
+    expect(out.get('anime')).toMatchObject({ ok: true, sources: [{ state: 'error', reason: 'timeout' }, { state: 'empty' }] });
+    expect(findSearch.sourcesOf('anime')).toEqual(['anilist', 'tmdb']);
+  });
+
+  it('cleanly answered legs are kept for an instant repaint; a leg with a failure is not', async () => {
+    const hit = findSearch.peek!('  SOLO ', ['tv', 'film']);
+    expect(hit?.get('tv')).toMatchObject({ ok: true });
+    expect(findSearch.peek!('solo', ['comic'])).toBeNull(); // MangaUpdates was rate-limited
+    expect(findSearch.peek!('solo', ['tv', 'comic'])).toBeNull();
+    expect(findSearch.peek!('other', ['tv'])).toBeNull();
+  });
+
+  it('a 429 / 503 body is still read; the body\'s retry_after reaches the rate-limited sources', async () => {
+    resetFindState(); answers.clear();
+    answers.set('find', { ok: false, reason: 'rate_limited', status: 429, retryAfterMs: 9000, data: findBody({
+      comic: { candidates: [], sources: [{ source: 'anilist', state: 'rate_limited', count: 0 }] },
+    }, { retry_after: 9 }) });
+    const out = await runFind(['comic']);
+    expect(out.get('comic')).toMatchObject({ ok: true, sources: [{ state: 'rate_limited', retryAfterMs: 9000 }] });
+  });
+
+  it('a failure with no find body fails every asked leg with its reason', async () => {
+    resetFindState(); answers.clear();
+    answers.set('find', { ok: false, reason: 'timeout', status: null });
+    const out = await runFind(['comic', 'tv']);
+    expect(out.get('comic')).toEqual({ ok: false, reason: 'timeout' });
+    expect(out.get('tv')).toEqual({ ok: false, reason: 'timeout' });
+  });
+
+  it('falls back to the fan-out when the edge has no find (400 / 404, or a legacy 200), and stays on it', async () => {
+    for (const noFind of [
+      { ok: false, reason: 'server', status: 400, data: { error: 'unknown action' } },
+      { ok: false, reason: 'server', status: 404 },
+      { ok: true, data: { results: [] } },
+    ] as EdgeResult[]) {
+      resetFindState(); answers.clear(); asked.length = 0;
+      answers.set('find', noFind);
+      answers.set('manhwa', { ok: true, data: { action: 'search', candidates: [], sources: [{ source: 'anilist', state: 'empty', count: 0 }] } });
+      const out = await runFind(['comic']);
+      expect(out.get('comic')).toMatchObject({ ok: true });
+      expect(asked.map((p) => p.action)).toEqual(['find', 'search']);
+      asked.length = 0;
+      await runFind(['comic']);
+      expect(asked.map((p) => p.action)).toEqual(['search']);
+    }
+    resetFindState();
+  });
+
+  it('is the adapter the add box uses', () => {
+    expect(typelessSearch).toBe(findSearch);
   });
 });

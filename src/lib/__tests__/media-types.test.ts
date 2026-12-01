@@ -31,8 +31,9 @@ describe('built-in types', () => {
   it('keep the per-type source order', () => {
     expect(sourcesFor('Manhwa')).toEqual(['anilist', 'mangaupdates', 'mangadex']);
     expect(sourcesFor('Manhua')).toEqual(['mangaupdates', 'anilist', 'mangadex']);
-    expect(sourcesFor('Manga')).toEqual(['anilist', 'jikan', 'mangaupdates']);
-    expect(sourcesFor('Anime')).toEqual(['anilist', 'jikan']);
+    // Same as the edge since Jikan left search.
+    expect(sourcesFor('Manga')).toEqual(['anilist', 'mangaupdates', 'mangadex']);
+    expect(sourcesFor('Anime')).toEqual(['anilist', 'tmdb']);
     for (const t of ['Series', 'KDrama', 'JDrama']) expect(sourcesFor(t)).toEqual(['tmdb', 'tvmaze']);
     expect(sourcesFor('Movie')).toEqual(['tmdb']);
   });
@@ -71,7 +72,7 @@ describe('custom types', () => {
     expect(isWatchingType('donghua')).toBe(true);
     expect(familyOf('Donghua')).toBe('anime');
     expect(toneOf('Donghua')).toBe('amber');
-    expect(sourcesFor('Donghua')).toEqual(['anilist', 'jikan']);
+    expect(sourcesFor('Donghua')).toEqual(['anilist', 'tmdb']);
     expect(progressFieldOf({ type: 'Donghua' })).toBe('current_episode');
     expect(typeFit({ medium: 'anime', format: 'ONA', country: 'CN' }, 'Donghua')).toBe('exact');
     expect(typeFit({ medium: 'anime', format: 'TV', country: 'JP' }, 'Donghua')).toBe('family');

@@ -13,7 +13,7 @@
 // keeps what worked. While a search is live the update pass and the linker
 // wait (source-yield.ts): his search wins.
 
-import type { Candidate, LegOutcome, MediaSource, SearchLeg, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
+import type { Candidate, LegOutcome, MediaSource, SearchLeg, ShowExtras, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
 import { inferType, type TypeFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
@@ -73,7 +73,7 @@ export interface LibraryEntry {
   source_id?: string | null;
 }
 
-export type AddCandidate = Candidate & {
+export type AddCandidate = Candidate & ShowExtras & {
   lane: string;
   /** Where it would land: a category name, or null (a novel: the UI asks). */
   category: string | null;
@@ -222,7 +222,7 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
     };
   };
 
-  const toCandidates = (leg: SearchLeg, list: Array<Omit<Candidate, 'fit'>>): AddCandidate[] => {
+  const toCandidates = (leg: SearchLeg, list: Array<Omit<Candidate, 'fit'> & ShowExtras>): AddCandidate[] => {
     const seen = new Set<string>();
     const out: AddCandidate[] = [];
     for (const c of list) {
@@ -246,7 +246,7 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
    * results; on a retry, a source that worked before and fails now keeps its
    * old lane and results (re-asking never loses what he could already see).
    */
-  const apply = (leg: SearchLeg, outcome: LegOutcome, keepOk: boolean) => {
+  const apply = (leg: SearchLeg, outcome: LegOutcome, keepOk: boolean, silent = false) => {
     const prev = byLeg.get(leg) ?? [];
     const fresh = outcome.ok ? toCandidates(leg, outcome.candidates) : [];
     const takeFresh = new Set<MediaSource>();
@@ -273,30 +273,31 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
     const order = deps.adapter.sourcesOf(leg);
     byLeg.set(leg, order.flatMap((src) => (takeFresh.has(src) ? fresh : prev).filter((c) => c.source === src)));
     const next = derived(lanes);
+    if (silent) { state = { ...state, ...next }; return; }
     emit(next);
     if (next.phase === 'settled') letGo();
   };
 
+  /** One adapter call for all these legs (find answers them together; the fan-out per leg). */
   const run = (q: string, legs: readonly SearchLeg[], myGen: number, keepOk: boolean) => {
     hold();
-    for (const leg of legs) {
-      inflight.get(leg)?.abort();
-      const ctrl = new AbortController();
-      inflight.set(leg, ctrl);
-      void deps.adapter.search(q, [leg], {
-        signal: ctrl.signal,
-        limit: deps.limit,
-        onLeg: (answeredLeg, outcome) => {
-          // A late answer for an older query, or one this leg was re-asked since: dropped.
-          if (myGen !== gen || ctrl.signal.aborted || answeredLeg !== leg) return;
-          if (outcome.ok === false && outcome.reason === 'aborted') return;
-          inflight.delete(leg);
-          apply(leg, outcome, keepOk);
-        },
-      }).catch(() => {
-        if (myGen === gen && !ctrl.signal.aborted) { inflight.delete(leg); apply(leg, { ok: false, reason: 'network' }, keepOk); }
-      });
-    }
+    for (const leg of legs) inflight.get(leg)?.abort();
+    const ctrl = new AbortController();
+    for (const leg of legs) inflight.set(leg, ctrl);
+    void deps.adapter.search(q, legs, {
+      signal: ctrl.signal,
+      limit: deps.limit,
+      onLeg: (leg, outcome) => {
+        // A late answer for an older query, a leg it wasn't asked, or one re-asked since: dropped.
+        if (myGen !== gen || ctrl.signal.aborted || !legs.includes(leg) || inflight.get(leg) !== ctrl) return;
+        if (outcome.ok === false && outcome.reason === 'aborted') return;
+        inflight.delete(leg);
+        apply(leg, outcome, keepOk);
+      },
+    }).catch(() => {
+      if (myGen !== gen || ctrl.signal.aborted) return;
+      for (const leg of legs) if (inflight.get(leg) === ctrl) { inflight.delete(leg); apply(leg, { ok: false, reason: 'network' }, keepOk); }
+    });
   };
 
   const lanesFor = (legs: readonly SearchLeg[]): LaneState[] =>
@@ -318,9 +319,18 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
     const base = { query: q, library: matchLibrary(library, trimmed), results: [], groups: [], bare: bareFor(q), canRetry: false };
     if (!trimmed) { letGo(); emit({ ...base, phase: 'idle', lanes: [] }); return; }
     if (trimmed.length < minChars) { letGo(); emit({ ...base, phase: 'short', lanes: [] }); return; }
+    const legs = legsNow();
+    // Answers already in hand (he typed this a moment ago): paint them now, no pause, no request.
+    const known = deps.adapter.peek?.(trimmed, legs);
+    if (known) {
+      // Seeded without an emit: subscribers see the settled answer only, never a "searching" frame.
+      state = { ...state, ...base, phase: 'searching', lanes: lanesFor(legs), groups: groupsOf(legs) };
+      for (const leg of legs) apply(leg, known.get(leg)!, false, true);
+      emit({});
+      return;
+    }
     // Typing counts: the background passes wait from the first keystroke, not after the pause.
     hold();
-    const legs = legsNow();
     emit({ ...base, phase: 'searching', lanes: lanesFor(legs), groups: groupsOf(legs) });
     const myGen = gen;
     cancelDebounce = schedule(() => { cancelDebounce = null; if (myGen === gen) run(trimmed, legs, myGen, false); }, debounceMs);

@@ -6,19 +6,22 @@ import { setCustomTypes } from '@/lib/media-types';
 // ---- a hand-driven adapter and clock ----------------------------------------
 const SOURCES: Record<SearchLeg, MediaSource[]> = {
   comic: ['anilist', 'mangaupdates', 'mangadex'],
-  anime: ['anilist', 'jikan'],
+  anime: ['anilist', 'tmdb'],
   tv: ['tmdb', 'tvmaze'],
   film: ['tmdb'],
 };
 type Call = { q: string; leg: SearchLeg; signal: AbortSignal; answer: (o: LegOutcome) => void };
 
-function harness(opts: { library?: LibraryEntry[]; scope?: SearchScope } = {}) {
+function harness(opts: { library?: LibraryEntry[]; scope?: SearchScope; peek?: TypelessSearchAdapter['peek'] } = {}) {
   const calls: Call[] = [];
+  let searches = 0;
   const timers: Array<{ fn: () => void; cancelled: boolean }> = [];
   let holds = 0;
   const adapter: TypelessSearchAdapter = {
     sourcesOf: (leg) => SOURCES[leg],
+    peek: opts.peek,
     search: (q, legs, { signal, onLeg }) => new Promise<void>((done) => {
+      searches += 1;
       let left = legs.length;
       for (const leg of legs) {
         calls.push({ q, leg, signal, answer: (o) => { onLeg(leg, o); if (--left === 0) done(); } });
@@ -38,6 +41,7 @@ function harness(opts: { library?: LibraryEntry[]; scope?: SearchScope } = {}) {
     calls,
     flush: () => { for (const t of timers.splice(0)) if (!t.cancelled) t.fn(); },
     holds: () => holds,
+    searches: () => searches,
     leg: (leg: SearchLeg, q?: string) => calls.filter((c) => c.leg === leg && (q === undefined || c.q === q)).at(-1)!,
   };
 }
@@ -95,7 +99,7 @@ describe('createAddSearch', () => {
     expect(h.calls).toHaveLength(0);
     expect(h.s.getState().phase).toBe('searching');
     expect(h.s.getState().lanes.map((l) => l.id)).toEqual([
-      'comic:anilist', 'comic:mangaupdates', 'comic:mangadex', 'anime:anilist', 'anime:jikan', 'tv:tmdb', 'tv:tvmaze', 'film:tmdb',
+      'comic:anilist', 'comic:mangaupdates', 'comic:mangadex', 'anime:anilist', 'anime:tmdb', 'tv:tmdb', 'tv:tvmaze', 'film:tmdb',
     ]);
     expect(h.s.getState().lanes.every((l) => l.status === 'searching')).toBe(true);
     h.flush();
@@ -131,14 +135,14 @@ describe('createAddSearch', () => {
       [cand({ source: 'anilist', source_id: '10', format: 'Manhwa', country: 'KR' }), cand({ source: 'mangadex', source_id: 'x', medium: 'novel', format: 'Novel' })],
       [['anilist', 'ok'], ['mangaupdates', 'rate_limited'], ['mangadex', 'ok']],
     ));
-    h.leg('anime').answer(ok([cand({ source: 'anilist', source_id: '20', medium: 'anime', format: 'ONA', country: 'CN' })], [['anilist', 'ok'], ['jikan', 'error']]));
+    h.leg('anime').answer(ok([cand({ source: 'anilist', source_id: '20', medium: 'anime', format: 'ONA', country: 'CN' })], [['anilist', 'ok'], ['tmdb', 'error']]));
     h.leg('tv').answer({ ok: false, reason: 'timeout' });
     h.leg('film').answer({ ok: false, reason: 'rate_limited', retryAfterMs: 9000 });
     const st = h.s.getState();
     const lane = (id: string) => st.lanes.find((l) => l.id === id)!;
     expect(lane('comic:anilist')).toMatchObject({ status: 'found', count: 1 });
     expect(lane('comic:mangaupdates').status).toBe('busy');
-    expect(lane('anime:jikan').status).toBe('down');
+    expect(lane('anime:tmdb').status).toBe('down');
     expect(lane('tv:tmdb')).toMatchObject({ status: 'timeout', failure: 'timeout' });
     expect(lane('film:tmdb')).toMatchObject({ status: 'busy', retryAfterMs: 9000 });
     expect(st.results.map((r) => [r.source_id, r.category, r.fit])).toEqual([
@@ -179,7 +183,7 @@ describe('createAddSearch', () => {
     h.s.setQuery('solo lev');
     expect(h.s.getState().results).toEqual([]);
     expect(old.signal.aborted).toBe(true);
-    old.answer(ok([cand({ source_id: 'late', medium: 'anime' })], [['anilist', 'ok'], ['jikan', 'empty']]));
+    old.answer(ok([cand({ source_id: 'late', medium: 'anime' })], [['anilist', 'ok'], ['tmdb', 'empty']]));
     expect(h.s.getState().results).toEqual([]);
     expect(h.s.getState().lanes.every((l) => l.status === 'searching')).toBe(true);
   });
@@ -195,7 +199,7 @@ describe('createAddSearch', () => {
     const h = harness();
     h.s.setQuery('solo'); h.flush();
     h.leg('comic').answer(ok([cand({ source: 'anilist', source_id: '1' })], [['anilist', 'ok'], ['mangaupdates', 'error'], ['mangadex', 'empty']]));
-    h.leg('anime').answer(ok([], [['anilist', 'empty'], ['jikan', 'empty']]));
+    h.leg('anime').answer(ok([], [['anilist', 'empty'], ['tmdb', 'empty']]));
     h.leg('tv').answer({ ok: false, reason: 'timeout' });
     h.leg('film').answer(ok([], [['tmdb', 'empty']]));
     expect(h.s.getState().canRetry).toBe(true);
@@ -290,6 +294,42 @@ describe('createAddSearch', () => {
     h.leg('tv').answer(ok([cand({ source: 'tvmaze', source_id: 't', medium: 'screen', format: 'TV' })], [['tmdb', 'empty'], ['tvmaze', 'ok']]));
     const g = h.s.getState().groups;
     expect(g.map((x) => [x.family, x.results.map((r) => r.source_id)])).toEqual([['comic', ['c']], ['anime', []], ['screen', ['t', 'f']]]);
+  });
+
+  it('asks the adapter ONCE per run for every leg (find answers them together)', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    expect(h.searches()).toBe(1);
+    expect(h.calls).toHaveLength(4);
+    expect(new Set(h.calls.map((c) => c.signal)).size).toBe(1);
+  });
+
+  it('answers already in hand paint at once: no pause, no request, no hold, never a "searching" frame', () => {
+    const answer = new Map<SearchLeg, LegOutcome>([
+      ['comic', ok([cand({ source_id: 'c1' })], [['anilist', 'ok'], ['mangaupdates', 'empty'], ['mangadex', 'empty']])],
+      ['anime', ok([], [['anilist', 'empty'], ['tmdb', 'empty']])],
+      ['tv', ok([], [['tmdb', 'empty'], ['tvmaze', 'empty']])],
+      ['film', ok([], [['tmdb', 'empty']])],
+    ]);
+    const h = harness({ peek: (q) => (q === 'solo' ? answer : null) });
+    const phases: string[] = [];
+    h.s.subscribe((st) => phases.push(st.phase));
+    h.s.setQuery('solo');
+    expect(h.s.getState()).toMatchObject({ phase: 'settled' });
+    expect(h.s.getState().results.map((r) => r.source_id)).toEqual(['c1']);
+    expect(phases).not.toContain('searching');
+    h.flush();
+    expect(h.searches()).toBe(0);
+    expect(h.holds()).toBe(0);
+    h.s.setQuery('solo l');
+    expect(h.s.getState().phase).toBe('searching');
+  });
+
+  it('a collapsed show keeps its structure and season count through to the result', () => {
+    const h = harness();
+    h.s.setQuery('frieren'); h.flush();
+    h.leg('anime').answer({ ok: true, candidates: [{ ...cand({ source: 'anilist', source_id: '1', medium: 'anime', format: 'TV', country: 'JP' }), structure: { source: 'tmdb', source_id: '9' }, seasons: 2 }], sources: [{ source: 'anilist', state: 'ok', count: 1 }, { source: 'tmdb', state: 'ok', count: 1 }] });
+    expect(h.s.getState().results[0]).toMatchObject({ structure: { source: 'tmdb', source_id: '9' }, seasons: 2, category: 'Anime' });
   });
 
   it('the bare row collapses spaces and follows the default category', () => {

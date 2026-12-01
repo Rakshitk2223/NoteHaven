@@ -231,12 +231,24 @@ export const SEARCH_LEGS: ReadonlyArray<{ leg: SearchLeg; via: TrackerType }> = 
 ];
 
 export type LegOutcome =
-  | { ok: true; candidates: Array<Omit<Candidate, 'fit'>>; sources: SearchResult['sources'] }
+  | { ok: true; candidates: Array<Omit<Candidate, 'fit'> & ShowExtras>; sources: SearchResult['sources'] }
   | { ok: false; reason: EdgeFailure; retryAfterMs?: number };
+
+/** The show a title takes its seasons and airing from (migration 31). */
+export interface StructureLink { source: 'tmdb' | 'tvmaze'; source_id: string }
+
+/** What a typeless search adds to a candidate: a collapsed show's structure and season count. */
+export interface ShowExtras {
+  structure?: StructureLink | null;
+  /** A collapsed show: how many seasons (entries) it folded. */
+  seasons?: number;
+}
 
 export interface TypelessSearchAdapter {
   /** The sources each leg asks, in display order. */
   sourcesOf(leg: SearchLeg): MediaSource[];
+  /** Answers already in hand for exactly these legs (paint at once, no request). Null = ask. */
+  peek?(q: string, legs: readonly SearchLeg[]): Map<SearchLeg, LegOutcome> | null;
   /**
    * Search `legs` for `q`; `onLeg` fires once per leg as each answers (in any
    * order). Resolves when every leg has answered. Never throws.
@@ -274,5 +286,126 @@ export const fanOutSearch: TypelessSearchAdapter = {
   },
 };
 
-/** The adapter the add box uses. Swap for the one-call adapter when the edge has it. */
-export const typelessSearch: TypelessSearchAdapter = fanOutSearch;
+// ---- action=find: every leg in one call ------------------------------------------
+
+/** A `find` part: an AniList entry a TMDB anime show absorbed (oldest first). */
+export interface FindPart {
+  source: 'anilist'; source_id: string; title: string; year: number | null; episodes: number | null;
+  format: string | null; status: SourceStatus | null; cover: string | null; url: string | null;
+}
+/** A `find` candidate: today's Candidate + its leg and kind (+ parts on a collapsed anime show). */
+export type FindCandidate = Omit<Candidate, 'fit'> & {
+  leg: SearchLeg;
+  kind: 'chapters' | 'episodes' | 'one-shot';
+  parts?: FindPart[];
+};
+type FindSource = { source: MediaSource; state: SourceState; count: number; reason?: string; retry_after?: number };
+type FindBody = {
+  action?: string; cached?: boolean; retry_after?: number;
+  legs?: Partial<Record<SearchLeg, { candidates?: FindCandidate[]; sources?: FindSource[] }>>;
+};
+
+/**
+ * A find candidate in the add box's shape. A collapsed show (a TMDB anime show
+ * that absorbed AniList seasons) LINKS to its first AniList season (art,
+ * description, score, and "in library" for a title already linked to it) and
+ * takes its seasons from the TMDB show (structure). Its picture is the art the
+ * link will actually save: the first season's cover, else the show's poster.
+ */
+export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras {
+  const { leg: _leg, kind: _kind, parts, ...base } = c;
+  const first = parts?.[0];
+  if (!first || c.source !== 'tmdb') return base;
+  return {
+    ...base,
+    source: 'anilist',
+    source_id: first.source_id,
+    url: first.url ?? base.url,
+    cover: first.cover ?? base.cover,
+    alt_titles: [...new Set([...base.alt_titles, ...parts!.map((p) => p.title)].filter((t) => t && t !== base.title))],
+    structure: { source: 'tmdb', source_id: c.source_id },
+    seasons: parts!.length,
+  };
+}
+
+const secs = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n * 1000) : undefined);
+
+/** One leg of a find body → the outcome the add box reads. */
+function legOutcome(body: FindBody, leg: SearchLeg, fallbackWait?: number): LegOutcome {
+  const l = body.legs?.[leg];
+  const wait = secs(body.retry_after) ?? fallbackWait;
+  return {
+    ok: true,
+    candidates: (l?.candidates ?? []).map(fromFind),
+    sources: (l?.sources ?? []).map(({ retry_after, ...s }) => {
+      const ms = secs(retry_after) ?? (s.state === 'rate_limited' ? wait : undefined);
+      return ms !== undefined ? { ...s, retryAfterMs: ms } : s;
+    }),
+  };
+}
+
+// Answers he's already had this session (re-typing, backspacing, reopening the box):
+// painted at once. Only complete, successful answers are kept, for 10 minutes.
+const FIND_TTL_MS = 10 * 60 * 1000;
+const FIND_CACHE_MAX = 100;
+const findCache = new Map<string, { at: number; outcome: LegOutcome }>();
+const cacheKey = (q: string, leg: SearchLeg) => `${leg}|${q.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+const legAnsweredCleanly = (o: LegOutcome) => o.ok && o.sources.every((s) => s.state === 'ok' || s.state === 'empty');
+
+/** Tests only. */
+export function resetFindState(): void { findCache.clear(); findMissing = false; }
+
+/** The deployed edge has no action=find (it's his deploy to make): use the fan-out for the session. */
+let findMissing = false;
+
+const LEG_ORDER: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film'];
+const FIND_SOURCES: Record<SearchLeg, MediaSource[]> = {
+  comic: ['anilist', 'mangaupdates', 'mangadex'],
+  anime: ['anilist', 'tmdb'],
+  tv: ['tmdb', 'tvmaze'],
+  film: ['tmdb'],
+};
+
+/** The one-call adapter: action=find, with the fan-out as its fallback until find is deployed. */
+export const findSearch: TypelessSearchAdapter = {
+  sourcesOf: (leg) => (findMissing ? fanOutSearch.sourcesOf(leg) : [...FIND_SOURCES[leg]]),
+  peek(q, legs) {
+    const now = Date.now();
+    const out = new Map<SearchLeg, LegOutcome>();
+    for (const leg of legs) {
+      const hit = findCache.get(cacheKey(q, leg));
+      if (!hit || now - hit.at > FIND_TTL_MS) return null;
+      out.set(leg, hit.outcome);
+    }
+    return out;
+  },
+  async search(q, legs, opts) {
+    if (findMissing) return fanOutSearch.search(q, legs, opts);
+    const { signal, limit = 6, onLeg } = opts;
+    const ordered = LEG_ORDER.filter((l) => legs.includes(l));
+    const r = await mediaSearchCall({ action: 'find', q: q.trim(), legs: ordered.join(','), limit }, { signal });
+    const body = r.data as FindBody | null | undefined;
+    const isFind = !!body && body.action === 'find' && !!body.legs && typeof body.legs === 'object';
+    if (!isFind) {
+      // No find on this edge: an unknown action answers 400/404, or the legacy path answers 200 in another shape.
+      if ((r.ok === true) || (r.ok === false && (r.status === 400 || r.status === 404))) {
+        findMissing = true;
+        return fanOutSearch.search(q, legs, opts);
+      }
+      if (r.ok === false) for (const leg of ordered) onLeg(leg, { ok: false, reason: r.reason, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) });
+      return;
+    }
+    const wait = r.ok === false ? r.retryAfterMs : undefined;
+    for (const leg of ordered) {
+      const o = legOutcome(body!, leg, wait);
+      if (legAnsweredCleanly(o)) {
+        findCache.set(cacheKey(q, leg), { at: Date.now(), outcome: o });
+        if (findCache.size > FIND_CACHE_MAX) findCache.delete(findCache.keys().next().value!);
+      }
+      onLeg(leg, o);
+    }
+  },
+};
+
+/** The adapter the add box uses: one find call, falling back to the per-family fan-out. */
+export const typelessSearch: TypelessSearchAdapter = findSearch;

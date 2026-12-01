@@ -452,7 +452,8 @@ export async function readSourceMetaBatch(
 // One show, many seasons (migration 31): the structure link
 // ---------------------------------------------------------------------------
 
-export interface StructureLink { source: 'tmdb' | 'tvmaze'; source_id: string }
+export type { StructureLink } from '@/lib/media-sources';
+import type { StructureLink } from '@/lib/media-sources';
 
 const STRUCTURE_COLS = 'structure_source, structure_id, last_known_latest_season, last_known_latest_episode, latest_checked_at';
 type StructureRow = {

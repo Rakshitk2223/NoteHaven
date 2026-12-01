@@ -34,7 +34,7 @@ export interface MediaTypeDef {
 export const BUILTIN_TYPES: readonly MediaTypeDef[] = [
   { name: 'Manhwa', kind: 'chapters', family: 'comic', origin: ['KR'], tone: 'rose', sources: ['anilist', 'mangaupdates', 'mangadex'] },
   { name: 'Manhua', kind: 'chapters', family: 'comic', origin: ['CN', 'TW', 'HK'], tone: 'amber', sources: ['mangaupdates', 'anilist', 'mangadex'] },
-  { name: 'Manga', kind: 'chapters', family: 'comic', origin: ['JP'], tone: 'violet', sources: ['anilist', 'jikan', 'mangaupdates'] },
+  { name: 'Manga', kind: 'chapters', family: 'comic', origin: ['JP'], tone: 'violet' },
   { name: 'Anime', kind: 'episodes', family: 'anime', tone: 'sky' },
   { name: 'Series', kind: 'episodes', family: 'screen', tone: 'blue' },
   { name: 'KDrama', kind: 'episodes', family: 'screen', origin: ['KR'], tone: 'emerald' },
@@ -46,7 +46,8 @@ export const BUILTIN_TYPE_NAMES: readonly string[] = BUILTIN_TYPES.map((t) => t.
 
 const FAMILY_SOURCES: Record<TypeFamily, readonly TypeSource[]> = {
   comic: ['anilist', 'mangaupdates', 'mangadex'],
-  anime: ['anilist', 'jikan'],
+  // Same as the edge (Jikan left search; it stays a DETAIL source for titles already linked to it).
+  anime: ['anilist', 'tmdb'],
   screen: ['tmdb', 'tvmaze'],
 };
 /** No family known: ask one source per family rather than none. */
