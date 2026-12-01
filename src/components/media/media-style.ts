@@ -1,21 +1,23 @@
 // Shared visual helpers for the Media UI.
+import { toneOf, type TypeTone } from '@/lib/media-types';
 
 // Category is meaningful information, so color is EARNED here — the one sanctioned
 // exception to single-color badge discipline. Distinct hues at one uniform, desaturated
 // saturation (/12 fill, no ring), confined to the type badge only. Not the old neon.
-export const TYPE_BADGE_SOFT: Record<string, string> = {
-  Anime:  'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-  Manga:  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
-  Manhwa: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
-  Manhua: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-  Series: 'bg-blue-500/15 text-blue-700 dark:text-blue-300',
-  Movie:  'bg-red-500/15 text-red-700 dark:text-red-300',
-  KDrama: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-  JDrama: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
+// Keyed by the type's tone (lib/media-types), so a category he makes can pick one.
+const TONE_BADGE_SOFT: Record<TypeTone, string> = {
+  sky:     'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  violet:  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  rose:    'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  amber:   'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  blue:    'bg-blue-500/15 text-blue-700 dark:text-blue-300',
+  red:     'bg-red-500/15 text-red-700 dark:text-red-300',
+  emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  teal:    'bg-teal-500/15 text-teal-700 dark:text-teal-300',
+  neutral: 'bg-muted text-muted-foreground',
 };
 
-export const typeBadgeSoft = (type: string) =>
-  TYPE_BADGE_SOFT[type] || 'bg-muted text-muted-foreground';
+export const typeBadgeSoft = (type: string) => TONE_BADGE_SOFT[toneOf(type)] ?? TONE_BADGE_SOFT.neutral;
 
 // Airing/publication status (from external metadata: ongoing/completed/upcoming/hiatus).
 // Semantic tints: ongoing→success, upcoming→warning, hiatus→danger, completed→neutral.

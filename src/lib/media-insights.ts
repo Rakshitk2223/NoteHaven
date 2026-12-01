@@ -10,9 +10,8 @@
 
 import { computeProgress, type MediaMeta, type EpisodeDetail } from '@/lib/media-progress';
 import { dateToYMD, parseYMD } from '@/lib/date-utils';
+import { isReadingType, isWatchingType } from '@/lib/media-types';
 
-const READABLE = ['Manga', 'Manhwa', 'Manhua'];
-const WATCHABLE = ['Series', 'Anime', 'KDrama', 'JDrama'];
 
 /** The tracker fields these helpers read. */
 export interface InsightItem {
@@ -161,8 +160,8 @@ function bulkTimestamp(items: InsightItem[]): string | null {
  * already completed.
  */
 export function nextUpLabel(item: InsightItem, meta?: MediaMeta | null): string {
-  if (READABLE.includes(item.type)) return `Ch. ${(item.current_chapter ?? 0) + 1}`;
-  if (!WATCHABLE.includes(item.type)) return 'Continue';
+  if (isReadingType(item.type)) return `Ch. ${(item.current_chapter ?? 0) + 1}`;
+  if (!isWatchingType(item.type)) return 'Continue';
 
   const curSeason = item.current_season ?? 0;
   const curEp = item.current_episode ?? 0;

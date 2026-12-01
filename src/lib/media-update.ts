@@ -35,6 +35,7 @@ import { behindCount, latestOf } from '@/components/media/progress-view';
 import type { MediaItem } from '@/components/media/types';
 import type { MediaMeta } from '@/lib/media-metadata';
 import { SOURCE_TRAFFIC_LOCK, onTakeOver } from '@/lib/media-resolve';
+import { isReadingType, isWatchingType } from '@/lib/media-types';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -118,8 +119,6 @@ export interface UpdateDeps {
 export const UPDATE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const UPDATE_PACE_MS = 2500;
 
-const READING: ReadonlySet<string> = new Set(['Manga', 'Manhwa', 'Manhua']);
-const WATCHING: ReadonlySet<string> = new Set(['Anime', 'Series', 'KDrama', 'JDrama']);
 const IN_PROGRESS: ReadonlySet<string> = new Set(['Watching', 'Reading']);
 
 // ---------------------------------------------------------------------------
@@ -141,7 +140,7 @@ export function dueForUpdate(rows: UpdateRow[], nowMs: number, opts: { maxAgeMs?
   return rows
     .filter((r) => r.link_status === 'linked' && r.source && r.source_id)
     .filter((r) => needsFirstLook(r) || (
-      IN_PROGRESS.has(r.status ?? '') && (READING.has(r.type) || WATCHING.has(r.type)) && (opts.force || nowMs - checked(r) >= maxAge)
+      IN_PROGRESS.has(r.status ?? '') && (isReadingType(r.type) || isWatchingType(r.type)) && (opts.force || nowMs - checked(r) >= maxAge)
     ))
     .sort((a, b) => checked(a) - checked(b) || a.id - b.id);
 }
@@ -201,14 +200,14 @@ export function planUpdate(row: UpdateRow, detail: UpdateDetail, nowIso: string)
   };
   let grew = false;
 
-  if (READING.has(row.type)) {
+  if (isReadingType(row.type)) {
     const src = detail.latest_chapter;
     const prev = row.last_known_latest_chapter;
     if (src != null && Number.isFinite(src) && (prev == null || src > prev)) {
       patch.last_known_latest_chapter = src;
       grew = prev != null;
     }
-  } else if (WATCHING.has(row.type)) {
+  } else if (isWatchingType(row.type)) {
     const aired = latestAired(detail, now);
     const prev = row.last_known_latest_season != null && row.last_known_latest_episode != null
       ? { season: row.last_known_latest_season, episode: row.last_known_latest_episode, air_date: null }
@@ -252,7 +251,7 @@ export interface UpdateDay { day: string; entries: UpdateEntry[] }
 
 /** latestOf reads watch-type latests from meta.episodes_detail; feed it the stored position. */
 function metaFromColumns(r: UpdateFeedRow): MediaMeta | null {
-  if (!WATCHING.has(r.type) || r.last_known_latest_season == null || r.last_known_latest_episode == null) return null;
+  if (!isWatchingType(r.type) || r.last_known_latest_season == null || r.last_known_latest_episode == null) return null;
   const aired = dateToYMD(new Date(r.latest_changed_at));
   return {
     episodes_detail: [{ season: r.last_known_latest_season, number: r.last_known_latest_episode, name: '', air_date: aired, runtime: null, overview: null }],
@@ -267,7 +266,7 @@ export function groupUpdates(rows: UpdateFeedRow[]): UpdateDay[] {
     const item = r as unknown as MediaItem;
     const meta = metaFromColumns(r);
     const latestN = latestOf(item, meta);
-    const latest: LatestValue | null = READING.has(r.type)
+    const latest: LatestValue | null = isReadingType(r.type)
       ? (latestN != null ? { chapter: latestN } : null)
       : r.last_known_latest_season != null && r.last_known_latest_episode != null
         ? { season: r.last_known_latest_season, episode: r.last_known_latest_episode } : null;

@@ -10,8 +10,8 @@ import type { ProposalCandidate } from '@/lib/media-resolve';
 import { CoverArt } from '../CoverArt';
 import type { LinkRow } from './link-data';
 import { matchFlags, sourceCount, type FlagKey } from './match-signals';
+import { isReadingType } from '@/lib/media-types';
 
-const READING = new Set(['Manga', 'Manhwa', 'Manhua']);
 
 type Decide =
   | { mode: 'auto'; included: boolean; onDecide: (include: boolean) => void; keepCover: boolean; onKeepCover: (on: boolean) => void }
@@ -39,7 +39,7 @@ type MatchCompareProps = {
  */
 export function MatchCompare(props: MatchCompareProps) {
   const { open, onOpenChange, row, candidate: c } = props;
-  const reading = READING.has(row.type);
+  const reading = isReadingType(row.type);
   const flags = matchFlags(row, c);
   const off = new Set<FlagKey>(flags.map((f) => f.key));
   const source = SOURCE_LABEL[c.source] ?? c.source;

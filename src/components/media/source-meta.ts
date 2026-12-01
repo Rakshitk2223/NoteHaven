@@ -2,6 +2,7 @@
 // detail view, progress bounds and behind-badge logic already read.
 import type { MediaMeta } from '@/lib/media-metadata';
 import type { SourceDetail } from '@/lib/media-sources';
+import { isReadingType } from '@/lib/media-types';
 
 /** What the legacy title-matched cache may still fill on a LINKED title: descriptions only. */
 const DESCRIPTIVE: Array<keyof MediaMeta> = ['description', 'genres', 'banner_image', 'cast_members', 'rating', 'runtime'];
@@ -26,8 +27,6 @@ export interface PlausibilityItem {
   current_season?: number | null;
 }
 
-const READ_TYPES = new Set(['Manga', 'Manhwa', 'Manhua']);
-
 /**
  * For EVERY title: a total below where he already is can't be right, so it's
  * unknown (shown as "Ch 134", never "134 of 1", and never clamping his logging);
@@ -36,7 +35,7 @@ const READ_TYPES = new Set(['Manga', 'Manhwa', 'Manhua']);
 export function plausibleMeta(item: PlausibilityItem, meta: MediaMeta | null | undefined): MediaMeta | null {
   if (!meta) return null;
   const out: MediaMeta = { ...meta };
-  const reading = READ_TYPES.has(item.type);
+  const reading = isReadingType(item.type);
   const ch = item.current_chapter ?? 0;
   const ep = item.current_episode ?? 0;
   const season = item.current_season ?? 0;

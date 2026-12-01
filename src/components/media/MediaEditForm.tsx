@@ -4,7 +4,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CompactTagSelector } from '@/components/CompactTagSelector';
 import type { Tag } from '@/lib/tags';
-import { type MediaFormData, type MediaItem, PLATFORM_SUGGESTIONS, READABLE_TYPES, WATCHABLE_TYPES, cleanResumeUrl, statusOptionsFor } from './types';
+import { isKnownType, isReadingType, isWatchingType, kindOf, typeNames } from '@/lib/media-types';
+import { type MediaFormData, type MediaItem, PLATFORM_SUGGESTIONS, cleanResumeUrl, statusOptionsFor } from './types';
 
 interface MediaEditFormProps {
   formData: MediaFormData;
@@ -22,8 +23,8 @@ interface MediaEditFormProps {
 /** The detail drawer's add/edit form (moved out of MediaTracker.tsx unchanged). */
 export function MediaEditForm({ formData, setFormData, onSubmit, tags, availableTags, onTagsChange, parked = false, fields = false }: MediaEditFormProps) {
   const urlBad = formData.resume_url.trim() !== '' && !cleanResumeUrl(formData.resume_url);
-  const showSeasonEpisode = WATCHABLE_TYPES.includes(formData.type);
-  const showChapter = READABLE_TYPES.includes(formData.type);
+  const showSeasonEpisode = isWatchingType(formData.type);
+  const showChapter = isReadingType(formData.type);
   // UX-18: Edit is mostly for fixing where you are, so land in the progress field
   // with its value selected. Focusing before the sheet's FocusScope mounts also
   // stops it auto-selecting the Title (type "100" and you'd rename the series).
@@ -57,14 +58,9 @@ export function MediaEditForm({ formData, setFormData, onSubmit, tags, available
               <SelectValue placeholder="Select type" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="Movie">Movie</SelectItem>
-              <SelectItem value="Series">Series</SelectItem>
-              <SelectItem value="Anime">Anime</SelectItem>
-              <SelectItem value="Manga">Manga</SelectItem>
-              <SelectItem value="Manhwa">Manhwa</SelectItem>
-              <SelectItem value="Manhua">Manhua</SelectItem>
-              <SelectItem value="KDrama">KDrama</SelectItem>
-              <SelectItem value="JDrama">JDrama</SelectItem>
+              {typeNames().map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+              {/* A type this build doesn't list stays selectable, so saving keeps it. */}
+              {formData.type && !isKnownType(formData.type) && <SelectItem value={formData.type}>{formData.type}</SelectItem>}
             </SelectContent>
           </Select>
         </div>
@@ -80,8 +76,8 @@ export function MediaEditForm({ formData, setFormData, onSubmit, tags, available
               <SelectValue placeholder="Select status" />
             </SelectTrigger>
             <SelectContent>
-              {(READABLE_TYPES.includes(formData.type) || WATCHABLE_TYPES.includes(formData.type) || formData.type === 'Movie'
-                ? statusOptionsFor(READABLE_TYPES.includes(formData.type), parked)
+              {(isReadingType(formData.type) || isWatchingType(formData.type) || (isKnownType(formData.type) && kindOf(formData.type) === 'one-shot')
+                ? statusOptionsFor(isReadingType(formData.type), parked)
                 // No type picked yet: every status.
                 : [...new Set([...statusOptionsFor(false, parked), ...statusOptionsFor(true, parked)])]
               ).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}

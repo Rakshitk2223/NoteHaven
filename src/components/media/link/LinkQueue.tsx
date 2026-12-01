@@ -16,6 +16,7 @@ import { whyAmbiguous } from './match-signals';
 import { BackupNote } from '../import/BackupNote';
 import { useLinkApprove } from './useLinkApprove';
 import type { LinkRun } from './useLinkRun';
+import { isReadingType } from '@/lib/media-types';
 
 interface LinkQueueProps {
   open: boolean;
@@ -33,11 +34,10 @@ interface LinkQueueProps {
  * listed are saved as he taps; picks wait for "Link N picked", which links them
  * with the same backup gate and Undo as the rest.
  */
-const READING = new Set(['Manga', 'Manhwa', 'Manhua']);
 /** "ch 134" / "ep 5": where he is, so a candidate's count can be read against it. */
 const progressText = (row: QueueItem['row']) => {
-  const n = READING.has(row.type) ? row.current_chapter : row.current_episode;
-  return n != null ? `${READING.has(row.type) ? 'ch' : 'ep'} ${n}` : null;
+  const n = isReadingType(row.type) ? row.current_chapter : row.current_episode;
+  return n != null ? `${isReadingType(row.type) ? 'ch' : 'ep'} ${n}` : null;
 };
 
 export default function LinkQueue({ open, onOpenChange, run, phone, picks, onPicks }: LinkQueueProps) {

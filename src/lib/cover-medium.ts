@@ -7,15 +7,12 @@
 // call, so each cover path can refuse, say, a donghua poster for a manhua, or a
 // K-drama poster for a manhwa, instead of saving it.
 
+import { familyOf, isReadingType } from '@/lib/media-types';
+
 export type CoverMedium = 'comic' | 'anime' | 'screen' | 'unknown';
 
-const READING_TYPES = new Set(['manga', 'manhwa', 'manhua']);
-const LIVE_ACTION_TYPES = new Set(['series', 'kdrama', 'jdrama']);
-
-/** True for the three reading types (compared case-insensitively). */
-export function isReadingType(type: string | null | undefined): boolean {
-  return READING_TYPES.has((type || '').toLowerCase());
-}
+/** True for the types counted in chapters (compared case-insensitively). */
+export { isReadingType };
 
 export function coverMedium(url: string | null | undefined): CoverMedium {
   if (!url) return 'unknown';
@@ -67,11 +64,10 @@ export function isHotlinkBlocked(url: string | null | undefined): boolean {
  */
 export function coverFitsType(url: string | null | undefined, type: string | null | undefined): boolean {
   if (!url) return false;
-  const t = (type || '').toLowerCase();
+  const family = familyOf(type);
   const m = coverMedium(url);
-  if (READING_TYPES.has(t)) return m !== 'anime' && m !== 'screen';
-  if (t === 'anime') return m !== 'comic';
-  if (LIVE_ACTION_TYPES.has(t) || t === 'movie') return m !== 'comic';
+  if (family === 'comic') return m !== 'anime' && m !== 'screen';
+  if (family === 'anime' || family === 'screen') return m !== 'comic';
   return true;
 }
 

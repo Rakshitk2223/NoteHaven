@@ -7,8 +7,7 @@
  * re-exports all of this, so existing import sites are unaffected.
  */
 
-const READABLE = ['Manga', 'Manhwa', 'Manhua'];
-const WATCHABLE = ['Series', 'Anime', 'KDrama', 'JDrama'];
+import { isReadingType, isWatchingType } from '@/lib/media-types';
 
 export interface SeasonInfo {
   season_number: number;
@@ -77,8 +76,8 @@ export interface ProgressInfo {
  * all season episode counts (falls back to the flat `episodes` total).
  */
 export function computeProgress(item: ProgressItem, meta?: MediaMeta | null): ProgressInfo {
-  const isReadable = READABLE.includes(item.type);
-  const isWatchable = WATCHABLE.includes(item.type);
+  const isReadable = isReadingType(item.type);
+  const isWatchable = isWatchingType(item.type);
 
   if (isReadable) {
     const watched = item.current_chapter ?? 0;

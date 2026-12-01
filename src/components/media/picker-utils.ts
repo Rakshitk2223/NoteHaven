@@ -1,9 +1,12 @@
 // Pure helpers for the source picker (kept out of the .tsx for fast refresh).
 import { SOURCE_LABEL, type Candidate, type TrackerType } from '@/lib/media-sources';
+import { BUILTIN_TYPE_NAMES, isReadingType } from '@/lib/media-types';
 
-export const TRACKER_TYPES: TrackerType[] = ['Manhwa', 'Manhua', 'Manga', 'Anime', 'Series', 'KDrama', 'JDrama', 'Movie'];
+/** The built-in types, in picker order. */
+export const TRACKER_TYPES = BUILTIN_TYPE_NAMES as TrackerType[];
 
-export const READING_TRACKER_TYPES = new Set<TrackerType>(['Manga', 'Manhwa', 'Manhua']);
+/** `.has(type)`: counted in chapters. Asks the type registry. */
+export const READING_TRACKER_TYPES = { has: (type: string) => isReadingType(type) };
 
 /** "Ch 140 · ongoing" / "12 eps · finished" / "Novel" — what a candidate IS. */
 export function candidateLine(c: Candidate, type: TrackerType): string {

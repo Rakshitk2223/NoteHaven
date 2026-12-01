@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils';
 import { computeProgress, type MediaMeta } from '@/lib/media-metadata';
 import type { Tag } from '@/lib/tags';
 import { AIRING_LABEL, AIRING_STYLE } from './media-style';
-import { type MediaItem, type ProgressField, READABLE_TYPES, WATCHABLE_TYPES, cleanResumeUrl, progressFieldOf, statusOptionsFor } from './types';
+import { isReadingType, isWatchingType } from '@/lib/media-types';
+import { type MediaItem, type ProgressField, cleanResumeUrl, progressFieldOf, statusOptionsFor } from './types';
 import { ProgressControl } from './ProgressControl';
 import { latestOf } from './progress-view';
 import { LogNumberButton, type LogTarget } from './LogSheet';
@@ -59,8 +60,8 @@ export function MediaDetailView({ item, meta, cover, tags, busy, onPatch, onBump
       : `${Math.min(...seasonYears)}–${Math.max(...seasonYears)}`)
     : null;
   const coverUrl = cover;
-  const isWatchableItem = WATCHABLE_TYPES.includes(item.type);
-  const isReadableItem = READABLE_TYPES.includes(item.type);
+  const isWatchableItem = isWatchingType(item.type);
+  const isReadableItem = isReadingType(item.type);
   // "2 seasons · 24 episodes" / "412 chapters" — the media's real size.
   // An ongoing series has no final total: say how far it's got (the badge's own latest).
   const latestOut = isReadableItem ? latestOf(item, meta) : null;

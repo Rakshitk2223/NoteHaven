@@ -15,6 +15,7 @@
 
 import { mediaSearchGet } from '@/lib/edge-function';
 import { typeFit } from '@/lib/media-match';
+import { sourcesFor } from '@/lib/media-types';
 import type { SeasonInfo, EpisodeDetail, CastMember } from '@/lib/media-progress';
 
 // ---------------------------------------------------------------------------
@@ -118,18 +119,12 @@ export const SOURCE_LABEL: Record<MediaSource, string> = {
   tvmaze: 'TVmaze',
 };
 
-/** The sources searched for a type, in display order (matches the edge side). */
-export function sourcesForType(type: TrackerType): MediaSource[] {
-  switch (type) {
-    case 'Manhwa': return ['anilist', 'mangaupdates', 'mangadex'];
-    case 'Manhua': return ['mangaupdates', 'anilist', 'mangadex'];
-    case 'Manga': return ['anilist', 'jikan', 'mangaupdates'];
-    case 'Anime': return ['anilist', 'jikan'];
-    case 'Series':
-    case 'KDrama':
-    case 'JDrama': return ['tmdb', 'tvmaze'];
-    case 'Movie': return ['tmdb'];
-  }
+/**
+ * The sources searched for a type, in display order (matches the edge side).
+ * Never empty: a type media-types doesn't know gets one source per family.
+ */
+export function sourcesForType(type: TrackerType | string): MediaSource[] {
+  return sourcesFor(type);
 }
 
 // typeFit lives in media-match.ts (pure, Vitest-covered); re-exported here so

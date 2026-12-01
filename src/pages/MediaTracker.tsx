@@ -91,8 +91,9 @@ import { coverVerdict } from '@/lib/cover-medium';
 import { isUsableCover } from '@/lib/cover-medium';
 import { cleanResumeUrl, isShelved, progressFieldOf, statusOptionsFor, type MediaFormData } from '@/components/media/types';
 import { CoverArt } from '@/components/media/CoverArt';
+import { isReadingType, isWatchingType } from '@/lib/media-types';
 import {
-  type MediaItem, type MediaPages, type MediaSortBy, READABLE_TYPES, WATCHABLE_TYPES, getStatusCategory,
+  type MediaItem, type MediaPages, type MediaSortBy, getStatusCategory,
   VALID_TYPES, VALID_STATUSES, normalizeMediaItem,
 } from '@/components/media/types';
 import { useMediaLibrary } from '@/hooks/media/useMediaLibrary';
@@ -229,8 +230,8 @@ const MediaListRow = ({
     onScheduleLoad(item.id, inView);
   }, [item.id, inView, onScheduleLoad]);
 
-  const isReadable = READABLE_TYPES.includes(item.type);
-  const isWatchable = WATCHABLE_TYPES.includes(item.type);
+  const isReadable = isReadingType(item.type);
+  const isWatchable = isWatchingType(item.type);
   const prog = computeProgress(item, meta ?? null);
   const epTotal = meta?.episodes && meta.episodes > 0 ? meta.episodes : null;
   const chTotal = meta?.chapters && meta.chapters > 0 ? meta.chapters : null;
@@ -646,10 +647,6 @@ const MediaTracker = () => {
       // Ignore localStorage errors
     }
   }, [sortBy, sortOrder]);
-
-  // Type sets for conditional progress logic (alias module-scope constants)
-  const readableTypes = READABLE_TYPES;
-  const watchableTypes = WATCHABLE_TYPES;
 
   // The paged library list (DB-side status/search/sort filters).
   const {
@@ -1149,8 +1146,8 @@ const MediaTracker = () => {
   // to "Plan to Read" — both pass the DB CHECK and then confuse the grouping.
   const bulkStatusOptions = useMemo(() => {
     if (selectedItems.length === 0) return [] as string[];
-    const anyReadable = selectedItems.some((i) => READABLE_TYPES.includes(i.type));
-    const anyWatchable = selectedItems.some((i) => !READABLE_TYPES.includes(i.type));
+    const anyReadable = selectedItems.some((i) => isReadingType(i.type));
+    const anyWatchable = selectedItems.some((i) => !isReadingType(i.type));
     // Completed / On Hold / Dropped fit every type; the rest are per medium.
     if (anyReadable && anyWatchable) return statusOptionsFor(false, v2Schema.importLink).filter((s) => isShelved(s));
     return statusOptionsFor(anyReadable, v2Schema.importLink);
@@ -1314,7 +1311,7 @@ const MediaTracker = () => {
     // these through the same logic the Continue rail already used.
     if (
       field === 'current_episode' && amount > 0 &&
-      WATCHABLE_TYPES.includes(item.type) &&
+      isWatchingType(item.type) &&
       (item.current_season ?? 0) >= 1 && (item.current_episode ?? 0) === 0
     ) {
       const meta = metaById.get(item.id) ?? null;
@@ -1428,11 +1425,11 @@ const MediaTracker = () => {
     const item = raw as MediaItem;
     const done = (r: ProgressResult | null) => { if (r) toastProgress(item, r); };
     const bounds = boundsFor(item, meta ?? null);
-    if (READABLE_TYPES.includes(item.type)) {
+    if (isReadingType(item.type)) {
       void applyProgressDelta(item, 'current_chapter', { delta: 1 }, { bounds }).then(done);
       return;
     }
-    if (!WATCHABLE_TYPES.includes(item.type)) return;
+    if (!isWatchingType(item.type)) return;
     const season = item.current_season ?? 0;
     // "Season N, episode 0" means season N was finished: next is S(N+1)·E1 —
     // but only into a season that actually exists.
@@ -1568,9 +1565,9 @@ const MediaTracker = () => {
       // Readable layout: grouped by type, then by status category, one line per title.
       const progressLine = (item: MediaItem): string => {
         const parts: string[] = [];
-        if (readableTypes.includes(item.type) && item.current_chapter) {
+        if (isReadingType(item.type) && item.current_chapter) {
           parts.push(`Ch ${item.current_chapter}`);
-        } else if (watchableTypes.includes(item.type)) {
+        } else if (isWatchingType(item.type)) {
           const season = item.current_season ? `S${item.current_season} ` : '';
           const total = item.last_known_total_episodes ? `/${item.last_known_total_episodes}` : '';
           if (item.current_episode) parts.push(`${season}Ep ${item.current_episode}${total}`);
@@ -1626,8 +1623,8 @@ const MediaTracker = () => {
       const title = formData.title.trim();
       if (!title) throw new Error('Title is required');
 
-      const isReadable = readableTypes.includes(formData.type);
-      const isWatchable = watchableTypes.includes(formData.type);
+      const isReadable = isReadingType(formData.type);
+      const isWatchable = isWatchingType(formData.type);
       const mediaData: {
         title: string;
         type: string;
@@ -2061,8 +2058,8 @@ const MediaTracker = () => {
           return;
         }
       }
-      const reading = READABLE_TYPES.includes(p.type);
-      const watching = WATCHABLE_TYPES.includes(p.type);
+      const reading = isReadingType(p.type);
+      const watching = isWatchingType(p.type);
       // The user's typed name is the display title (user-owned); the source's titles stay in source meta.
       const title = (choice.title || p.title || c?.title || '').trim();
       const { data: created, error } = await supabase.from('media_tracker').insert([{
@@ -2349,7 +2346,7 @@ const MediaTracker = () => {
             ? rawStatus
             // Default by type rather than always "Plan to Read", which made
             // every imported movie look like something you meant to read.
-            : READABLE_TYPES.includes(type) ? 'Plan to Read' : 'Plan to Watch';
+            : isReadingType(type) ? 'Plan to Read' : 'Plan to Watch';
 
           return {
             title: String(record.title).trim(),

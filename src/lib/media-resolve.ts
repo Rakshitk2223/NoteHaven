@@ -28,6 +28,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { pickLink, sameWork } from '@/lib/media-match';
+import { isReadingType } from '@/lib/media-types';
 import { searchSources, searchSourcesBatch, typeFit, type Candidate, type SearchResult, type TrackerType } from '@/lib/media-sources';
 
 // ---------------------------------------------------------------------------
@@ -131,14 +132,13 @@ export const RATE_LIMIT_BACKOFF_MS = 60_000;
 const CANDIDATE_LIMIT = 5;
 /** Titles per batch call (the edge's SEARCH_BATCH_MAX). */
 export const RESOLVE_BATCH = 10;
-const READING: ReadonlySet<string> = new Set(['Manga', 'Manhwa', 'Manhua']);
 
 // ---------------------------------------------------------------------------
 // Pure parts (Vitest-covered)
 // ---------------------------------------------------------------------------
 
 export const progressOf = (r: Pick<ResolveRow, 'type' | 'current_chapter' | 'current_episode'>): number | null =>
-  READING.has(r.type) ? r.current_chapter : r.current_episode;
+  isReadingType(r.type) ? r.current_chapter : r.current_episode;
 
 /** One title's search result → its proposal band and top 3 distinct works. */
 export function classify(
@@ -187,7 +187,7 @@ export function pendingRows(rows: ResolveRow[], proposals: ProposalRow[]): Resol
  */
 export function orderQueue(rows: ResolveRow[], mappedIds: Set<number>, proposals: ProposalRow[] = []): ResolveRow[] {
   const errored = new Set(proposals.filter((p) => p.band === 'error').map((p) => p.media_id));
-  const tier = (r: ResolveRow) => (errored.has(r.id) ? 2 : READING.has(r.type) && mappedIds.has(r.id) ? 1 : 0);
+  const tier = (r: ResolveRow) => (errored.has(r.id) ? 2 : isReadingType(r.type) && mappedIds.has(r.id) ? 1 : 0);
   const t = (s: string | null) => (s ? Date.parse(s) || 0 : 0);
   return [...rows].sort((a, b) => tier(a) - tier(b) || t(b.last_activity_at) - t(a.last_activity_at) || a.id - b.id);
 }

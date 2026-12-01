@@ -4,7 +4,7 @@
 // title landed in "Needs a pick". Plain sentences, never a score.
 import type { SourceStatus, TrackerType } from '@/lib/media-sources';
 
-const READING: ReadonlySet<string> = new Set(['Manga', 'Manhwa', 'Manhua']);
+import { isReadingType } from '@/lib/media-types';
 
 /** The parts of a stored candidate the flags read. */
 export interface SignalCandidate {
@@ -33,13 +33,13 @@ const NAME_CLOSE = 0.97;
 
 /** The count his progress is measured against: the final count, else the latest released. */
 export function sourceCount(row: Pick<SignalRow, 'type'>, c: SignalCandidate): number | null {
-  return READING.has(row.type) ? c.chapters ?? c.latest_chapter : c.episodes;
+  return isReadingType(row.type) ? c.chapters ?? c.latest_chapter : c.episodes;
 }
 
 /** Why this match might be wrong, most telling first. Empty = nothing disagrees. */
 export function matchFlags(row: SignalRow, c: SignalCandidate): MatchFlag[] {
   const out: MatchFlag[] = [];
-  const reading = READING.has(row.type);
+  const reading = isReadingType(row.type);
   const progress = reading ? row.current_chapter : row.current_episode;
   const total = sourceCount(row, c);
   // Past the end of it: the likeliest sign of the wrong work (an older series, a one-shot, a novel).

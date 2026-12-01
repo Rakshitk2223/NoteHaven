@@ -2,13 +2,14 @@
 // hooks/components. Imported only from the lazy Media route, so none of this
 // lands in the app's first-paint chunks.
 import type { Tag } from '@/lib/tags';
+import { BUILTIN_TYPE_NAMES, isReadingType, isWatchingType } from '@/lib/media-types';
 
 export interface MediaItem {
   id: number;
   user_id: string;
   title: string;
-  // Restrict to the allowed canonical set while keeping string for legacy DB rows
-  type: 'Movie' | 'Series' | 'Anime' | 'Manga' | 'Manhwa' | 'Manhua' | 'KDrama' | 'JDrama' | string;
+  // Any type name: what each one IS (chapters / episodes / one-shot) lives in lib/media-types.
+  type: string;
   status: 'Watching' | 'Reading' | 'Plan to Watch' | 'Plan to Read' | 'Completed' | 'Dropped' | 'On Hold' | string;
   rating?: number;
   current_season?: number;
@@ -44,12 +45,9 @@ export interface MediaPages {
 
 export type ProgressField = 'current_season' | 'current_episode' | 'current_chapter';
 
-// Type sets for conditional progress logic.
-export const READABLE_TYPES: MediaItem['type'][] = ['Manga', 'Manhwa', 'Manhua'];
-export const WATCHABLE_TYPES: MediaItem['type'][] = ['Series', 'Anime', 'KDrama', 'JDrama'];
-
-export const isReadable = (item: Pick<MediaItem, 'type'>) => READABLE_TYPES.includes(item.type);
-export const isWatchable = (item: Pick<MediaItem, 'type'>) => WATCHABLE_TYPES.includes(item.type);
+// Reading (chapters) vs watching (season + episode): asked of the type registry.
+export const isReadable = (item: Pick<MediaItem, 'type'>) => isReadingType(item.type);
+export const isWatchable = (item: Pick<MediaItem, 'type'>) => isWatchingType(item.type);
 
 /** The counter a title's everyday "+1" moves: chapter for reading, episode for watching. */
 export const progressFieldOf = (item: Pick<MediaItem, 'type'>): 'current_chapter' | 'current_episode' | null =>
@@ -131,21 +129,25 @@ export interface MediaFormData {
 export type MediaSortBy = 'title' | 'rating' | 'updated_at' | 'created_at' | 'pct_complete' | 'ext_rating';
 
 // Valid types and statuses for runtime validation
-export const VALID_TYPES = ['Movie', 'Series', 'Anime', 'Manga', 'Manhwa', 'Manhua', 'KDrama', 'JDrama'] as const;
+/** The built-in type names (JSON import and the old pickers still check against these). */
+export const VALID_TYPES: readonly string[] = BUILTIN_TYPE_NAMES;
 // Dropped / On Hold are valid rows once migration 29 is live; accepting them here keeps
 // normalizeMediaItem from coercing them to 'Plan to Watch'. Pickers gate them separately.
 export const VALID_STATUSES = ['Watching', 'Reading', 'Plan to Watch', 'Plan to Read', 'Completed', 'Dropped', 'On Hold'] as const;
 
-/** Coerce legacy rows into the valid type/status set. */
 /** Placeholder initials: letters/digits only, so "[audit] Solo" reads "AS", not "[S". */
 export const initialsOf = (title: string, max = 2) =>
   title.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, max)
     .map((w) => w[0].toUpperCase()).join('') || '?';
 
+/**
+ * Coerce a legacy row's status into the valid set. The type is kept as stored:
+ * a type this build doesn't know (a category of his own) must survive a read
+ * and a re-save as itself. Only a row with no type at all reads as 'Movie'.
+ */
 export const normalizeMediaItem = (item: MediaItem): MediaItem => {
-  const type = VALID_TYPES.includes(item.type as typeof VALID_TYPES[number]) ? item.type : 'Movie';
+  const type = typeof item.type === 'string' && item.type.trim() ? item.type : 'Movie';
   const status = VALID_STATUSES.includes(item.status as typeof VALID_STATUSES[number]) ? item.status : 'Plan to Watch';
-  if (type !== item.type) console.warn(`Invalid media type "${item.type}" for item ${item.id}, defaulting to 'Movie'`);
   if (status !== item.status) console.warn(`Invalid media status "${item.status}" for item ${item.id}, defaulting to 'Plan to Watch'`);
   return { ...item, type, status };
 };

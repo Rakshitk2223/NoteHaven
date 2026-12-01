@@ -18,6 +18,7 @@
 //   5. Season mismatch: "Frieren" vs "Frieren Season 2" (either direction).
 
 import { normalizeTitle } from '@/lib/title-match';
+import { typeDef } from '@/lib/media-types';
 import type { Candidate, TrackerType, TypeFit } from '@/lib/media-sources';
 
 export type MatchBand = 'auto' | 'review' | 'none';
@@ -42,25 +43,27 @@ export interface MatchQuery {
 // Type fit (moved here from media-sources so it stays pure; re-exported there)
 // ---------------------------------------------------------------------------
 
-const READING: TrackerType[] = ['Manga', 'Manhwa', 'Manhua'];
-const LIVE: TrackerType[] = ['Series', 'KDrama', 'JDrama', 'Movie'];
-
-/** Fit of a candidate (by medium/format/country) to the requested tracker type. */
-export function typeFit(c: Pick<Candidate, 'medium' | 'format' | 'country'>, type: TrackerType): TypeFit {
-  if (READING.includes(type)) {
+/**
+ * Fit of a candidate (by medium/format/country) to the requested tracker type.
+ * A type with no known family (media-types UNKNOWN shape) never mismatches.
+ */
+export function typeFit(c: Pick<Candidate, 'medium' | 'format' | 'country'>, type: TrackerType | string): TypeFit {
+  const d = typeDef(type);
+  const format = (c.format || '').toLowerCase();
+  const fromOrigin = !!c.country && !!d.origin?.includes(c.country.toUpperCase());
+  if (d.family === 'comic') {
     if (c.medium !== 'comic') return 'mismatch';
-    const want = type === 'Manhwa' ? ['KR'] : type === 'Manhua' ? ['CN', 'TW', 'HK'] : ['JP'];
-    if ((c.format || '').toLowerCase() === type.toLowerCase()) return 'exact';
-    if (c.country && want.includes(c.country.toUpperCase())) return 'exact';
-    return 'family';
+    if (format === d.name.toLowerCase()) return 'exact';
+    return fromOrigin ? 'exact' : 'family';
   }
-  if (type === 'Anime') return c.medium === 'anime' ? 'exact' : 'mismatch';
-  if (LIVE.includes(type)) {
+  if (d.family === 'anime') {
+    if (c.medium !== 'anime') return 'mismatch';
+    return !d.origin || fromOrigin ? 'exact' : 'family';
+  }
+  if (d.family === 'screen') {
     if (c.medium !== 'screen') return 'mismatch';
-    if (type === 'Movie') return (c.format || '').toLowerCase() === 'movie' ? 'exact' : 'family';
-    if (type === 'KDrama') return c.country === 'KR' ? 'exact' : 'family';
-    if (type === 'JDrama') return c.country === 'JP' ? 'exact' : 'family';
-    return 'exact';
+    if (d.kind === 'one-shot') return format === 'movie' ? 'exact' : 'family';
+    return !d.origin || fromOrigin ? 'exact' : 'family';
   }
   return 'family';
 }
