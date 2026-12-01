@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, agoText, categoryChips, latestBy, foldTitle, recentStrip, updateTruth, wallSignal, wallView, type WallFilter, type WallItem,
+  DEFAULT_WALL_FILTER, agoText, categoryChips, filterOnChips, followCategory, latestBy, foldTitle, recentStrip, savedWallFilter,
+  updateTruth, wallEmptyReason, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
 afterEach(() => setCustomTypes([]));
@@ -110,6 +111,49 @@ describe('categoryChips', () => {
       { name: 'Manhwa', count: 2 }, { name: 'Anime', count: 1 }, { name: 'Donghua', count: 1 }, { name: 'Novel', count: 0 },
       { name: 'Comics', count: 1 },
     ]);
+  });
+});
+
+describe('the saved filter never hides his library', () => {
+  it('a saved filter is checked field by field; a search is never restored', () => {
+    expect(savedWallFilter({ category: 'Manhwa', status: 'completed', sort: 'title', query: 'x' }))
+      .toEqual({ query: '', category: 'Manhwa', status: 'completed', sort: 'title' });
+    // first visit, junk, or unknown values: In progress, recently updated, All
+    for (const raw of [null, 'nope', 42, {}, { status: 'reading', sort: 'random', category: 7 }, { category: '  ' }]) {
+      expect(savedWallFilter(raw)).toEqual({ query: '', category: 'all', status: 'active', sort: 'updated' });
+    }
+  });
+
+  it('a category that no longer exists falls back to All; a real one stays, in its current spelling', () => {
+    const names = ['Manhwa', 'Anime', 'Donghua'];
+    expect(filterOnChips(f({ category: 'Throwaway', status: 'active' }), names)).toEqual(f({ category: 'all', status: 'active' }));
+    expect(filterOnChips(f({ category: 'donghua' }), names).category).toBe('Donghua');
+    const same = f({ category: 'Anime' });
+    expect(filterOnChips(same, names)).toBe(same);
+    const all = f({});
+    expect(filterOnChips(all, [])).toBe(all);
+  });
+
+  it('the stale saved category from the report: empty wall before, his titles after', () => {
+    const lib = [item('[audit] a', { type: 'Manhwa' }), item('[audit] b', { type: 'Anime', status: 'Watching' })];
+    const saved = savedWallFilter({ category: 'Deleted one', status: 'active', sort: 'updated' });
+    expect(wallView(lib, saved)).toHaveLength(0);
+    const fixed = filterOnChips(saved, categoryChips(lib).map((c) => c.name));
+    expect(wallView(lib, fixed)).toHaveLength(2);
+  });
+
+  it('renaming or deleting the selected category moves the selection at once; others are left alone', () => {
+    const on = f({ category: 'Donghua', status: 'completed' });
+    expect(followCategory(on, 'donghua', 'Chinese anime')).toEqual(f({ category: 'Chinese anime', status: 'completed' }));
+    expect(followCategory(on, 'Donghua', null)).toEqual(f({ category: 'all', status: 'completed' }));
+    expect(followCategory(on, 'Anime', null)).toBe(on);
+  });
+
+  it('"Nothing here yet" only when the library is truly empty', () => {
+    expect(wallEmptyReason(0, f({ category: 'Anime' }))).toBe('library');
+    expect(wallEmptyReason(1255, f({ category: 'Anime', status: 'dropped' }))).toBe('filter');
+    expect(wallEmptyReason(1255, f({ query: 'zzz' }))).toBe('query');
+    expect(wallEmptyReason(1255, f({ query: '   ' }))).toBe('filter');
   });
 });
 

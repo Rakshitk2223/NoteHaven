@@ -43,7 +43,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { undoCategoryRename } from '@/lib/media-categories';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, filterOnChips, followCategory, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -54,12 +54,10 @@ const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
 const PAGE = 84; // posters per render step (12 rows of 7 on desktop, 28 rows of 3 on a phone)
 const FILTER_KEY = 'notehaven.mediaWallFilter';
 
+// Checked field by field (savedWallFilter); the category is checked against the real chips once they load.
 const readFilter = (): WallFilter => {
-  try {
-    const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null') as Partial<WallFilter> | null;
-    // First visit: In progress, most recently updated first (the approved frame).
-    return { ...DEFAULT_WALL_FILTER, status: 'active', ...(v ?? {}), query: '' };
-  } catch { return { ...DEFAULT_WALL_FILTER, status: 'active' }; }
+  try { return savedWallFilter(JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null')); }
+  catch { return { ...DEFAULT_WALL_FILTER, status: 'active' }; }
 };
 
 /** Which titles the update pass is checking right now (for "Checking the source now"). */
@@ -85,7 +83,7 @@ export default function MediaNext() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const tabletUp = useMediaQuery('(min-width: 768px)');
-  const { items, loaded: hasLoaded, error, refetch, categories, ownNames, status } = useWallLibrary();
+  const { items, loaded: hasLoaded, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
   // His list is on screen (fresh, or the saved copy while offline): counts are true.
   const loaded = hasLoaded || status === 'offline-cached';
   const [filter, setFilter] = useState<WallFilter>(readFilter);
@@ -138,6 +136,15 @@ export default function MediaNext() {
   const newRow = useMemo(() => strip.filter((s) => s.reason !== 'recent' && s.item.id !== hero?.item.id), [strip, hero]);
 
   const chips = useMemo(() => categoryChips(items, ownNames), [items, ownNames]);
+  // Once his library and categories are in: a saved category that no longer exists (deleted,
+  // renamed elsewhere) falls back to All, and the stored filter is corrected with it. Once per
+  // load, so a category he just created isn't dropped before the lists refetch.
+  const savedChecked = useRef(false);
+  useEffect(() => {
+    if (savedChecked.current || !loaded || !categoriesLoaded) return;
+    savedChecked.current = true;
+    setFilter((f) => filterOnChips(f, [...chips.map((c) => c.name), ...ownNames]));
+  }, [loaded, categoriesLoaded, chips, ownNames]);
   const view = useMemo(() => wallView(items, filter, ctx), [items, filter, ctx]);
   const statusCount = useMemo(() => {
     const inCat = filter.category === 'all' ? items : items.filter((i) => i.type.trim().toLowerCase() === filter.category.toLowerCase());
@@ -205,7 +212,11 @@ export default function MediaNext() {
       const u = await undoBatch(b.batch_id);
       try { sessionStorage.setItem('notehaven.lastUndoneAt', b.created_at); } catch { /* ignore */ }
       // A category rename: the category's own name goes back too.
-      if (b.kind === 'category' && await undoCategoryRename(b.batch_id)) void queryClient.invalidateQueries({ queryKey: ['mediaCategories'] });
+      const renamed = b.kind === 'category' ? await undoCategoryRename(b.batch_id) : null;
+      if (renamed) {
+        setFilter((f) => followCategory(f, renamed.to, renamed.from));
+        void queryClient.invalidateQueries({ queryKey: ['mediaCategories'] });
+      }
       for (const key of [WALL_KEY[0], 'mediaBulkLatest', 'mediaHistory']) void queryClient.invalidateQueries({ queryKey: [key] });
       toast({ title: 'Undone', description: `${u.restored + u.removed} put back${u.skipped ? ` · ${u.skipped} changed since, left alone` : ''}` });
     } catch (e) {
@@ -215,6 +226,7 @@ export default function MediaNext() {
 
   const set = <K extends keyof WallFilter>(k: K, v: WallFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
   const total = items.length;
+  const emptyWhy = wallEmptyReason(total, filter);
 
   const searchBox = (
     <label className="relative block w-full lg:w-[300px]">
@@ -375,8 +387,15 @@ export default function MediaNext() {
             </div>
           ) : view.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
-              <p>{filter.query ? `Nothing in your library matches “${filter.query}”.` : 'Nothing here yet.'}</p>
-              {filter.query && <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>}
+              {emptyWhy === 'library' && <p>Nothing here yet.</p>}
+              {emptyWhy === 'query' && <>
+                <p>Nothing in your library matches “{filter.query}”.</p>
+                <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
+              </>}
+              {emptyWhy === 'filter' && <>
+                <p>No titles match this filter</p>
+                <Button type="button" variant="outline" className="h-11" onClick={() => setFilter((f) => ({ ...f, category: 'all', status: 'all' }))}>Show all</Button>
+              </>}
             </div>
           ) : (
             <>
@@ -416,7 +435,9 @@ export default function MediaNext() {
       {categoryEdit != null && (
         <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
           ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}
-          onCreated={(name) => set('category', name)} />
+          onCreated={(name) => set('category', name)}
+          onRenamed={(from, to) => setFilter((f) => followCategory(f, from, to))}
+          onDeleted={(name) => setFilter((f) => followCategory(f, name, null))} />
       )}
       {autoOpen && (
         <Suspense fallback={null}><AutoMatched open={autoOpen} onOpenChange={setAutoOpen} run={linkRun} phone={!tabletUp} /></Suspense>

@@ -132,6 +132,8 @@ export function useWallLibrary() {
     error: wall.error as Error | null,
     refetch: wall.refetch,
     categories: categories.data ?? [],
+    /** True once his categories have arrived (an empty one of his is a real chip). */
+    categoriesLoaded: !!categories.data,
     ownNames,
   };
 }

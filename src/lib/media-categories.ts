@@ -155,18 +155,19 @@ function rememberRename(batchId: string, r: RenameRecord) {
 /**
  * After a category batch's titles were put back ("Undo last bulk change", or
  * the rename toast): rename the category back too, guarded on the name it got.
- * True when a name was restored; false when this batch wasn't a rename.
+ * The rename that was put back ({ from, to }: `to` was the new name), or null
+ * when nothing was restored or this batch wasn't a rename.
  */
-export async function undoCategoryRename(batchId: string): Promise<boolean> {
+export async function undoCategoryRename(batchId: string): Promise<{ from: string; to: string } | null> {
   const all = readRenames();
   const r = all[batchId];
-  if (!r) return false;
+  if (!r) return null;
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.user) return false;
+  if (!session?.user) return null;
   const { data, error } = await supabase.from('media_categories').update({ name: r.from } as never)
     .eq('id', r.id).eq('user_id', session.user.id).eq('name', r.to).select('id');
-  if (error) return false;
+  if (error) return null;
   delete all[batchId];
   try { localStorage.setItem(RENAMES_KEY, JSON.stringify(all)); } catch { /* ignore */ }
-  return (data ?? []).length > 0;
+  return (data ?? []).length > 0 ? { from: r.from, to: r.to } : null;
 }

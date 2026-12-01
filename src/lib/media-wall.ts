@@ -55,6 +55,46 @@ export interface WallFilter {
 
 export const DEFAULT_WALL_FILTER: WallFilter = { query: '', category: 'all', status: 'all', sort: 'updated' };
 
+/**
+ * The saved filter (localStorage), checked field by field: an unknown status or
+ * sort falls back to the default, a search is never restored. First visit (or
+ * nothing usable): In progress, most recently updated first.
+ */
+export function savedWallFilter(raw: unknown): WallFilter {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const status = WALL_STATUSES.some((s) => s.id === v.status) ? (v.status as WallStatus) : 'active';
+  const sort = WALL_SORTS.some((s) => s.id === v.sort) ? (v.sort as WallSort) : DEFAULT_WALL_FILTER.sort;
+  const category = typeof v.category === 'string' && v.category.trim() ? v.category.trim() : 'all';
+  return { query: '', category, status, sort };
+}
+
+/**
+ * A selected category that no longer exists (deleted, renamed on another
+ * device) falls back to All; a case difference takes the current spelling.
+ * `names` = the chips plus his own categories (an empty one is still real).
+ */
+export function filterOnChips(f: WallFilter, names: readonly string[]): WallFilter {
+  if (f.category === 'all') return f;
+  const hit = names.find((n) => n.trim().toLowerCase() === f.category.trim().toLowerCase());
+  const category = hit ? hit.trim() : 'all';
+  return category === f.category ? f : { ...f, category };
+}
+
+/** A category renamed (`to`) or deleted (`to` = null): a selection on it follows at once. */
+export function followCategory(f: WallFilter, from: string, to: string | null): WallFilter {
+  if (f.category.trim().toLowerCase() !== from.trim().toLowerCase()) return f;
+  return { ...f, category: to?.trim() || 'all' };
+}
+
+/**
+ * Why the wall is empty: `library` (he truly has no titles), `query` (his search
+ * found nothing), `filter` (the category / status match nothing: offer Show all).
+ */
+export function wallEmptyReason(total: number, f: WallFilter): 'library' | 'query' | 'filter' {
+  if (total === 0) return 'library';
+  return f.query.trim() ? 'query' : 'filter';
+}
+
 export interface WallContext {
   /** Chapters / episodes out that he hasn't read or watched; null when unknown. */
   behindOf?: (item: WallItem) => number | null;

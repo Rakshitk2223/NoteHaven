@@ -49,11 +49,14 @@ interface CategorySheetProps {
   library: MediaItem[];
   onClose: () => void;
   onCreated?: (name: string) => void;
+  /** A rename landed (or its Undo did): a selection on the old name follows. */
+  onRenamed?: (from: string, to: string) => void;
+  onDeleted?: (name: string) => void;
 }
 
 const option = 'flex h-12 w-full items-center gap-3 rounded-xl border px-4 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-export function CategorySheet({ editing, ownNames, library, onClose, onCreated }: CategorySheetProps) {
+export function CategorySheet({ editing, ownNames, library, onClose, onCreated, onRenamed, onDeleted }: CategorySheetProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [name, setName] = useState(editing?.name ?? '');
@@ -85,6 +88,8 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated }
         const r = await renameCategory(editing, name, inIt, ownNames);
         if (r.ok === false) { toast({ title: 'Couldn’t rename it', description: r.message, variant: 'destructive' }); return; }
         refresh();
+        const from = editing.name, to = name.trim();
+        onRenamed?.(from, to);
         const batchId = r.moved.batchId;
         toast({
           title: `Renamed to ${name.trim()}`,
@@ -93,7 +98,7 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated }
             <ToastAction altText="Undo" onClick={() => {
               void (async () => {
                 if (r.moved.moved) await undoBatch(batchId).catch(() => null);
-                await undoCategoryRename(batchId);
+                if (await undoCategoryRename(batchId)) onRenamed?.(to, from);
                 refresh();
               })();
             }}>Undo</ToastAction>
@@ -113,6 +118,7 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated }
       const r = await deleteCategory(editing, inIt.length);
       if (r.ok === false) { toast({ title: 'Couldn’t delete it', description: r.message, variant: 'destructive' }); return; }
       refresh();
+      onDeleted?.(editing.name);
       toast({ title: `${editing.name} deleted` });
       onClose();
     } finally {
