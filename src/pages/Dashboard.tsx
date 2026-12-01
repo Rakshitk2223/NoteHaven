@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Settings2, LayoutDashboard } from 'lucide-react';
+import { Settings2, LayoutDashboard, Lock, ListChecks, CalendarDays, Wallet, ChevronDown } from 'lucide-react';
+import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { PageShell } from '@/components/PageShell';
 import { Stagger } from '@/components/ui/motion';
@@ -9,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchUserTags, type Tag } from '@/lib/tags';
 import { getUpcomingRenewals, calculateNextRenewalDate, type UpcomingRenewal } from '@/lib/subscriptions';
-import { getLedgerSummary, getMonthName } from '@/lib/ledger';
+import { getLedgerSummary, getMonthName, formatCurrency } from '@/lib/ledger';
 import { parseYMD, dateToYMD } from '@/lib/date-utils';
 import {
   loadWidgets,
@@ -33,9 +34,11 @@ import {
   SubscriptionsWidget,
   CalendarMiniWidget,
   TodayWidget,
-  LedgerWidget,
-  CircularProgress
+  LedgerWidget
 } from '@/components/dashboard';
+import { MediaDoor } from '@/components/dashboard/launcher/MediaDoor';
+import { JumpBar, NotesDoor, PinnedCommands, QuietLinks, type QuietLink } from '@/components/dashboard/launcher/LauncherPanels';
+import { useVaultCount } from '@/components/dashboard/launcher/useLauncherData';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MasonryItem } from '@/components/dashboard/MasonryItem';
 import { cn } from '@/lib/utils';
@@ -142,6 +145,15 @@ const Dashboard = () => {
   const [fillSpace, setFillSpace] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dashboard_fill_space') === '1';
+    } catch {
+      return false;
+    }
+  });
+  // The old widget grid lives under the Launcher, folded away by default
+  // (Countdowns have no other home, so it stays reachable).
+  const [moreOpen, setMoreOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dashboard_more_open') === '1';
     } catch {
       return false;
     }
@@ -869,8 +881,66 @@ const Dashboard = () => {
       .sort((a, b) => a.position - b.position);
   }, [widgets, widgetsLoaded]);
 
-  const completionRate =
-    stats.tasks > 0 ? Math.round((stats.completedTasks / stats.tasks) * 100) : 0;
+  const toggleMore = () =>
+    setMoreOpen((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('dashboard_more_open', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+
+  const vaultCount = useVaultCount();
+
+  // The Launcher's quiet third tier: one line each, with the number that matters.
+  const quietLinks = useMemo((): QuietLink[] => {
+    // Never claim "nothing due" before the data is in.
+    if (loading) {
+      return [
+        { icon: Lock, label: 'Vault', value: '', to: '/vault', action: 'Upload' },
+        { icon: ListChecks, label: 'Tasks', value: '', to: '/tasks' },
+        { icon: CalendarDays, label: 'Calendar', value: '', to: '/calendar' },
+        { icon: Wallet, label: 'Money', value: '', to: '/ledger' }
+      ];
+    }
+    const today = dateToYMD(new Date());
+    const open = mergeTasks(dueTasks, tasks).filter((t) => t.due_date);
+    const dueToday = open.filter((t) => t.due_date!.slice(0, 10) === today).length;
+    const late = open.filter((t) => t.due_date!.slice(0, 10) < today).length;
+    const taskText = dueToday || late
+      ? [dueToday ? `${dueToday} due today` : '', late ? `${late} late` : ''].filter(Boolean).join(', ')
+      : 'Nothing due today';
+
+    const next = calendarEvents
+      .filter((e) => e.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const when = (ymd: string) => {
+      const days = Math.round((parseYMD(ymd).getTime() - parseYMD(today).getTime()) / 86_400_000);
+      if (days === 0) return 'today';
+      if (days === 1) return 'tomorrow';
+      return days < 7 ? format(parseYMD(ymd), 'EEE') : format(parseYMD(ymd), 'd MMM');
+    };
+
+    return [
+      {
+        icon: Lock,
+        label: 'Vault',
+        value: vaultCount.data != null ? `${vaultCount.data} ${vaultCount.data === 1 ? 'file' : 'files'}` : '',
+        to: '/vault',
+        action: 'Upload'
+      },
+      { icon: ListChecks, label: 'Tasks', value: taskText, to: '/tasks' },
+      { icon: CalendarDays, label: 'Calendar', value: next ? `${next.label} ${when(next.date)}` : 'Nothing coming up', to: '/calendar' },
+      {
+        icon: Wallet,
+        label: 'Money',
+        value: ledgerData ? `${formatCurrency(ledgerData.net)} net in ${ledgerData.month}` : 'Open the ledger',
+        to: '/ledger'
+      }
+    ];
+  }, [loading, dueTasks, tasks, calendarEvents, ledgerData, vaultCount.data]);
 
   const displayName = (user?.user_metadata as Record<string, unknown>)?.display_name as
     | string
@@ -894,24 +964,33 @@ const Dashboard = () => {
     </Button>
   );
 
-  const headerActions = (
-    <>
-      <div className="hidden md:flex items-center gap-3 rounded-full border border-border/60 bg-card/40 pl-2 pr-4 py-1.5">
-        <CircularProgress value={completionRate} size={40} strokeWidth={5} />
-        <div className="flex flex-col leading-tight">
-          <span className="text-sm font-bold text-foreground tabular-nums">{completionRate}%</span>
-          <span className="text-[11px] text-muted-foreground">Tasks done</span>
-        </div>
-      </div>
-      {optionsMenu}
-    </>
-  );
-
   return (
     <PageShell
-      documentTitle="Dashboard" title={pageTitle} icon={LayoutDashboard} actions={headerActions} mobileActions={optionsMenu}>
-      {!widgetsLoaded ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+      documentTitle="Dashboard" title={pageTitle} icon={LayoutDashboard} actions={optionsMenu} mobileActions={optionsMenu}>
+      <div className="space-y-4 lg:space-y-5">
+        <JumpBar />
+        <MediaDoor />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-5">
+          <PinnedCommands />
+          <NotesDoor note={notes[0]} loading={loading} />
+        </div>
+        <QuietLinks links={quietLinks} />
+      </div>
+
+      <div className="mt-8 border-t border-border pt-4">
+        <Button
+          variant="ghost"
+          onClick={toggleMore}
+          aria-expanded={moreOpen}
+          className="h-11 gap-2 px-2 text-sm font-semibold"
+        >
+          <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden />
+          {moreOpen ? 'Hide your widgets' : 'More: your widgets, countdowns and stats'}
+        </Button>
+      </div>
+
+      {!moreOpen ? null : !widgetsLoaded ? (
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           {[0, 1, 2].map((i) => (
             <div
               key={i}
@@ -925,7 +1004,7 @@ const Dashboard = () => {
       ) : (
         <Stagger
           className={cn(
-            'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4',
+            'mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4',
             fillSpace ? 'grid-flow-row-dense gap-5 [grid-auto-rows:4px]' : 'gap-4 sm:gap-5'
           )}
         >
