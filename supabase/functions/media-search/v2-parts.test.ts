@@ -245,7 +245,9 @@ describe('find asks for the links in the same single request', () => {
     const bodies: string[] = [];
     const pacedFetch = async (source: string, _u: string, init?: RequestInit) => {
       if (source === 'anilist') bodies.push(String(init?.body));
-      return res(200, source === 'anilist' ? { data: { anime: { media: [] }, comic: { media: [] } } } : { results: [], data: [] });
+      // One hit per page, so the relaxed second search (only when a page is empty) stays out of it.
+      const one = { media: [{ id: 1, title: { english: 'Lantern Court' }, format: 'TV', coverImage: {}, startDate: { year: 2019 } }] };
+      return res(200, source === 'anilist' ? { data: { anime: one, comic: one } } : { results: [], data: [] });
     };
     await find({ supabase: null, pacedFetch, env: () => 'k', cacheWrites: false } as never, 'Lantern Court', ['comic', 'anime'], 6);
     expect(bodies).toHaveLength(1);

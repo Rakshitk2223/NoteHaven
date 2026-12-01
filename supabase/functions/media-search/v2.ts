@@ -13,6 +13,7 @@
 import { hasAdultGenre, MU_EXCLUDE_GENRES } from './adult.ts';
 import { SourceDown, SourceTimeout } from './source-fetch.ts';
 import { type AniRel, franchiseEdges, isClosed, linkGroups, reachable, type RelEdge, startKey } from './parts.ts';
+import { isCloseMatch, queryVariants, relaxNorm } from './relax.ts';
 
 type Json = Record<string, unknown>;
 // Upstream API payloads are untyped JSON with source-specific shapes; each
@@ -73,6 +74,8 @@ interface Candidate {
   latest_chapter: number | null;
   score: number | null;
   url: string | null;
+  /** find only: 'close' = found by the relaxed second search (a near title, never presented as exact). */
+  match?: 'close';
 }
 
 interface Detail extends Candidate {
@@ -928,14 +931,8 @@ export function collapseFranchises(anilist: Candidate[], shows: Candidate[], rel
 async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null) {
   const want = (['comic', 'anime', 'novel'] as const).filter((l) => legs.includes(l));
   const cc = country ? ', countryOfOrigin: $c' : '';
-  // One request, one alias per leg. Novels are MANGA-typed on AniList, so the
-  // comic alias excludes them at the source and the novel alias asks only for them.
-  const filter = { comic: 'type: MANGA, format_not_in: [NOVEL]', anime: 'type: ANIME', novel: 'type: MANGA, format_in: [NOVEL]' };
-  // The anime page also asks for each entry's franchise links and full start
-  // date (same request): the link fold and release order need them.
-  const extra = { comic: '', anime: ` startDate { year month day } ${RELATION_IDS}`, novel: '' };
   const pages = want.map((w) =>
-    `${w}: Page(perPage: $n) { media(search: $q, ${filter[w]}, isAdult: false${cc}) { ...F${extra[w]} } }`);
+    `${w}: Page(perPage: $n) { media(search: $q, ${ALI_LEG_FILTER[w]}, isAdult: false${cc}) { ...F${ALI_LEG_EXTRA[w]} } }`);
   const decl = ['$q: String', '$n: Int', ...(country ? ['$c: CountryCode'] : [])];
   const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
     method: 'POST',
@@ -961,6 +958,56 @@ async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
 
 /** Each entry's links, as ids only: enough to fold and to know where a franchise goes on. */
 const RELATION_IDS = 'relations { edges { relationType(version: 2) node { id type } } }';
+type AniLeg = 'comic' | 'anime' | 'novel';
+/** One alias per leg. Novels are MANGA-typed on AniList: the comic alias excludes them, the novel alias asks only for them. */
+const ALI_LEG_FILTER: Record<AniLeg, string> = { comic: 'type: MANGA, format_not_in: [NOVEL]', anime: 'type: ANIME', novel: 'type: MANGA, format_in: [NOVEL]' };
+/** The anime page also asks for links and full start dates (same request): the link fold and release order need them. */
+const ALI_LEG_EXTRA: Record<AniLeg, string> = { comic: '', anime: ` startDate { year month day } ${RELATION_IDS}`, novel: '' };
+
+// ---------------------------------------------------------------------------
+// The relaxed second search (relax.ts)
+// ---------------------------------------------------------------------------
+// For a title typed from memory, a letter or a word off, AniList's search can
+// return nothing at all. Only then, one more AniList request asks shorter
+// forms of his text (relax.ts queryVariants) and the English / original titles
+// of a TMDB hit that is itself close to his text, every query as its own alias
+// in ONE request. Only close matches are kept, and each is marked
+// match: 'close' so the UI never presents it as exact.
+const RELAX_MAX_QUERIES = 5;
+const RELAX_PER_QUERY = 3;
+
+async function aniListRelax(d: V2Deps, queries: string[], legs: AniLeg[], country: string | null) {
+  const cc = country ? ', countryOfOrigin: $c' : '';
+  const pages = legs.flatMap((leg) => queries.map((_, i) =>
+    `r${i}_${leg}: Page(perPage: ${RELAX_PER_QUERY}) { media(search: $q${i}, ${ALI_LEG_FILTER[leg]}, isAdult: false${cc}) { ...F${ALI_LEG_EXTRA[leg]} } }`));
+  const decl = [...queries.map((_, i) => `$q${i}: String`), ...(country ? ['$c: CountryCode'] : [])];
+  const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      query: `query (${decl.join(', ')}) { ${pages.join(' ')} } fragment F on Media { ${ANILIST_FIELDS} }`,
+      variables: { ...Object.fromEntries(queries.map((q, i) => [`q${i}`, q])), ...(country ? { c: country } : {}) },
+    }),
+  });
+  const data = await ok(res, 'anilist') as Loose;
+  if (data?.errors && !data?.data) throw new Error(`anilist: ${String(data.errors?.[0]?.message ?? 'error').slice(0, 120)}`);
+  const byLeg: Partial<Record<AniLeg, Candidate[]>> = {};
+  const rel = new Map<string, AniRel>();
+  for (const leg of legs) {
+    const seen = new Set<string>();
+    byLeg[leg] = [];
+    for (let i = 0; i < queries.length; i++) {
+      for (const m of (data?.data?.[`r${i}_${leg}`]?.media || []) as Loose[]) {
+        const c = anilistCandidate(m);
+        if (!c.title || seen.has(c.source_id)) continue;
+        seen.add(c.source_id);
+        byLeg[leg]!.push(c);
+        if (leg === 'anime' && m?.relations) rel.set(c.source_id, { edges: franchiseEdges(m), start: startKey(m.startDate) });
+      }
+    }
+  }
+  return { byLeg, rel };
+}
 
 async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
   const key = d.env('TMDB_API_KEY');
@@ -971,7 +1018,12 @@ async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
   return ((data?.results || []) as Loose[]).filter((r) => (r?.media_type === 'tv' || r?.media_type === 'movie') && r?.adult !== true);
 }
 
-type LegResult = { candidates: FindCandidate[]; sources: SourceResult[] };
+type LegResult = {
+  candidates: FindCandidate[];
+  sources: SourceResult[];
+  /** true = the first pass found nothing here and these are the relaxed second search's close matches. */
+  relaxed?: true;
+};
 
 /** Every leg's candidates and per-source states, plus each source's own outcome (for the status code). */
 export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null = null) {
@@ -995,8 +1047,37 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
 
     const inScope = (c: Candidate) => !country || !c.country || c.country === country;
     const take = (cs: Candidate[] | undefined) => (cs ?? []).filter(inScope).slice(0, limit);
-    const alv = al?.ok ? al.value : {};
+    const alv: Awaited<ReturnType<typeof aniListFind>> = { ...(al?.ok ? al.value : {}) };
     const tmdbRows = tm?.ok ? tm.value : [];
+
+    // The relaxed second search: only for an AniList leg where AniList
+    // answered and found NOTHING, inside the same budget. Its finds are
+    // close matches, marked so, never exact.
+    const relaxed = new Set<Leg>();
+    const emptyLegs = (['anime', 'comic', 'novel'] as const).filter((l) => legs.includes(l) && al?.ok && !alv[l]?.length);
+    if (emptyLegs.length && !signal.aborted) {
+      const tmdbName = (r: Loose) => str(r?.name) ?? str(r?.title) ?? '';
+      const tmdbOrig = (r: Loose) => str(r?.original_name) ?? str(r?.original_title) ?? '';
+      const viaTmdb = uniq(tmdbRows.filter((r) => isCloseMatch(q, tmdbName(r), [tmdbOrig(r)]))
+        .slice(0, 1).flatMap((r) => [tmdbName(r), tmdbOrig(r)]));
+      const queries = uniq([...viaTmdb, ...queryVariants(q, 3)]).filter((x) => relaxNorm(x) !== relaxNorm(q)).slice(0, RELAX_MAX_QUERIES);
+      if (queries.length) {
+        const r2 = await settle(deadline(aniListRelax(dd, queries, [...emptyLegs], country), signal));
+        if (r2.ok) {
+          for (const leg of emptyLegs) {
+            const close = (r2.value.byLeg[leg] ?? []).filter((c) =>
+              isCloseMatch(q, c.title, c.alt_titles) || viaTmdb.some((t) => isCloseMatch(t, c.title, c.alt_titles)));
+            if (!close.length) continue;
+            alv[leg] = close.map((c) => ({ ...c, match: 'close' as const }));
+            relaxed.add(leg);
+            if (leg === 'anime') {
+              alv.rel ??= new Map();
+              for (const c of close) { const x = r2.value.rel.get(c.source_id); if (x) alv.rel.set(c.source_id, x); }
+            }
+          }
+        }
+      }
+    }
     // An animated show from an anime country is the anime leg's when that leg was asked for.
     const animeToAnimeLeg = legs.includes('anime');
     const tvRows = tmdbRows.filter((r) => r.media_type === 'tv' && !(animeToAnimeLeg && isAnimeShow(r)));
@@ -1024,7 +1105,7 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       const merged = leg === 'anime'
         ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [], alv.rel)
         : LEG_SOURCES[leg].flatMap((s) => per[s] ?? []);
-      out[leg] = { candidates: merged.map((c) => ({ ...c, leg, kind: kindOf(leg, c) })), sources };
+      out[leg] = { candidates: merged.map((c) => ({ ...c, leg, kind: kindOf(leg, c) })), sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
     }
     // Each source once, for the status code: answered (even "nothing") or why not.
     const sources = [...need].map((s) => {
