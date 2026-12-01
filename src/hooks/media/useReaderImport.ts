@@ -25,7 +25,7 @@ import { applyWeekly } from '@/components/media/import/weekly-apply';
 import type { ApplyOutcome } from '@/components/media/import/apply';
 
 /** Every query an import can change. */
-const TOUCHED = ['mediaItems', 'mediaRails', 'groupCounts', 'mediaTitleIndex', 'mediaHistory', 'mediaBulkLatest'];
+const TOUCHED = ['mediaItems', 'mediaRails', 'groupCounts', 'mediaTitleIndex', 'mediaHistory', 'mediaBulkLatest', 'mediaWall'];
 
 export type ReaderImportPhase =
   | { kind: 'idle' }

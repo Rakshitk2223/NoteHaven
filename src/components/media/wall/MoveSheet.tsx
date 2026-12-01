@@ -1,0 +1,123 @@
+// "N titles look like <category>": category moves from hard facts only (the
+// linked source's country), never from the name, never an unlinked title
+// (lib/media-category-move suggestMove). Everything ticked; untick to keep.
+// "Move" is a bulk write: behind the shared backup gate, journaled (kind
+// 'category') before it says done, undoable from "Undo last bulk change".
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, Loader2, MoveRight } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useToast } from '@/components/ui/use-toast';
+import { supabase } from '@/integrations/supabase/client';
+import { holdReload } from '@/lib/app-update';
+import { groupSuggestions, moveTitles, type SourceFacts } from '@/lib/media-category-move';
+import { useBackupGate } from '@/components/media/import/useBackupGate';
+import type { MediaItem } from '@/components/media/types';
+import { WALL_KEY } from '@/hooks/media/useWallLibrary';
+
+const COUNTRY: Record<string, string> = { CN: 'China', JP: 'Japan', KR: 'Korea', TW: 'Taiwan', HK: 'Hong Kong' };
+
+/** media_source_meta facts for his linked titles, by "source:id". */
+async function loadFacts(rows: MediaItem[]): Promise<Map<string, SourceFacts>> {
+  const bySource = new Map<string, string[]>();
+  for (const r of rows) if (r.link_status === 'linked' && r.source && r.source_id) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r.source_id]);
+  const out = new Map<string, SourceFacts>();
+  for (const [source, ids] of bySource) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await supabase.from('media_source_meta').select('source, source_id, country, format, medium')
+        .eq('source', source).in('source_id', ids.slice(i, i + 200));
+      if (error) throw error;
+      for (const m of data ?? []) out.set(`${m.source}:${m.source_id}`, { country: m.country, format: m.format, medium: m.medium });
+    }
+  }
+  return out;
+}
+
+export function MoveSheet({ library, onClose }: { library: MediaItem[]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const gate = useBackupGate();
+  const facts = useQuery({ queryKey: ['mediaMoveFacts', library.length], queryFn: () => loadFacts(library), staleTime: 5 * 60_000 });
+  const groups = useMemo(() => (facts.data
+    ? groupSuggestions(library, (r) => (r.source && r.source_id ? facts.data!.get(`${r.source}:${r.source_id}`) ?? null : null))
+    : []), [facts.data, library]);
+  const [off, setOff] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const picked = groups.flatMap((g) => g.items).filter((s) => !off.has(s.row.id));
+  const factOf = (r: MediaItem) => (r.source && r.source_id ? facts.data?.get(`${r.source}:${r.source_id}`) : null);
+
+  const move = async () => {
+    if (!picked.length || busy || !gate.check()) return;
+    setBusy(true);
+    holdReload('media-category-move', true);
+    try {
+      const out = await moveTitles(picked);
+      void qc.invalidateQueries({ queryKey: WALL_KEY });
+      void qc.invalidateQueries({ queryKey: ['mediaBulkLatest'] });
+      toast({
+        title: `${out.moved} title${out.moved === 1 ? '' : 's'} moved`,
+        description: [out.skipped ? `${out.skipped} changed meanwhile, left alone` : '', out.failed ? `${out.failed} couldn’t be moved` : '', 'Undo last bulk change puts them back.'].filter(Boolean).join(' · '),
+        variant: out.failed ? 'destructive' : undefined,
+      });
+      onClose();
+    } catch (e) {
+      toast({ title: 'Nothing was moved', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
+    } finally {
+      holdReload('media-category-move', false);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      <DialogContent>
+        <DialogTitle className="pr-12 text-xl font-bold text-foreground">Suggested moves</DialogTitle>
+        <DialogDescription>From what each title’s source says, not its name. Only linked titles; untick any to keep it where it is.</DialogDescription>
+        {facts.isLoading ? (
+          <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Reading the sources’ facts…</p>
+        ) : facts.isError ? (
+          <p role="alert" className="text-sm text-destructive">Couldn’t read the sources’ facts. Nothing was changed.</p>
+        ) : !groups.length ? (
+          <p className="py-4 text-sm text-muted-foreground">Nothing looks out of place. Titles that aren’t linked are never suggested.</p>
+        ) : (
+          <div className="flex max-h-[50dvh] flex-col gap-4 overflow-y-auto">
+            {groups.map((g) => (
+              <section key={g.to} aria-label={`Move to ${g.to}`} className="flex flex-col gap-1.5">
+                <h3 className="text-sm font-bold text-foreground">{g.items.length} title{g.items.length === 1 ? '' : 's'} look like {g.to}</h3>
+                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+                  {g.items.map(({ row }) => {
+                    const f = factOf(row as MediaItem);
+                    return (
+                      <li key={row.id}>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3.5 py-2 text-sm">
+                          <Checkbox checked={!off.has(row.id)} onCheckedChange={(v) => setOff((s) => { const n = new Set(s); if (v) n.delete(row.id); else n.add(row.id); return n; })} />
+                          <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{row.title}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{row.type} <MoveRight className="inline h-3 w-3" aria-hidden="true" /> {g.to}{f?.country ? ` · ${COUNTRY[f.country] ?? f.country}` : ''}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        {groups.length > 0 && !gate.backedUp && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+            <span>Take a full backup first (this session).</span>
+            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!gate.available || gate.exporting} onClick={() => void gate.runExport()}>
+              {gate.exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Back up
+            </Button>
+          </div>
+        )}
+        {groups.length > 0 && (
+          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy || !picked.length || !gate.backedUp} onClick={() => void move()}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : `Move ${picked.length} title${picked.length === 1 ? '' : 's'}`}
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

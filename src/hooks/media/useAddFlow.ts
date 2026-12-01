@@ -16,7 +16,7 @@ import {
 } from '@/lib/media-add';
 
 /** Every cache that lists his titles. */
-const LIST_KEYS = ['mediaItems', 'groupCounts', 'mediaRails', 'mediaTitleIndex'] as const;
+const LIST_KEYS = ['mediaItems', 'groupCounts', 'mediaRails', 'mediaTitleIndex', 'mediaWall'] as const;
 
 /** `scope`: the family of the category he's standing in ('all' when none); setScope('all') widens. */
 export function useAddSearch<T extends LibraryEntry>(library: readonly T[], scope: SearchScope = 'all') {

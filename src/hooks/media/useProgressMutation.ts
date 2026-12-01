@@ -55,6 +55,10 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
     queryClient.setQueryData<MediaItem[]>(['mediaRails'], (old) =>
       old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
     );
+    // The poster wall (/media-next) holds the whole library in one list.
+    queryClient.setQueryData<MediaItem[]>(['mediaWall'], (old) =>
+      old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
+    );
     setEditingItem((prev) => (prev && prev.id === id ? ({ ...prev, ...patch } as MediaItem) : prev));
   }, [queryClient, setEditingItem]);
 
@@ -100,6 +104,7 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
           // Copies we didn't patch (not loaded yet) must re-read next time.
           void queryClient.invalidateQueries({ queryKey: ['mediaRails'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['mediaItems'], refetchType: 'none' });
+          void queryClient.invalidateQueries({ queryKey: ['mediaWall'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['mediaHistory'] });
           // Logged past what the source said (S3 when it lists two): ask it now, never block.
           if (out.confirmed && opts.kind !== 'undo') {

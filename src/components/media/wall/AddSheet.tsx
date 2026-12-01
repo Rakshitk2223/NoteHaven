@@ -1,0 +1,257 @@
+// "Add to <category>" (Figma 35:2 / 42:2), on useAddSearch / useAddEntry.
+//
+//   · Scoped to the category he's standing in (one tap widens to every kind).
+//   · A title already in his list says "In your list" and opens it: never a duplicate.
+//   · A collapsed show shows "N parts inside" (its seasons / specials / films).
+//   · "Save as typed": the bare title, details fill in later. A novel / other
+//     category (no source) only offers this.
+//   · Link mode ("Can't update · tap to link"): the same box, prefilled with his
+//     title; a pick LINKS that title (linkExisting) instead of adding a new one.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Loader2, PencilLine, Plus, RotateCcw, Search } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/use-toast';
+import { ToastAction } from '@/components/ui/toast';
+import { cn } from '@/lib/utils';
+import { CoverArt } from '@/components/media/CoverArt';
+import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
+import { searchScopeOf, familyOf } from '@/lib/media-types';
+import type { AddCandidate, ResultGroup, SearchScope } from '@/lib/media-add-search';
+import { SOURCE_LABEL } from '@/lib/media-sources';
+import type { MediaItem } from '@/components/media/types';
+import { posterLabel } from './wall-view';
+
+const GROUP_LABEL: Record<ResultGroup['family'], string> = { comic: 'Comics', anime: 'Anime', screen: 'TV and films' };
+const COUNTRY: Record<string, string> = { JP: 'Japan', KR: 'Korea', CN: 'China', TW: 'Taiwan', HK: 'Hong Kong', US: 'USA', GB: 'UK' };
+
+interface AddSheetProps {
+  open: boolean;
+  /** The category chip he's on ('all' when none). */
+  category: string;
+  /** Link mode: link this title of his instead of adding. */
+  linkItem: MediaItem | null;
+  library: MediaItem[];
+  onClose: () => void;
+  onOpenTitle: (id: number) => void;
+}
+
+export function AddSheet(props: AddSheetProps) {
+  if (!props.open) return null;
+  return <AddSheetBody {...props} />;
+}
+
+function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: AddSheetProps) {
+  const { toast } = useToast();
+  const target = linkItem ? linkItem.type : category === 'all' ? null : category;
+  const scoped = target ? searchScopeOf(target) : 'all';
+  const searchable = scoped !== null;
+  const box = useAddSearch(library, scoped ?? 'all');
+  const { addPicked, addBare, undo, linkTo } = useAddEntry();
+  const [openParts, setOpenParts] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement | null>(null);
+
+  // Link mode starts with his title in the box.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (linkItem) box.setQuery(linkItem.title); input.current?.focus(); }, []);
+
+  const widen = () => box.setScope('all');
+  const narrowed = box.scope !== 'all';
+  const hits = linkItem ? [] : box.library.slice(0, 4);
+
+  /** A picked result lands in the category he's on when it's the same kind of thing. */
+  const landIn = (c: AddCandidate): string | undefined => {
+    if (target && c.category && familyOf(target) === familyOf(c.category)) return target;
+    return c.category ?? target ?? undefined;
+  };
+
+  const pick = async (c: AddCandidate) => {
+    if (c.inLibraryId != null) { onOpenTitle(c.inLibraryId); return; }
+    const key = `${c.source}:${c.source_id}`;
+    setSaving(key);
+    try {
+      if (linkItem) {
+        void linkTo(linkItem.id, linkItem.title, c);
+        toast({ title: 'Linking', description: `${linkItem.title} → ${c.title}. It updates from now on.` });
+        onClose();
+        return;
+      }
+      const r = await addPicked(c, { typed: box.query, type: landIn(c) });
+      if (r.kind === 'exists') { onOpenTitle(r.id); return; }
+      toast({
+        title: `Added to ${landIn(c) ?? 'your list'}`,
+        description: r.title,
+        action: <ToastAction altText="Undo" onClick={() => { void undo(r.id); }}>Undo</ToastAction>,
+      });
+      box.clear();
+      onClose();
+    } catch (e) {
+      toast({ title: 'Couldn’t add', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const saveTyped = async () => {
+    const title = box.bare?.title ?? box.query.trim();
+    if (!title) return;
+    setSaving('bare');
+    try {
+      const r = await addBare(title, target ?? box.bare?.category);
+      if (r.kind === 'exists') { onOpenTitle(r.id); return; }
+      toast({ title: `Added to ${target ?? box.bare?.category ?? 'your list'}`, description: r.title, action: <ToastAction altText="Undo" onClick={() => { void undo(r.id); }}>Undo</ToastAction> });
+      box.clear();
+      onClose();
+    } catch (e) {
+      toast({ title: 'Couldn’t add', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const failed = box.lanes.filter((l) => l.status === 'busy' || l.status === 'down' || l.status === 'timeout');
+  const searching = box.phase === 'searching';
+  const results = useMemo(() => box.groups.filter((g) => g.results.length), [box.groups]);
+  const heading = linkItem ? `Link ${linkItem.title}` : target ? `Add to ${target}` : 'Add a title';
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogTitle className="pr-12 text-xl font-bold text-foreground">{heading}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {linkItem ? 'Pick the work this title is, so it updates by itself.' : 'Search the sources, or save it as typed.'}
+        </DialogDescription>
+
+        <form onSubmit={(e) => { e.preventDefault(); if (!searchable || !results.length) void saveTyped(); }}
+          className="flex h-12 items-center gap-2 rounded-xl border border-primary/70 bg-card pl-3.5 pr-1.5 focus-within:ring-2 focus-within:ring-ring">
+          <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <Input ref={input} value={box.query} onChange={(e) => box.setQuery(e.target.value)} placeholder="Title"
+            aria-label="Title" autoComplete="off" spellCheck={false} enterKeyHint="search"
+            className="h-full flex-1 border-0 bg-transparent px-0 text-base shadow-none focus-visible:ring-0" />
+          {searchable && (
+            <ScopePill scope={box.scope} target={target} onChange={(s: SearchScope) => box.setScope(s)} />
+          )}
+        </form>
+
+        <div className="flex max-h-[60dvh] flex-col gap-3 overflow-y-auto">
+          {hits.map((h) => {
+            const row = library.find((r) => r.id === h.id);
+            return (
+              <div key={h.id} className="flex items-center gap-3 rounded-xl border border-primary/40 bg-primary/10 p-3">
+                <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md">
+                  <CoverArt src={row?.cover_image} title={h.title} initials={1} letterClassName="text-lg" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold text-foreground">{h.title}</p>
+                  <p className="text-xs font-semibold text-accent-2">In your list{row ? ` · ${posterLabel(row).main}` : ''}</p>
+                </div>
+                <Button type="button" variant="outline" className="h-11" onClick={() => onOpenTitle(h.id)}>Open</Button>
+              </div>
+            );
+          })}
+
+          {searchable && box.query.trim().length >= 2 && (
+            <>
+              {searching && !results.length && (
+                <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Searching…</p>
+              )}
+              {results.map((g) => (
+                <section key={g.family} aria-label={GROUP_LABEL[g.family]} className="flex flex-col gap-2">
+                  {(results.length > 1 || !narrowed) && <h3 className="text-xs font-semibold uppercase tracking-wide text-faint">{GROUP_LABEL[g.family]}</h3>}
+                  {g.results.map((c) => {
+                    const key = `${c.source}:${c.source_id}`;
+                    const partsOpen = openParts === key;
+                    return (
+                      <div key={key} className="flex flex-col gap-2">
+                        <div className={cn('flex items-center gap-3 rounded-xl p-2', c.inLibraryId != null && 'border border-primary/40 bg-primary/10')}>
+                          <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-card">
+                            <CoverArt src={c.cover} title={c.title} initials={1} letterClassName="text-lg" lazy />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-bold text-foreground">{c.title}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {[landIn(c) ?? c.format, c.country ? COUNTRY[c.country] ?? c.country : null, c.year].filter(Boolean).join(' · ')}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {c.seasons ? `${c.seasons} part${c.seasons === 1 ? '' : 's'}` : c.chapters ? `${c.chapters} chapters` : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? `${c.episodes} episodes` : SOURCE_LABEL[c.source]}
+                            </p>
+                            {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
+                            {!!c.parts?.length && (
+                              <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
+                                className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
+                                {c.parts.length} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                              </button>
+                            )}
+                          </div>
+                          <Button type="button" className={cn('h-11 shrink-0', c.inLibraryId == null && 'border border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}
+                            variant={c.inLibraryId != null ? 'outline' : 'default'} disabled={saving != null} onClick={() => void pick(c)}>
+                            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : linkItem ? 'Link' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
+                          </Button>
+                        </div>
+                        {partsOpen && (
+                          <div className="flex gap-3 overflow-x-auto pb-1 pl-14 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                            {c.parts!.map((p, i) => (
+                              <div key={p.source_id} className="flex w-16 shrink-0 flex-col gap-1">
+                                <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-card">
+                                  <CoverArt src={p.cover} title={p.title} initials={1} letterClassName="text-base" lazy />
+                                </div>
+                                <span className="text-[11px] font-bold text-foreground">{/movie/i.test(p.format ?? '') ? 'Film' : /special|ova/i.test(p.format ?? '') ? 'Special' : `S${i + 1}`}</span>
+                                <span className="line-clamp-2 text-[11px] text-muted-foreground">{p.title}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </section>
+              ))}
+              {box.phase === 'settled' && !results.length && (
+                <p className="py-2 text-sm text-muted-foreground">No match{narrowed ? ' in this kind' : ''}.</p>
+              )}
+              {failed.length > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                  <span>{[...new Set(failed.map((l) => SOURCE_LABEL[l.source]))].join(', ')} didn’t answer.</span>
+                  {box.canRetry && <Button type="button" size="sm" variant="ghost" className="h-9 text-warning" onClick={box.retry}><RotateCcw className="h-3.5 w-3.5" /> Retry</Button>}
+                </div>
+              )}
+              {narrowed && (
+                <button type="button" onClick={widen} className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-sm">
+                  <span className="text-muted-foreground">Not here? Search every kind</span>
+                  <span className="font-semibold text-primary">Show all</span>
+                </button>
+              )}
+            </>
+          )}
+
+          {!linkItem && box.query.trim() && (
+            <button type="button" onClick={() => void saveTyped()} disabled={saving != null}
+              className="flex items-center gap-3 rounded-xl border border-dashed border-border-strong px-4 py-3 text-left disabled:opacity-60">
+              <PencilLine className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex flex-col">
+                <span className="text-sm font-semibold text-foreground">Save “{box.query.trim()}” as typed</span>
+                <span className="text-xs text-muted-foreground">{searchable ? 'Details fill in later' : `${target} has no source to look it up; it’s yours to keep`}</span>
+              </span>
+            </button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ScopePill({ scope, target, onChange }: { scope: SearchScope; target: string | null; onChange: (s: SearchScope) => void }) {
+  const own = target ? searchScopeOf(target) : null;
+  const label = scope === 'all' ? 'All kinds' : target && own === scope ? target : GROUP_LABEL[scope];
+  const next: SearchScope = scope === 'all' ? (own && own !== 'all' ? own : 'all') : 'all';
+  if (next === scope) return <span className="shrink-0 rounded-lg border border-border bg-secondary px-2.5 py-1.5 text-xs font-semibold text-foreground">{label}</span>;
+  return (
+    <button type="button" onClick={() => onChange(next)} aria-label={`Searching ${label}. Switch to ${next === 'all' ? 'all kinds' : target}`}
+      className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground">
+      {label} <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+

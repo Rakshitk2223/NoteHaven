@@ -45,11 +45,11 @@ export function suggestMove(row: MoveRow, facts: SourceFacts | null, defs: reado
   return fits[0].name.toLowerCase() === row.type.trim().toLowerCase() ? null : fits[0].name;
 }
 
-export interface MoveSuggestion { row: MoveRow; to: string }
+export interface MoveSuggestion<T extends MoveRow = MoveRow> { row: T; to: string }
 
 /** Every suggestion over his library, grouped by target, biggest group first (pure). */
-export function groupSuggestions(rows: readonly MoveRow[], factsOf: (r: MoveRow) => SourceFacts | null): Array<{ to: string; items: MoveSuggestion[] }> {
-  const by = new Map<string, MoveSuggestion[]>();
+export function groupSuggestions<T extends MoveRow>(rows: readonly T[], factsOf: (r: T) => SourceFacts | null): Array<{ to: string; items: MoveSuggestion<T>[] }> {
+  const by = new Map<string, MoveSuggestion<T>[]>();
   for (const row of rows) {
     const to = suggestMove(row, factsOf(row));
     if (to) by.set(to, [...(by.get(to) ?? []), { row, to }]);

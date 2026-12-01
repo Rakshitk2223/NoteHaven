@@ -1,0 +1,235 @@
+// One title, opened from the wall (comic detail 35:522 / 41:241; ahead of the
+// source 33:221 / 41:139). An updating view: the big counter with − / +,
+// "Caught up · 136", or "Start S4" for a returning show; History underneath.
+// A show opens this simple season + episode view until the parts page lands
+// (backend 4c + migration 32).
+//
+// Every progress change goes through the wall's handlers (useProgressMutation →
+// casProgressWrite). Status is his own field, saved straight to his row.
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, ExternalLink, Link2, Minus, Play, Plus, RefreshCw, Upload } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useToast } from '@/components/ui/use-toast';
+import { supabase } from '@/integrations/supabase/client';
+import { cn } from '@/lib/utils';
+import { CoverArt } from '@/components/media/CoverArt';
+import { latestOf } from '@/components/media/progress-view';
+import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
+import { originLabel } from '@/components/media/history-labels';
+import { checkTitleOnOpen } from '@/components/media/update-pass';
+import { aheadOfLatest } from '@/lib/media-update';
+import { updateTruth, agoText } from '@/lib/media-wall';
+import type { ProgressPosition } from '@/lib/media-progress';
+import { barPercent, heroActions, posterLabel } from './wall-view';
+import { WALL_KEY } from '@/hooks/media/useWallLibrary';
+
+interface TitleSheetProps {
+  item: MediaItem | null;
+  checking: ReadonlySet<number>;
+  busy: boolean;
+  onClose: () => void;
+  onStep: (item: MediaItem, delta: 1 | -1, field?: 'current_season') => void;
+  onSet: (item: MediaItem, patch: Partial<ProgressPosition>) => void;
+  onLink: (item: MediaItem) => void;
+}
+
+interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; created_at: string }
+
+const unitOf = (field: string, v: number | null, season: number | null) =>
+  field === 'current_chapter' ? `Ch ${v ?? 0}` : field === 'current_season' ? `Season ${v ?? 1}` : `${season && season > 1 ? `S${season} · ` : ''}E${v ?? 0}`;
+
+export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink }: TitleSheetProps) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const id = item?.id;
+
+  // Opened and its last check is older than 6 h: check this one title now.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (item) checkTitleOnOpen(item); }, [id]);
+
+  const about = useQuery({
+    queryKey: ['sourceMetaOne', item?.source, item?.source_id],
+    enabled: !!item?.source && !!item?.source_id && item?.link_status === 'linked',
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data } = await supabase.from('media_source_meta').select('description, country, year')
+        .eq('source', item!.source!).eq('source_id', item!.source_id!).maybeSingle();
+      return data as { description: string | null; country: string | null; year: number | null } | null;
+    },
+  });
+  const history = useQuery({
+    queryKey: ['mediaHistory', 'title', id],
+    enabled: id != null,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('media_progress_log')
+        .select('id, field, from_value, to_value, season, kind, origin, created_at')
+        .eq('media_id', id!).order('created_at', { ascending: false }).limit(8);
+      if (error) throw error;
+      return (data ?? []) as LogRow[];
+    },
+  });
+
+  if (!item) return null;
+  const reading = isReadable(item);
+  const watching = isWatchable(item);
+  const truth = updateTruth(item, { checking });
+  const label = posterLabel(item);
+  const actions = heroActions(item);
+  const latest = latestOf(item, null);
+  const bar = barPercent(item);
+  const ahead = item.link_status === 'linked' && aheadOfLatest(item as never, item);
+  const resume = cleanResumeUrl(item.resume_url);
+  const value = reading ? item.current_chapter ?? 0 : item.current_episode ?? 0;
+  const season = item.current_season || 1;
+
+  const setStatus = async (status: string) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const prev = item.status;
+    qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status } : i)));
+    const { error } = await supabase.from('media_tracker').update({ status }).eq('id', item.id).eq('user_id', session.user.id);
+    if (error) {
+      qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: prev } : i)));
+      toast({ title: 'Couldn’t change the status', description: error.message, variant: 'destructive' });
+    }
+  };
+
+  const stepBtn = 'grid h-14 w-14 shrink-0 place-items-center rounded-2xl border text-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <div className="flex gap-4 pr-10">
+          <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl ring-1 ring-border sm:w-28">
+            <CoverArt src={item.cover_image} title={item.title} initials={1} letterClassName="text-4xl" />
+          </div>
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">{item.type}</span>
+              <Select value={item.status} onValueChange={(v) => void setStatus(v)}>
+                <SelectTrigger aria-label="Status" className="h-8 w-auto gap-1.5 rounded-full border-primary/50 bg-primary/15 px-3 text-xs font-semibold"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {statusOptionsFor(reading, true).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogTitle className="text-2xl font-bold leading-tight text-foreground">{item.title}</DialogTitle>
+            <DialogDescription asChild>
+              <div className={cn('flex items-center gap-1.5 text-xs', truth.canLink ? 'text-warning' : 'text-muted-foreground')}>
+                {truth.kind === 'checking' ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  : truth.canLink ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span>{truth.text}</span>
+              </div>
+            </DialogDescription>
+            {truth.canLink && (
+              <Button type="button" size="sm" variant="outline" className="h-9 w-fit border-warning/60 text-warning" onClick={() => onLink(item)}>
+                <Link2 className="h-4 w-4" aria-hidden="true" /> Link it so it updates
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {about.data?.description && (
+          <p className="line-clamp-3 text-sm text-muted-foreground">{about.data.description}</p>
+        )}
+
+        {ahead && (
+          <div className="flex gap-2.5 rounded-xl border border-accent-2/40 bg-accent-2/10 p-3 text-sm">
+            <RefreshCw className={cn('mt-0.5 h-4 w-4 shrink-0 text-accent-2', truth.kind === 'checking' && 'animate-spin')} aria-hidden="true" />
+            <div>
+              <p className="font-semibold text-foreground">{truth.kind === 'checking' ? 'Checking the source now' : 'You’re ahead of the source'}</p>
+              <p className="text-muted-foreground">
+                {reading
+                  ? `It lists up to chapter ${item.last_known_latest_chapter} so far. Keep logging; nothing is blocked.`
+                  : `It lists up to S${item.last_known_latest_season} · E${item.last_known_latest_episode} so far. You added it, so nothing is blocked.`}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {(reading || watching) && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : `Season ${season} · Episode`}</span>
+              {label.extra && (
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-2">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent-2" />
+                  {latest != null ? `Latest ${latest} · ${label.extra}` : label.extra}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" disabled={busy || value <= 0} onClick={() => onStep(item, -1)} aria-label="One less"
+                className={cn(stepBtn, 'border-border-strong bg-secondary text-muted-foreground hover:text-foreground')}>
+                <Minus className="h-5 w-5" />
+              </button>
+              <span className="text-5xl font-extrabold tabular-nums text-foreground" aria-live="polite">{value}</span>
+              <button type="button" disabled={busy} onClick={() => onStep(item, 1)} aria-label="One more"
+                className={cn(stepBtn, 'border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
+                <Plus className="h-5 w-5" />
+              </button>
+            </div>
+            {bar != null && (
+              <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-foreground/15">
+                <div className="h-full rounded-full bg-gradient-brand" style={{ width: `${bar}%` }} />
+              </div>
+            )}
+            {watching && (
+              <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
+                <span className="text-muted-foreground">Season</span>
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" size="icon" className="h-11 w-11" disabled={busy || season <= 1} onClick={() => onStep(item, -1, 'current_season')} aria-label="Previous season">
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <span className="w-8 text-center font-bold tabular-nums">{season}</span>
+                  {/* A season the source doesn't list yet is his to add: never blocked. */}
+                  <Button type="button" variant="outline" size="icon" className="h-11 w-11" disabled={busy} onClick={() => onSet(item, { current_season: season + 1, current_episode: 0 })} aria-label="Next season">
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {actions.startSeason ? (
+          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch)}>
+            <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
+          </Button>
+        ) : actions.caughtUp ? (
+          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch)}>
+            <Check className="h-4 w-4" aria-hidden="true" /> {actions.caughtUp.label}
+          </Button>
+        ) : null}
+
+        {resume && (
+          <Button asChild variant="outline" className="h-11 w-full">
+            <a href={resume} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Open where you {reading ? 'read' : 'watch'}</a>
+          </Button>
+        )}
+
+        {(history.data?.length ?? 0) > 0 && (
+          <section aria-label="History" className="flex flex-col gap-2">
+            <h3 className="text-base font-bold text-foreground">History</h3>
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              {history.data!.map((h) => (
+                <li key={h.id} className="flex items-center gap-3 px-3.5 py-3 text-sm">
+                  {h.origin ? <Upload className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : h.kind === 'undo' ? <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : <Plus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+                  <span className="font-semibold text-foreground">{unitOf(h.field, h.from_value, h.season)} → {unitOf(h.field, h.to_value, h.season)}</span>
+                  <span className="ml-auto truncate text-xs text-muted-foreground">
+                    {originLabel(h.origin) ?? (h.kind === 'undo' ? 'Undone' : 'You')} · {agoText(Date.parse(h.created_at), Date.now())}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,376 @@
+// /media: the poster wall (approved Figma page 29:2; 30:3 desktop, 40:2 at 390).
+// The old page stays reachable at /media/classic ("Old Media page" in the menu)
+// until he confirms the swap.
+//
+// An UPDATING page: hero (+1 / Caught up / Start S4), "New for you" (only when
+// something is really new), then his whole library as a wall he can search,
+// filter by category and status, and sort. Every progress change goes through
+// useProgressMutation → casProgressWrite. The whole list is in memory
+// (useWallLibrary), so filtering is instant; posters render in growing pages
+// so a phone never builds 1,255 at once.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { History, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
+import PageShell from '@/components/PageShell';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ToastAction } from '@/components/ui/toast';
+import { useToast } from '@/components/ui/use-toast';
+import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { useWallLibrary, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
+import { useProgressMutation, type ProgressResult } from '@/hooks/media/useProgressMutation';
+import { runUpdatePass, watchTitleChecks } from '@/components/media/update-pass';
+import { behindCount, boundsFor } from '@/components/media/progress-view';
+import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
+import { WallPoster } from '@/components/media/wall/WallPoster';
+import { WallHero } from '@/components/media/wall/WallHero';
+import { TitleSheet } from '@/components/media/wall/TitleSheet';
+import { AddSheet } from '@/components/media/wall/AddSheet';
+import { CategorySheet } from '@/components/media/wall/CategorySheet';
+import { ImportSheet } from '@/components/media/wall/ImportSheet';
+import { MoveSheet } from '@/components/media/wall/MoveSheet';
+import { LinkBar } from '@/components/media/link/LinkBar';
+import { useLinkRun } from '@/components/media/link/useLinkRun';
+import { latestUndoableBatch, undoBatch } from '@/lib/media-bulk';
+import {
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  type WallFilter, type WallStatus, type WallSort,
+} from '@/lib/media-wall';
+import type { ProgressPosition } from '@/lib/media-progress';
+
+const LinkQueue = lazy(() => import('@/components/media/link/LinkQueue'));
+const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
+
+const PAGE = 84; // posters per render step (12 rows of 7 on desktop, 28 rows of 3 on a phone)
+const FILTER_KEY = 'notehaven.mediaWallFilter';
+
+const readFilter = (): WallFilter => {
+  try {
+    const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null') as Partial<WallFilter> | null;
+    return { ...DEFAULT_WALL_FILTER, ...(v ?? {}), query: '' };
+  } catch { return DEFAULT_WALL_FILTER; }
+};
+
+/** Which titles the update pass is checking right now (for "Checking the source now"). */
+function useCheckingIds(): ReadonlySet<number> {
+  const [ids, setIds] = useState<ReadonlySet<number>>(new Set());
+  useEffect(() => {
+    let stop = () => {};
+    let dead = false;
+    void import('@/lib/media-update').then(({ getUpdater }) => {
+      if (dead) return;
+      stop = getUpdater().subscribe((p) => {
+        const next = new Set<number>(p.urgent);
+        if (p.current != null) next.add(p.current);
+        setIds((prev) => (prev.size === next.size && [...next].every((x) => prev.has(x)) ? prev : next));
+      });
+    });
+    return () => { dead = true; stop(); };
+  }, []);
+  return ids;
+}
+
+export default function MediaNext() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const tabletUp = useMediaQuery('(min-width: 768px)');
+  const { items, loading, error, categories, ownNames } = useWallLibrary();
+  const [filter, setFilter] = useState<WallFilter>(readFilter);
+  const [shown, setShown] = useState(PAGE);
+  const [updatingIds, setUpdatingIds] = useState<Set<number>>(new Set());
+  const [, setEditingItem] = useState<MediaItem | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [linkItem, setLinkItem] = useState<MediaItem | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [linkPicks, setLinkPicks] = useState<Map<number, number>>(() => new Map());
+  const checking = useCheckingIds();
+  const linkRun = useLinkRun(true);
+
+  useEffect(() => {
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ category: filter.category, status: filter.status, sort: filter.sort })); } catch { /* ignore */ }
+  }, [filter.category, filter.status, filter.sort]);
+
+  // The library keeps itself current: one paced pass per open; a title checked
+  // out of turn (logged ahead, opened stale) refreshes the wall.
+  useEffect(() => { void runUpdatePass(queryClient); }, [queryClient]);
+  useEffect(() => watchTitleChecks(queryClient), [queryClient]);
+
+  const { apply, applyPatch, undo } = useProgressMutation({ setEditingItem, setUpdatingIds });
+
+  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000 });
+
+  const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
+  const strip = useMemo(() => recentStrip(items, ctx), [items, ctx]);
+  const hero = useMemo(() => {
+    const following = (i: MediaItem) => statusMatches(i.status, 'active') && !!progressFieldOf(i);
+    return strip.find((s) => s.reason !== 'recent') ?? strip.find((s) => following(s.item)) ?? null;
+  }, [strip]);
+  const newRow = useMemo(() => strip.filter((s) => s.reason !== 'recent' && s.item.id !== hero?.item.id), [strip, hero]);
+
+  const chips = useMemo(() => categoryChips(items, ownNames), [items, ownNames]);
+  const view = useMemo(() => wallView(items, filter, ctx), [items, filter, ctx]);
+  const statusCount = useMemo(() => {
+    const inCat = filter.category === 'all' ? items : items.filter((i) => i.type.trim().toLowerCase() === filter.category.toLowerCase());
+    return Object.fromEntries(WALL_STATUSES.map((s) => [s.id, inCat.filter((i) => statusMatches(i.status, s.id)).length])) as Record<WallStatus, number>;
+  }, [items, filter.category]);
+  const openItem = useMemo(() => (openId == null ? null : items.find((i) => i.id === openId) ?? null), [items, openId]);
+  const ownSelected = categories.find((c) => c.name.toLowerCase() === filter.category.toLowerCase()) ?? null;
+  const unlinked = linkRun.unlinked;
+  useEffect(() => { setShown(PAGE); }, [filter]);
+
+  // Deep link: /media?media=<id> (Calendar, the Dashboard's Media door) opens that title.
+  const [params, setParams] = useSearchParams();
+  const deepId = Number(params.get('media'));
+  useEffect(() => {
+    if (!deepId || !items.length) return;
+    if (items.some((i) => i.id === deepId)) setOpenId(deepId);
+    setParams((p) => { p.delete('media'); return p; }, { replace: true });
+  }, [deepId, items, setParams]);
+
+  // Grow the wall as he scrolls near its end.
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || shown >= view.length) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setShown((n) => n + PAGE); }, { rootMargin: '800px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, view.length]);
+
+  const toastResult = useCallback((item: MediaItem, r: ProgressResult | null) => {
+    if (!r || JSON.stringify(r.before) === JSON.stringify(r.after)) return;
+    const pos = (p: ProgressResult['before']) => r.field === 'current_chapter'
+      ? `Ch ${p.current_chapter ?? 0}`
+      : r.field === 'current_season' ? `Season ${p.current_season ?? 1}`
+      : `${(p.current_season ?? 1) > 1 || r.rolledOver ? `S${p.current_season ?? 1} · ` : ''}E${p.current_episode ?? 0}`;
+    toast({
+      title: `${pos(r.before)} → ${pos(r.after)}`,
+      description: item.title,
+      action: <ToastAction altText="Undo" onClick={() => { void undo(item, r); }}>Undo</ToastAction>,
+    });
+  }, [toast, undo]);
+
+  const onStep = useCallback((item: MediaItem, delta: 1 | -1, field?: ProgressField) => {
+    const f = field ?? progressFieldOf(item);
+    if (!f) return;
+    void apply(item, f, { delta }, { bounds: boundsFor(item, null) }).then((r) => toastResult(item, r));
+  }, [apply, toastResult]);
+  const onSet = useCallback((item: MediaItem, patch: Partial<ProgressPosition>) => {
+    void applyPatch(item, patch).then((r) => toastResult(item, r));
+  }, [applyPatch, toastResult]);
+  const onStart = useCallback((item: MediaItem) => {
+    const s = item.last_known_latest_season;
+    if (s) onSet(item, { current_season: s, current_episode: 1 });
+  }, [onSet]);
+  const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
+  const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
+
+  const undoLastBulk = async () => {
+    const b = bulk.data;
+    if (!b) return;
+    try {
+      const u = await undoBatch(b.batch_id);
+      for (const key of [WALL_KEY[0], 'mediaBulkLatest', 'mediaHistory']) void queryClient.invalidateQueries({ queryKey: [key] });
+      toast({ title: 'Undone', description: `${u.restored + u.removed} put back${u.skipped ? ` · ${u.skipped} changed since, left alone` : ''}` });
+    } catch (e) {
+      toast({ title: 'Couldn’t undo', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
+    }
+  };
+
+  const set = <K extends keyof WallFilter>(k: K, v: WallFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
+  const total = items.length;
+
+  const searchBox = (
+    <label className="relative block w-full lg:w-[300px]">
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <Input type="search" value={filter.query} onChange={(e) => set('query', e.target.value)}
+        placeholder={`Search your ${total.toLocaleString()} titles`} aria-label="Search your library"
+        className="h-12 rounded-xl border-border-strong bg-card pl-10 pr-10 text-sm lg:h-11 [&::-webkit-search-cancel-button]:appearance-none" />
+      {filter.query && (
+        <button type="button" onClick={() => set('query', '')} aria-label="Clear search"
+          className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground">
+          <X className="h-4 w-4" />
+        </button>
+      )}
+    </label>
+  );
+  const importBtn = (compact: boolean) => (
+    <Button type="button" variant="outline" onClick={() => setImportOpen(true)}
+      className={cn('h-11 rounded-xl border-border-strong bg-secondary', compact && 'w-11 px-0')} aria-label="Reader import">
+      <Upload className="h-4 w-4" aria-hidden="true" />{!compact && <span>Reader import</span>}
+    </Button>
+  );
+  const addBtn = (
+    <Button type="button" variant="gradient" className="h-11 rounded-xl px-3.5" onClick={() => setAddOpen(true)}>
+      <Plus className="h-4 w-4" aria-hidden="true" /> Add
+    </Button>
+  );
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" className="h-11 w-11 rounded-xl border-border-strong bg-secondary px-0" aria-label="More">
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem disabled={!unlinked} onSelect={() => { linkRun.start(); }}>
+          <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
+        {ownSelected && (
+          <DropdownMenuItem onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
+        )}
+        <DropdownMenuItem disabled={!bulk.data} onSelect={() => void undoLastBulk()}>
+          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})` : 'No bulk change to undo'}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild><Link to="/media/classic"><History className="h-4 w-4" /> Old Media page</Link></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  return (
+    <PageShell
+      title="Media"
+      subtitle={`${total.toLocaleString()} titles in your library`}
+      documentTitle="Media"
+      actions={<>{searchBox}{importBtn(false)}{menu}{addBtn}</>}
+      mobileActions={<div className="flex gap-2">{importBtn(true)}{menu}{addBtn}</div>}
+      mobileToolbar={searchBox}
+      contentClassName="pb-16"
+    >
+      <div className="flex flex-col gap-6 lg:gap-10">
+        {error && (
+          <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+            Couldn’t load your library. {error.message}
+          </p>
+        )}
+
+        <LinkBar run={linkRun} onOpenQueue={() => setQueueOpen(true)} onOpenAuto={() => setAutoOpen(true)} />
+
+        {hero && !filter.query && (
+          <WallHero item={hero.item} reason={hero.reason} busy={updatingIds.has(hero.item.id)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
+        )}
+
+        {newRow.length > 0 && !filter.query && (
+          <section aria-labelledby="new-for-you" className="flex flex-col gap-3">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <h2 id="new-for-you" className="text-lg font-bold text-foreground">New for you</h2>
+                <p className="text-xs text-muted-foreground lg:text-sm">New chapters and episodes this week, and shows that came back</p>
+              </div>
+            </div>
+            <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
+              {newRow.map(({ item }) => (
+                <WallPoster key={item.id} item={item} size="row" busy={updatingIds.has(item.id)}
+                  canLink={updateTruth(item).canLink} signal={wallSignal(item, ctx)}
+                  onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section aria-labelledby="your-library" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="mr-auto flex items-baseline gap-2">
+              <h2 id="your-library" className="text-lg font-bold text-foreground">Your library</h2>
+              <p className="hidden text-xs text-muted-foreground sm:block">
+                {view.length.toLocaleString()} {filter.status === 'all' ? 'titles' : WALL_STATUSES.find((s) => s.id === filter.status)!.label.toLowerCase()}, {WALL_SORTS.find((s) => s.id === filter.sort)!.label.toLowerCase()} first
+              </p>
+            </div>
+            <Select value={filter.status} onValueChange={(v) => set('status', v as WallStatus)}>
+              <SelectTrigger aria-label="Status" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-[13px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {WALL_STATUSES.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>{s.label} <span className="text-faint">{statusCount[s.id]}</span></SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filter.sort} onValueChange={(v) => set('sort', v as WallSort)}>
+              <SelectTrigger aria-label="Sort" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-[13px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {WALL_SORTS.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:px-0 [&::-webkit-scrollbar]:hidden">
+            <div role="radiogroup" aria-label="Category" className="flex gap-2 lg:flex-wrap">
+              {[{ name: 'all', label: 'All', count: total, own: false }, ...chips.map((c) => ({ name: c.name, label: c.name, count: c.count, own: ownNames.some((o) => o.toLowerCase() === c.name.toLowerCase()) }))].map((c) => {
+                const on = filter.category.toLowerCase() === c.name.toLowerCase();
+                return (
+                  <button key={c.name} type="button" role="radio" aria-checked={on} onClick={() => set('category', c.name)}
+                    className={cn(
+                      'flex h-10 shrink-0 items-center gap-[7px] rounded-full border px-3.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      on ? 'border-primary/60 bg-primary/20 font-semibold text-foreground' : 'border-border bg-secondary font-medium text-muted-foreground hover:text-foreground',
+                    )}>
+                    {c.label}
+                    {c.own && <span aria-label="your category" className="h-1.5 w-1.5 rounded-[3px] bg-accent-2" />}
+                    <span className="text-xs text-faint">{c.count.toLocaleString()}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" onClick={() => setCategoryEdit('new')}
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-strong px-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Category
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7" aria-busy="true">
+              {Array.from({ length: 14 }, (_, i) => <div key={i} className="loading-shimmer aspect-[2/3] rounded-[10px]" />)}
+            </div>
+          ) : view.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
+              <p>{filter.query ? `Nothing in your library matches “${filter.query}”.` : 'Nothing here yet.'}</p>
+              {filter.query && <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>}
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+                {view.slice(0, shown).map((item: WallRow) => (
+                  <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
+                    canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
+                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} />
+                ))}
+              </div>
+              {shown < view.length && <div ref={sentinel} aria-hidden="true" className="h-px" />}
+            </>
+          )}
+        </section>
+      </div>
+
+      <TitleSheet item={openItem} checking={checking} busy={openItem ? updatingIds.has(openItem.id) : false}
+        onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink} />
+      <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items}
+        onClose={() => { setAddOpen(false); setLinkItem(null); }}
+        onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }} />
+      <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} />
+      {moveOpen && <MoveSheet library={items} onClose={() => setMoveOpen(false)} />}
+      {categoryEdit != null && (
+        <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
+          ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}
+          onCreated={(name) => set('category', name)} />
+      )}
+      {autoOpen && (
+        <Suspense fallback={null}><AutoMatched open={autoOpen} onOpenChange={setAutoOpen} run={linkRun} phone={!tabletUp} /></Suspense>
+      )}
+      {queueOpen && (
+        <Suspense fallback={null}><LinkQueue open={queueOpen} onOpenChange={setQueueOpen} run={linkRun} phone={!tabletUp} picks={linkPicks} onPicks={setLinkPicks} /></Suspense>
+      )}
+    </PageShell>
+  );
+}

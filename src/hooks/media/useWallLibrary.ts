@@ -1,0 +1,54 @@
+// The poster wall's data: his whole library in ONE cached list (1,255 rows is
+// small), so search, chips, status and sort run in memory on every keystroke
+// (lib/media-wall.ts), plus his own categories, handed to the type registry.
+//
+// Only the columns the wall reads; paged past the 1000-row cap. Kept in the
+// ['mediaWall'] cache, which useProgressMutation patches in place on every tap
+// and the add flow / update pass invalidate like the other Media lists.
+
+import { useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { fetchAllRows } from '@/lib/fetch-all';
+import { loadCategories, toTypeDefs, type MediaCategory } from '@/lib/media-categories';
+import { setCustomTypes } from '@/lib/media-types';
+import { normalizeMediaItem, type MediaItem } from '@/components/media/types';
+
+export const WALL_KEY = ['mediaWall'] as const;
+export const CATEGORIES_KEY = ['mediaCategories'] as const;
+
+const WALL_COLS = [
+  'id', 'user_id', 'title', 'type', 'status', 'rating', 'cover_image', 'cover_pinned',
+  'current_chapter', 'current_season', 'current_episode',
+  'created_at', 'updated_at', 'last_activity_at', 'latest_changed_at', 'latest_checked_at',
+  'last_known_latest_chapter', 'last_known_latest_season', 'last_known_latest_episode', 'reader_latest_chapter',
+  'link_status', 'source', 'source_id', 'resume_url', 'platform',
+].join(', ');
+
+export type WallRow = MediaItem & { last_activity_at?: string | null; latest_checked_at?: string | null };
+
+async function loadWall(): Promise<WallRow[]> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return [];
+  const rows = await fetchAllRows<WallRow>(() => supabase.from('media_tracker')
+    .select(WALL_COLS).eq('user_id', uid).order('id') as never);
+  return rows.map((r) => normalizeMediaItem(r) as WallRow);
+}
+
+export function useWallLibrary() {
+  const categories = useQuery<MediaCategory[]>({ queryKey: CATEGORIES_KEY, queryFn: loadCategories, staleTime: 10 * 60_000 });
+  // His categories join the registry before anything reads a type (chips, counters, the add sheet).
+  useEffect(() => { setCustomTypes(toTypeDefs(categories.data ?? [])); }, [categories.data]);
+
+  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall });
+  const ownNames = useMemo(() => (categories.data ?? []).map((c) => c.name), [categories.data]);
+  return {
+    items: wall.data ?? [],
+    loading: wall.isLoading,
+    error: wall.error as Error | null,
+    refetch: wall.refetch,
+    categories: categories.data ?? [],
+    ownNames,
+  };
+}

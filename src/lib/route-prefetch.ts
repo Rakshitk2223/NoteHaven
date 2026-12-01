@@ -11,7 +11,7 @@ const loaders: Record<string, () => Promise<unknown>> = {
   "/work": () => import("@/pages/Work"),
   "/library": () => import("@/pages/Library"),
   "/prompts": () => import("@/pages/Library"),
-  "/media": () => import("@/pages/MediaTracker"),
+  "/media": () => import("@/pages/MediaNext"),
   "/tasks": () => import("@/pages/Tasks"),
   "/notes": () => import("@/pages/Notes"),
   "/birthdays": () => import("@/pages/Birthdays"),
