@@ -179,3 +179,25 @@ describe('not set up yet (migration 29 not pasted)', () => {
     expect(calls[IMPORT_MAP_TABLE]).toBeUndefined();
   });
 });
+
+describe('media_categories (migration 31)', () => {
+  const cat = (id: number, name: string): Row => ({ id, user_id: 'old-user', name, kind: 'episodes', family: 'anime', origin: ['CN'], tone: 'amber', sort_order: 0 });
+
+  it('restores his categories, reusing one he already has by name', async () => {
+    const { client, calls } = fakeClient(undefined, { media_categories: [{ id: 5, name: '[audit] Cat A' }] });
+    const res = await restoreBackup(client, 'me', { media_categories: [cat(1, '[audit] Cat A'), cat(2, '[audit] Cat B')] });
+    expect(res.failed).toEqual([]);
+    expect(res.reused).toBe(1);
+    expect(calls.media_categories[0].map((r) => [r.name, r.user_id, r.id])).toEqual([['[audit] Cat B', 'me', undefined]]);
+  });
+
+  it('is skipped, not failed, when 31 is not pasted yet', async () => {
+    const missing = { message: "Could not find the table 'public.media_categories'", code: 'PGRST205' };
+    const res = await restoreBackup(fakeClient(undefined, {}, 'media_categories', missing).client, 'me', {
+      media_tracker: [{ id: 7, title: 'A', type: '[audit] Cat A' }], media_categories: [cat(1, '[audit] Cat A')],
+    });
+    expect(res.failed).toEqual([]);
+    expect(res.skipped).toEqual(['media_categories']);
+    expect(res.inserted).toBe(1); // the title (with its category name) still restored
+  });
+});

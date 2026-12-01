@@ -23,6 +23,9 @@ export const IMPORT_PARENTS = [
   'snippet_folders', 'recipe_folders',
   'notes', 'tasks', 'prompts', 'birthdays', 'countdowns',
   'media_tracker', 'bucket_list', 'wishlist_items', 'work_projects',
+  // Migration 31. media_tracker.type holds the category NAME (no FK), so order
+  // doesn't matter; the name is its natural key below.
+  'media_categories',
 ] as const;
 
 // Then children, with each FK column mapped to the parent table it points at.
@@ -56,6 +59,8 @@ export const NATURAL_KEYS: Readonly<Record<string, readonly string[]>> = {
   subscription_categories: ['name'],
   snippet_folders: ['name'],
   birthdays: ['name', 'date_of_birth'],
+  // 31_media_categories.sql: UNIQUE (user_id, lower(btrim(name))).
+  media_categories: ['name'],
 };
 
 // Media History (migration 28). Restored after its parent, but NOT through the
@@ -76,6 +81,7 @@ export const IMPORT_MAP_TABLE = 'media_import_map';
 export const NOT_YET_MIGRATED: ReadonlySet<string> = new Set([
   'media_import_map', 'media_link_proposals', 'media_bulk_journal',
   'media_cover_copies', // migration 30
+  'media_categories', // migration 31
 ]);
 
 /**
@@ -173,6 +179,8 @@ export async function restoreBackup(
           }
         }
       } catch (error) {
+        // A table from a migration not pasted yet is "not set up", not a failure.
+        if (isNotSetUp(table, error)) { skipped.push(table); return; }
         failed.push(`${table} (${error instanceof Error ? error.message : 'lookup failed'})`);
         return;
       }
@@ -184,6 +192,7 @@ export async function restoreBackup(
       .insert(toInsert.map((row) => strip(table, row)))
       .select('id');
     if (error) {
+      if (isNotSetUp(table, error)) { skipped.push(table); return; }
       // A failed table must never be reported as a clean import (audit DATA-02).
       console.error(`Import failed for ${table}:`, error);
       failed.push(`${table} (${error.message})`);

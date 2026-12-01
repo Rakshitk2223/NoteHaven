@@ -58,6 +58,7 @@ const USER_SCOPED = new Set([
   'media_tracker', 'media_tags', 'media_progress_log',
   'media_import_map', 'media_link_proposals', 'media_bulk_journal', 'media_cover_copies',
   'media_source_meta', // signed-in read only: the anon key sees nothing
+  'media_categories',
 ]);
 
 // Everything that would be painful or impossible to reconstruct.
@@ -74,6 +75,8 @@ const TABLES = [
   // Migration 28: what the sources know about each linked title. Rebuildable by
   // id, but only at the sources' pace (one call a title), so it is kept too.
   'media_source_meta',
+  // Migration 31: his own categories (Donghua…); the built-ins live in code.
+  'media_categories',
 ] as const;
 
 // Migration-29 tables don't exist until he pastes 29, and that's "not set up
@@ -81,7 +84,7 @@ const TABLES = [
 // fails loudly. Same codes as isMissingTableError (src/lib/work.ts) and
 // isNotSetUp (src/lib/restore.ts); copied because this script can't import
 // src/ (the @/ alias and the app's Supabase client).
-const NOT_YET_MIGRATED = new Set(['media_import_map', 'media_link_proposals', 'media_bulk_journal', 'media_cover_copies']);
+const NOT_YET_MIGRATED = new Set(['media_import_map', 'media_link_proposals', 'media_bulk_journal', 'media_cover_copies', 'media_categories']);
 const isNotSetUp = (table: string, error: { code?: string } | null) =>
   NOT_YET_MIGRATED.has(table) && (error?.code === 'PGRST205' || error?.code === '42P01');
 

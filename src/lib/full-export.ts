@@ -26,6 +26,8 @@ export const EXPORT_TABLES = [
   'media_import_map', 'media_link_proposals', 'media_bulk_journal',
   // Migration 30: the cover-copy log (daily cap + provenance). Exported, never restored.
   'media_cover_copies',
+  // Migration 31: his own categories (the built-ins live in code). Restored by name.
+  'media_categories',
   'subscriptions', 'subscription_categories',
   'ledger_entries', 'ledger_categories', 'ledger_accounts',
   'birthdays', 'countdowns', 'code_snippets', 'snippet_folders', 'tags',

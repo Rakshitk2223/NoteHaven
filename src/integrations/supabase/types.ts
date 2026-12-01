@@ -674,6 +674,42 @@ export type Database = {
           },
         ]
       }
+      media_categories: {
+        Row: {
+          created_at: string
+          family: string
+          id: number
+          kind: string
+          name: string
+          origin: string[] | null
+          sort_order: number
+          tone: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          family: string
+          id?: number
+          kind: string
+          name: string
+          origin?: string[] | null
+          sort_order?: number
+          tone?: string | null
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          family?: string
+          id?: number
+          kind?: string
+          name?: string
+          origin?: string[] | null
+          sort_order?: number
+          tone?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       media_import_map: {
         Row: {
           last_seen_at: string
@@ -1029,6 +1065,8 @@ export type Database = {
           source: string | null
           source_id: string | null
           status: string | null
+          structure_id: string | null
+          structure_source: string | null
           title: string
           type: string | null
           updated_at: string | null
@@ -1064,6 +1102,8 @@ export type Database = {
           source?: string | null
           source_id?: string | null
           status?: string | null
+          structure_id?: string | null
+          structure_source?: string | null
           title: string
           type?: string | null
           updated_at?: string | null
@@ -1099,6 +1139,8 @@ export type Database = {
           source?: string | null
           source_id?: string | null
           status?: string | null
+          structure_id?: string | null
+          structure_source?: string | null
           title?: string
           type?: string | null
           updated_at?: string | null
