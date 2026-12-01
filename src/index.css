@@ -525,3 +525,15 @@ html { scroll-behavior: smooth; }
   word-spacing: 0.08em;
   line-height: 1.7;
 }
+
+/* A toast never covers the field he's typing in: on a phone, sheets rise from the bottom where the
+   toasts sit, so while an input in a dialog has focus ("Where are you?" right after Add) they move
+   to the top. */
+@media (max-width: 639px) {
+  body:has([role="dialog"] input:focus, [role="dialog"] textarea:focus) [data-toast-viewport] {
+    top: 0;
+    bottom: auto;
+    flex-direction: column-reverse;
+    padding-top: calc(1rem + env(safe-area-inset-top));
+  }
+}

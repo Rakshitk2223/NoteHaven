@@ -89,11 +89,12 @@ export interface HeroActions {
 }
 
 export function heroActions(item: MediaItem): HeroActions {
-  const season = newSeasonOf(item);
-  // Only a finished show, or one he's finished a season of (S3 · E0), jumps to the new season;
-  // mid-season he keeps +1 (the new season doesn't make him skip).
-  if (season && (item.status === 'Completed' || (item.current_episode ?? 0) === 0)) {
-    return { plus: null, caughtUp: null, startSeason: { label: `Start S${season}`, patch: { current_season: season, current_episode: 1 } } };
+  // "Start S<n>" is only ever the NEXT season after the one he finished (a Completed show that came
+  // back), never the latest: S3 done with S5 out starts S4. With nothing logged (S1 · E0) or at the
+  // start of a season (S3 · E0) he gets "+1 · E1", never a jump past seasons he hasn't watched.
+  const next = (item.current_season || 1) + 1;
+  if (item.status === 'Completed' && newSeasonOf(item) && (item.last_known_latest_season ?? 0) >= next) {
+    return { plus: null, caughtUp: null, startSeason: { label: `Start S${next}`, patch: { current_season: next, current_episode: 1 } } };
   }
   if (isReadable(item)) {
     const next = (item.current_chapter ?? 0) + 1;

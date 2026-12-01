@@ -29,7 +29,7 @@ import { behindCount, boundsFor } from '@/components/media/progress-view';
 import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
-import { positionText } from '@/components/media/wall/wall-view';
+import { heroActions, positionText } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { AddSheet } from '@/components/media/wall/AddSheet';
@@ -239,9 +239,10 @@ export default function MediaNext() {
     holdWall();
     void applyPatch(item, patch).then((r) => toastResult(item, r));
   }, [applyPatch, toastResult, holdWall]);
+  // The poster's Start S<n>: the same rule as its label (the next season after the one he finished, never the latest).
   const onStart = useCallback((item: MediaItem) => {
-    const s = item.last_known_latest_season;
-    if (s) onSet(item, { current_season: s, current_episode: 1 });
+    const start = heroActions(item).startSeason;
+    if (start) onSet(item, start.patch);
   }, [onSet]);
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);

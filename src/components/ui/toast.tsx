@@ -13,6 +13,7 @@ const ToastViewport = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Viewport
     ref={ref}
+    data-toast-viewport=""
     className={cn(
       // Bottom on every size: at the top on a phone they covered the search bar.
       "fixed bottom-0 z-[100] flex max-h-screen w-full flex-col p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:right-0 md:max-w-[420px]",

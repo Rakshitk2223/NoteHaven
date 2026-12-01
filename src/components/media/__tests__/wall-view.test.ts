@@ -43,12 +43,24 @@ describe('heroActions (an updating page: no "Read chapter")', () => {
     const a = heroActions(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 2 }));
     expect(a).toEqual({ plus: null, caughtUp: null, startSeason: { label: 'Start S4', patch: { current_season: 4, current_episode: 1 } } });
   });
-  it('mid-season with a new season out keeps +1; at a season end (E0) it offers the new season', () => {
+  it('mid-season with a new season out keeps +1; at the start of a season (E0) it is +1 · E1, never a jump', () => {
     const mid = heroActions(item({ type: 'Series', status: 'Watching', current_season: 3, current_episode: 5, last_known_latest_season: 4, last_known_latest_episode: 1 }));
     expect(mid.plus).toEqual({ label: '+1 · E6' });
     expect(mid.startSeason).toBeNull();
-    const end = heroActions(item({ type: 'Series', status: 'Watching', current_season: 3, current_episode: 0, last_known_latest_season: 4, last_known_latest_episode: 1 }));
-    expect(end.startSeason?.label).toBe('Start S4');
+    const start = heroActions(item({ type: 'Series', status: 'Watching', current_season: 3, current_episode: 0, last_known_latest_season: 4, last_known_latest_episode: 1 }));
+    expect(start).toMatchObject({ plus: { label: '+1 · E1' }, startSeason: null });
+  });
+  it('a show added with nothing logged (S1, latest S5) offers +1 · E1, never Start S5: wall, row and hero', () => {
+    for (const status of ['Watching', 'Plan to Watch']) {
+      const fresh = item({ type: 'Anime', status, current_season: null, current_episode: null, last_known_latest_season: 5, last_known_latest_episode: 12 });
+      expect(heroActions(fresh)).toMatchObject({ plus: { label: '+1 · E1' }, startSeason: null });
+      expect(posterControls(fresh, 'wall')).toEqual({ kind: 'steps' });
+      expect(posterControls(fresh, 'row')).toEqual({ kind: 'steps' });
+    }
+  });
+  it('a Completed show starts the NEXT season, never the latest: S3 done with S5 out → Start S4', () => {
+    const a = heroActions(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 5, last_known_latest_episode: 2 }));
+    expect(a.startSeason).toEqual({ label: 'Start S4', patch: { current_season: 4, current_episode: 1 } });
   });
   it('a film has nothing to count', () => {
     expect(heroActions(item({ type: 'Movie', status: 'Watching' }))).toEqual({ plus: null, caughtUp: null, startSeason: null });

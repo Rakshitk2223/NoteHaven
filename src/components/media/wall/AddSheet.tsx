@@ -70,8 +70,9 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
 
   /** Link one of his titles; when it lands, say so with Undo (or point at the poster's Retry). */
   const linkAndTell = (id: number, title: string, c: AddCandidate) => {
-    toast({ title: 'Linking…', description: `${title} → ${c.title}` });
+    const pending = toast({ title: 'Linking…', description: `${title} → ${c.title}` });
     void linkTo(id, title, c).then(({ linked }) => {
+      pending.dismiss(); // the job settled: its outcome replaces "Linking…"
       if (linked) {
         toast({
           title: 'Linked', description: `${title} updates from now on.`,
