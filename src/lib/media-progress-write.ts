@@ -171,3 +171,100 @@ export async function casProgressWrite(
   }
   throw new Error('Progress kept changing on another device. Try again.');
 }
+
+// ---------------------------------------------------------------------------
+// Part progress (migration 31: media_tracker.part_progress, media_progress_log.part_key)
+// ---------------------------------------------------------------------------
+// A show's non-cursor parts (a special, an ONA, a film, a season he marks
+// skipped) are counted in part_progress { [part key]: episodes watched }. The
+// cursor's season still moves through casProgressWrite above. This is the same
+// compare-and-swap discipline on the one JSON column: the update matches the
+// whole object it read; a lost race re-reads and re-applies only this key,
+// unless this key itself changed meanwhile (then it's a conflict, as for an
+// explicit target). One History row per change, with part_key.
+
+export type PartProgressMap = Record<string, number>;
+
+export interface PartWriteOutcome {
+  key: string;
+  from: number | null;
+  to: number | null;
+  wrote: boolean;
+  /** The map the server holds after the write. */
+  confirmed: PartProgressMap | null;
+}
+
+/** Thrown when this part's number changed elsewhere since it was read. */
+export class PartConflictError extends Error {
+  constructor(public readonly server: PartProgressMap | null) {
+    super('Changed on another device');
+  }
+}
+
+const asMap = (v: unknown): PartProgressMap | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as PartProgressMap) : null;
+
+export interface PartWriteDeps {
+  read: (id: number, userId: string) => Promise<PartProgressMap | null>;
+  /** CAS on the whole object; true when a row was updated. */
+  write: (id: number, userId: string, next: PartProgressMap | null, expected: PartProgressMap | null) => Promise<boolean>;
+  log: (row: Record<string, unknown>) => Promise<void>;
+}
+
+const partDeps: PartWriteDeps = {
+  read: async (id, userId) => {
+    const { data, error } = await supabase.from('media_tracker').select('part_progress').eq('id', id).eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    return asMap((data as { part_progress?: unknown } | null)?.part_progress);
+  },
+  write: async (id, userId, next, expected) => {
+    let q = supabase.from('media_tracker').update({ part_progress: next, last_activity_at: new Date().toISOString() } as never)
+      .eq('id', id).eq('user_id', userId);
+    q = (expected === null ? q.is('part_progress', null) : q.eq('part_progress', JSON.stringify(expected))) as typeof q;
+    const { data, error } = await q.select('id');
+    if (error) throw error;
+    return (data ?? []).length > 0;
+  },
+  log: async (row) => {
+    if (logTableMissing) return;
+    try {
+      const { error } = await supabase.from('media_progress_log' as never).insert([row] as never);
+      if (error && isMissingTable(error)) logTableMissing = true;
+    } catch { /* History never blocks progress */ }
+  },
+};
+
+/**
+ * Set one part's count (`to` = episodes watched; null = forget it, back to
+ * "implied by the cursor"). `seen` = the number he was looking at for that part
+ * (undefined when it wasn't stored): if the server's differs, it's a conflict.
+ */
+export async function casPartWrite(
+  item: { id: number; user_id: string },
+  key: string,
+  to: number | null,
+  seen: number | undefined,
+  opts: { kind?: 'log' | 'undo' } = {},
+  deps: Partial<PartWriteDeps> = {},
+): Promise<PartWriteOutcome> {
+  const d = { ...partDeps, ...deps };
+  const target = to == null ? null : Math.max(0, Math.floor(to));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const server = await d.read(item.id, item.user_id);
+    const had = server && Object.prototype.hasOwnProperty.call(server, key) ? server[key] : undefined;
+    if (had !== seen) throw new PartConflictError(server);
+    if (had === (target ?? undefined)) return { key, from: had ?? null, to: target, wrote: false, confirmed: server };
+    const next: PartProgressMap = { ...(server ?? {}) };
+    if (target == null) delete next[key]; else next[key] = target;
+    const nextOrNull = Object.keys(next).length ? next : null;
+    if (await d.write(item.id, item.user_id, nextOrNull, server)) {
+      await d.log({
+        user_id: item.user_id, media_id: item.id, field: 'current_episode', from_value: had ?? null, to_value: target,
+        season: null, kind: opts.kind ?? 'log', part_key: key,
+      });
+      return { key, from: had ?? null, to: target, wrote: true, confirmed: nextOrNull };
+    }
+    // Lost a race on ANOTHER key: re-read and re-apply this one.
+  }
+  throw new Error('Couldn’t save that part right now. Try again.');
+}
