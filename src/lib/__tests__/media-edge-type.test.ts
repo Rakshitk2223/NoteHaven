@@ -90,3 +90,38 @@ describe('on the wire', () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe('A2: his custom category only takes what fits it', async () => {
+  const { inferType, landingCategory } = await import('@/lib/media-types');
+  const CN_ANIME: MediaTypeDef = { name: 'zz Donghua', kind: 'episodes', family: 'anime', origin: ['CN'] };
+  const anime = (country: string | null) => ({ medium: 'anime', format: 'TV', country });
+
+  it('a Japanese show (or one of unknown country) is never suggested into his CN anime category', () => {
+    setCustomTypes([CN_ANIME]);
+    expect(inferType(anime('JP'))).toBe('Anime');
+    expect(inferType(anime(null))).toBe('Anime');
+    expect(inferType(anime('CN'))).toBe('zz Donghua');
+  });
+
+  it('standing in his CN category, a Japanese pick lands in Anime, a Chinese one in his category', () => {
+    setCustomTypes([CN_ANIME]);
+    const jp = { ...anime('JP'), category: inferType(anime('JP')) };
+    const cn = { ...anime('CN'), category: inferType(anime('CN')) };
+    expect(landingCategory('zz Donghua', jp)).toBe('Anime');
+    expect(landingCategory('zz Donghua', cn)).toBe('zz Donghua');
+    // a built-in he's standing in still takes its family (Anime takes the Chinese show too)
+    expect(landingCategory('Anime', cn)).toBe('Anime');
+  });
+
+  it('a film never lands in a show category he is standing in, nor a show in a film one', () => {
+    const film = { medium: 'screen', format: 'movie', country: 'US', category: 'Movie' };
+    expect(landingCategory('Series', film)).toBe('Movie');
+    const show = { medium: 'screen', format: 'TV', country: 'US', category: 'Series' };
+    expect(landingCategory('Movie', show)).toBe('Series');
+  });
+
+  it('a comic category of his without a country is not suggested over the built-ins', () => {
+    setCustomTypes([{ name: 'zz Comics', kind: 'chapters', family: 'comic' }]);
+    expect(inferType({ medium: 'comic', format: 'MANGA', country: null })).not.toBe('zz Comics');
+  });
+});

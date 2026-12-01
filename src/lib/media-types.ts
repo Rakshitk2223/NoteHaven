@@ -121,6 +121,27 @@ export function sourcesFor(type: string | null | undefined): TypeSource[] {
   return [...(d.sources ?? (d.family ? FAMILY_SOURCES[d.family] : UNKNOWN_SOURCES))];
 }
 
+const isBuiltin = (name: string) => BUILTIN_TYPES.some((b) => key(b.name) === key(name));
+
+/**
+ * The category a picked result lands in: the one he's standing in when it fits
+ * the result (same family; a film into a one-shot category, a show not; one of
+ * his categories with a country only when the result is made there); otherwise
+ * the suggested one (inferType). Never silently into a custom category that
+ * doesn't fit.
+ */
+export function landingCategory(target: string | null, c: InferInput & { category: string | null }): string | undefined {
+  if (target && c.category && familyOf(target) === familyOf(c.category)) {
+    const d = typeDef(target);
+    const film = (c.format ?? '').trim().toLowerCase() === 'movie';
+    const kindFits = d.family !== 'screen' || film === (d.kind === 'one-shot');
+    const country = (c.country ?? '').trim().toUpperCase();
+    const originFits = isBuiltin(d.name) || !d.origin?.length || (!!country && d.origin.map((o) => o.toUpperCase()).includes(country));
+    if (kindFits && originFits) return target;
+  }
+  return c.category ?? target ?? undefined;
+}
+
 /** The type values the media-search edge accepts (anything else is a 400). */
 export type EdgeType = 'manga' | 'manhwa' | 'manhua' | 'anime' | 'series' | 'kdrama' | 'jdrama' | 'movie';
 
@@ -193,6 +214,13 @@ export function inferType(c: InferInput): string | null {
     if (d.family !== family) continue;
     // A film is a one-shot and a show isn't, whatever the country says.
     if (family === 'screen' && film !== (d.kind === 'one-shot')) continue;
+    // One of HIS categories is only suggested when it fits this result: one with a country only
+    // for a result made there (a CN anime category never takes a Japanese show, nor one whose
+    // country is unknown); one without a country only where no built-in covers the family (novels).
+    if (!isBuiltin(d.name)) {
+      const madeThere = !!country && !!d.origin?.map((o) => o.toUpperCase()).includes(country);
+      if (d.origin?.length ? !madeThere : BUILTIN_TYPES.some((x) => x.family === family)) continue;
+    }
     let score = 0;
     if (format && format === d.name.toLowerCase()) score += 4;
     if (d.origin?.length) {

@@ -17,7 +17,7 @@ import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
-import { searchScopeOf, familyOf } from '@/lib/media-types';
+import { landingCategory, searchScopeOf } from '@/lib/media-types';
 import { enterAction, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, showFacts } from '@/lib/show-parts';
@@ -65,11 +65,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const narrowed = box.scope !== 'all';
   const hits = linkItem ? [] : box.library.slice(0, 4);
 
-  /** A picked result lands in the category he's on when it's the same kind of thing. */
-  const landIn = (c: AddCandidate): string | undefined => {
-    if (target && c.category && familyOf(target) === familyOf(c.category)) return target;
-    return c.category ?? target ?? undefined;
-  };
+  /** A picked result lands in the category he's on when it fits it (media-types landingCategory); the row says where. */
+  const landIn = (c: AddCandidate): string | undefined => landingCategory(target, c);
 
   /** Link one of his titles; when it lands, say so with Undo (or point at the poster's Retry). */
   const linkAndTell = (id: number, title: string, c: AddCandidate) => {
