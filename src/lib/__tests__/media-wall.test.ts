@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, agoText, categoryChips, filterOnChips, followCategory, latestBy, foldTitle, recentStrip, savedWallFilter,
+  DEFAULT_WALL_FILTER, agoText, categoryChips, elsewhereText, filterOnChips, matchesElsewhere, followCategory, latestBy, foldTitle, recentStrip, savedWallFilter,
   updateTruth, wallEmptyReason, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
@@ -154,6 +154,26 @@ describe('the saved filter never hides his library', () => {
     expect(wallEmptyReason(1255, f({ category: 'Anime', status: 'dropped' }))).toBe('filter');
     expect(wallEmptyReason(1255, f({ query: 'zzz' }))).toBe('query');
     expect(wallEmptyReason(1255, f({ query: '   ' }))).toBe('filter');
+  });
+});
+
+describe('the wall search looks at the whole library', () => {
+  const lib = [
+    item('[audit] Tower Climber', { type: 'Manhwa' }), item('[audit] Tower Keeper', { type: 'Anime', status: 'Watching' }),
+    item('[audit] Tower Ends', { type: 'Manhwa', status: 'Completed' }), item('[audit] Sea Song', { type: 'Manhwa' }),
+  ];
+  it('counts the matches outside the chip and status he is on', () => {
+    const fl = f({ query: 'tower', category: 'Manhwa', status: 'active' });
+    const shown = wallView(lib, fl).length;
+    expect(shown).toBe(1);
+    expect(matchesElsewhere(lib, fl, shown)).toBe(2);
+    expect(elsewhereText(2, fl)).toBe('2 matches outside this filter');
+    expect(elsewhereText(1, f({ query: 'x', category: 'Manhwa' }))).toBe('1 match in other categories');
+    expect(elsewhereText(3, f({ query: 'x', status: 'active' }))).toBe('3 matches outside In progress');
+  });
+  it('nothing to offer without a search, or on All / All', () => {
+    expect(matchesElsewhere(lib, f({ category: 'Manhwa' }), 3)).toBe(0);
+    expect(matchesElsewhere(lib, f({ query: 'tower' }), 3)).toBe(0);
   });
 });
 

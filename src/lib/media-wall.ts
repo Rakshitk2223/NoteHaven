@@ -87,6 +87,23 @@ export function followCategory(f: WallFilter, from: string, to: string | null): 
 }
 
 /**
+ * A search always looks at his WHOLE library: the titles that match what he
+ * typed but sit outside the chip / status he's on. 0 with no search.
+ */
+export function matchesElsewhere<T extends WallItem>(items: readonly T[], f: WallFilter, shown: number): number {
+  if (!f.query.trim() || (f.category === 'all' && f.status === 'all')) return 0;
+  return Math.max(0, wallView(items, { ...f, category: 'all', status: 'all' }).length - shown);
+}
+
+/** "3 matches in other categories" / "2 matches outside In progress" (the Show button follows). */
+export function elsewhereText(n: number, f: WallFilter): string {
+  const m = `${n.toLocaleString()} match${n === 1 ? '' : 'es'}`;
+  if (f.status === 'all') return `${m} in other categories`;
+  const label = WALL_STATUSES.find((s) => s.id === f.status)?.label ?? 'this filter';
+  return f.category === 'all' ? `${m} outside ${label}` : `${m} outside this filter`;
+}
+
+/**
  * Why the wall is empty: `library` (he truly has no titles), `query` (his search
  * found nothing), `filter` (the category / status match nothing: offer Show all).
  */

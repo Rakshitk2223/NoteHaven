@@ -44,7 +44,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { undoCategoryRename } from '@/lib/media-categories';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, filterOnChips, followCategory, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, elsewhereText, filterOnChips, followCategory, matchesElsewhere, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -149,6 +149,15 @@ export default function MediaNext() {
     setFilter((f) => filterOnChips(f, [...chips.map((c) => c.name), ...ownNames]));
   }, [loaded, categoriesLoaded, chips, ownNames]);
   const view = useMemo(() => wallView(items, filter, ctx), [items, filter, ctx]);
+  // A search looks at the whole library: what matches outside the chip / status is offered with Show.
+  const elsewhere = useMemo(() => matchesElsewhere(items, filter, view.length), [items, filter, view.length]);
+  const showAll = () => setFilter((f) => ({ ...f, category: 'all', status: 'all' }));
+  // The selected chip is always in view (the row scrolls sideways on a phone).
+  const chipRow = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = chipRow.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    try { el?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } catch { /* old browsers */ }
+  }, [filter.category, loaded]);
   const statusCount = useMemo(() => {
     const inCat = filter.category === 'all' ? items : items.filter((i) => i.type.trim().toLowerCase() === filter.category.toLowerCase());
     return Object.fromEntries(WALL_STATUSES.map((s) => [s.id, inCat.filter((i) => statusMatches(i.status, s.id)).length])) as Record<WallStatus, number>;
@@ -364,7 +373,7 @@ export default function MediaNext() {
           </div>
 
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:px-0 [&::-webkit-scrollbar]:hidden">
-            <div role="radiogroup" aria-label="Category" className="flex gap-2 lg:flex-wrap">
+            <div ref={chipRow} role="radiogroup" aria-label="Category" className="flex gap-2 lg:flex-wrap">
               {[{ name: 'all', label: 'All', count: total, own: false }, ...chips.map((c) => ({ name: c.name, label: c.name, count: c.count, own: ownNames.some((o) => o.toLowerCase() === c.name.toLowerCase()) }))].map((c) => {
                 const on = filter.category.toLowerCase() === c.name.toLowerCase();
                 return (
@@ -394,10 +403,13 @@ export default function MediaNext() {
           ) : view.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
               {emptyWhy === 'library' && <p>Nothing here yet.</p>}
-              {emptyWhy === 'query' && <>
+              {emptyWhy === 'query' && (elsewhere > 0 ? <>
+                <p>No matches here · {elsewhereText(elsewhere, filter)}</p>
+                <Button type="button" variant="outline" className="h-11" onClick={showAll}>Show</Button>
+              </> : <>
                 <p>Nothing in your library matches “{filter.query}”.</p>
                 <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
-              </>}
+              </>)}
               {emptyWhy === 'filter' && <>
                 <p>No titles match this filter</p>
                 <Button type="button" variant="outline" className="h-11" onClick={() => setFilter((f) => ({ ...f, category: 'all', status: 'all' }))}>Show all</Button>
@@ -405,6 +417,12 @@ export default function MediaNext() {
             </div>
           ) : (
             <>
+              {elsewhere > 0 && (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  {elsewhereText(elsewhere, filter)}
+                  <Button type="button" variant="link" className="h-10 px-1" onClick={showAll}>Show</Button>
+                </p>
+              )}
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
                 {view.slice(0, shown).map((item: WallRow) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
@@ -446,7 +464,6 @@ export default function MediaNext() {
       {categoryEdit != null && (
         <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
           ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}
-          onCreated={(name) => set('category', name)}
           onRenamed={(from, to) => setFilter((f) => followCategory(f, from, to))}
           onDeleted={(name) => setFilter((f) => followCategory(f, name, null))} />
       )}
