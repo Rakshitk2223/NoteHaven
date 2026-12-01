@@ -31,6 +31,7 @@ import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
 import { positionText } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
+import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { AddSheet } from '@/components/media/wall/AddSheet';
 import { CategorySheet } from '@/components/media/wall/CategorySheet';
 import { ImportSheet } from '@/components/media/wall/ImportSheet';
@@ -92,6 +93,8 @@ export default function MediaNext() {
   const [, setEditingItem] = useState<MediaItem | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [linkItem, setLinkItem] = useState<MediaItem | null>(null);
+  // "Where you are": tapped on a poster, or offered right after Add (opens once the new title is in the list).
+  const [editPos, setEditPos] = useState<{ id: number; afterAdd: boolean } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -198,6 +201,9 @@ export default function MediaNext() {
   }, [onSet]);
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
+  const onEdit = useCallback((item: MediaItem) => setEditPos({ id: item.id, afterAdd: false }), []);
+  const editItem = useMemo(() => (editPos ? items.find((i) => i.id === editPos.id) ?? null : null), [editPos, items]);
+  const editMode = editItem ? (progressFieldOf(editItem) === 'current_chapter' ? 'chapter' : progressFieldOf(editItem) ? 'episode' : null) : null;
 
   // The Undo confirm names the batch; an Undo earlier this session is remembered so an
   // OLDER batch that surfaces next (an insert-only batch leaves no rows) is never undone silently.
@@ -325,7 +331,7 @@ export default function MediaNext() {
               {newRow.map(({ item }) => (
                 <WallPoster key={item.id} item={item} size="row" busy={updatingIds.has(item.id)}
                   canLink={updateTruth(item).canLink} signal={wallSignal(item, ctx)}
-                  onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} />
+                  onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} />
               ))}
             </div>
           </section>
@@ -403,7 +409,7 @@ export default function MediaNext() {
                 {view.slice(0, shown).map((item: WallRow) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
                     canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
-                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} />
+                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} />
                 ))}
               </div>
               {shown < view.length && <div ref={sentinel} aria-hidden="true" className="h-px" />}
@@ -428,7 +434,12 @@ export default function MediaNext() {
         onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink} />
       <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items}
         onClose={() => { setAddOpen(false); setLinkItem(null); }}
-        onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }} />
+        onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }}
+        onAdded={(id) => setEditPos({ id, afterAdd: true })} />
+      {editItem && editMode && (
+        <PositionEditor title={editItem.title} mode={editMode} at={editItem} afterAdd={editPos?.afterAdd}
+          onSave={(patch) => onSet(editItem, patch)} onClose={() => setEditPos(null)} />
+      )}
       <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} />
       {moveOpen && <MoveSheet library={items} onClose={() => setMoveOpen(false)} />}
       {coversOpen && <CoverMoveSheet library={items as never} onClose={() => setCoversOpen(false)} />}

@@ -21,6 +21,7 @@ import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
 import { originLabel } from '@/components/media/history-labels';
+import { PositionEditor } from './PositionEditor';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
@@ -80,6 +81,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   useEffect(() => { if (needsWalk && id != null && walkPartsOnOpen(id)) setAskedParts(id); }, [needsWalk, id]);
   // The source couldn't give the parts: one plain message and Retry on tap (never a spinner forever).
   const [walkFailed, setWalkFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { setEditing(false); }, [id]);
   useEffect(() => { setWalkFailed(false); return id == null ? undefined : watchWalkFailed(id, setWalkFailed); }, [id]);
   const retryWalk = () => { if (id == null) return; setWalkFailed(false); setAskedParts(id); retryPartsWalk(id); };
   const history = useQuery({
@@ -262,7 +265,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                 className={cn(stepBtn, 'border-border-strong bg-secondary text-muted-foreground hover:text-foreground')}>
                 <Minus className="h-5 w-5" />
               </button>
-              <span className="text-5xl font-extrabold tabular-nums text-foreground" aria-live="polite">{value}</span>
+              {/* Tap the number to type where he is (starting midway is the normal case). */}
+              <button type="button" onClick={() => setEditing(true)} aria-label={`${reading ? 'Chapter' : `Season ${season}, episode`} ${value}. Type where you are.`}
+                className="min-h-14 min-w-20 rounded-xl px-2 text-5xl font-extrabold tabular-nums text-foreground underline decoration-border-strong decoration-dotted underline-offset-8 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span aria-live="polite">{value}</span>
+              </button>
               <button type="button" disabled={busy} onClick={() => onStep(item, 1)} aria-label="One more"
                 className={cn(stepBtn, 'border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
                 <Plus className="h-5 w-5" />
@@ -305,6 +312,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           <Button asChild variant="outline" className="h-11 w-full">
             <a href={resume} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Open where you {reading ? 'read' : 'watch'}</a>
           </Button>
+        )}
+
+        {editing && (reading || watching) && (
+          <PositionEditor title={item.title} mode={reading ? 'chapter' : 'episode'} at={item}
+            onSave={(patch) => onSet(item, patch)} onClose={() => setEditing(false)} />
         )}
 
         <section aria-label="History" className="flex flex-col gap-2">

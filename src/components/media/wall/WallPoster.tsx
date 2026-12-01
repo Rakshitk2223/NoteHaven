@@ -7,7 +7,7 @@ import { Link2, Loader2, Minus, Play, RotateCcw } from 'lucide-react';
 import { useLinkJob } from '@/hooks/media/useAddFlow';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
-import type { MediaItem } from '@/components/media/types';
+import { progressFieldOf, type MediaItem } from '@/components/media/types';
 import { barPercent, growthLabel, posterControls, posterLabel } from './wall-view';
 
 export interface WallPosterProps {
@@ -21,13 +21,15 @@ export interface WallPosterProps {
   onStart: (item: MediaItem) => void;
   onLink: (item: MediaItem) => void;
   onOpen: (item: MediaItem) => void;
+  /** Tap the position: type where he is (a chapter, or a season and episode). */
+  onEdit?: (item: MediaItem) => void;
   /** Wider posters in the New for you row. */
   size?: 'wall' | 'row';
 }
 
 const stepBtn = 'grid h-11 flex-1 place-items-center rounded-[10px] border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
-function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, onOpen, size = 'wall' }: WallPosterProps) {
+function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, onOpen, onEdit, size = 'wall' }: WallPosterProps) {
   const label = posterLabel(item);
   const bar = barPercent(item);
   const mode = posterControls(item, size === 'row' ? 'row' : 'wall');
@@ -96,10 +98,19 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
             </span>
           </button>
         )}
-        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center gap-1 truncate text-[11px] font-bold">
-          <span className="text-foreground">{label.main}</span>
-          {label.extra && <span className="text-accent-2">· {label.extra}</span>}
-        </div>
+        {onEdit && progressFieldOf(item) ? (
+          // The position is a button: tap it to type where he is (a 36px strip along the bottom).
+          <button type="button" onClick={() => onEdit(item)} aria-label={`${label.main || 'Where you are'} in ${item.title}. Change.`}
+            className="absolute inset-x-0 bottom-0 flex min-h-9 items-end gap-1 truncate px-2 pb-2 pt-3 text-left text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <span className="text-foreground">{label.main || 'Set where you are'}</span>
+            {label.extra && <span className="text-accent-2">· {label.extra}</span>}
+          </button>
+        ) : (
+          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center gap-1 truncate text-[11px] font-bold">
+            <span className="text-foreground">{label.main}</span>
+            {label.extra && <span className="text-accent-2">· {label.extra}</span>}
+          </div>
+        )}
         {bar != null && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-foreground/20">
             <div className="h-full bg-gradient-brand" style={{ width: `${bar}%` }} />

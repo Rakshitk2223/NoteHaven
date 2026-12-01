@@ -37,6 +37,8 @@ interface AddSheetProps {
   library: MediaItem[];
   onClose: () => void;
   onOpenTitle: (id: number) => void;
+  /** A new title was added (not linked, not already there): the page asks "Where are you?". */
+  onAdded?: (id: number) => void;
 }
 
 export function AddSheet(props: AddSheetProps) {
@@ -44,7 +46,7 @@ export function AddSheet(props: AddSheetProps) {
   return <AddSheetBody {...props} />;
 }
 
-function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: AddSheetProps) {
+function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdded }: AddSheetProps) {
   const { toast } = useToast();
   const target = linkItem ? linkItem.type : category === 'all' ? null : category;
   const scoped = target ? searchScopeOf(target) : 'all';
@@ -110,6 +112,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
       });
       box.clear();
       onClose();
+      onAdded?.(r.id);
     } catch (e) {
       toast({ title: 'Couldn’t add', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
     } finally {
@@ -127,6 +130,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
       toast({ title: `Added to ${target ?? box.bare?.category ?? 'your list'}`, description: r.title, action: <ToastAction altText="Undo" onClick={() => { void undo(r.id); }}>Undo</ToastAction> });
       box.clear();
       onClose();
+      onAdded?.(r.id);
     } catch (e) {
       toast({ title: 'Couldn’t add', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
     } finally {

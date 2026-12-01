@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, ImageIcon, Loader2, Minus, Play, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PositionEditor } from './PositionEditor';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
@@ -56,6 +57,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   const qc = useQueryClient();
   const { toast } = useToast();
   const [working, setWorking] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const cursor: Cursor = useMemo(() => ({
     current_season: item.current_season ?? null,
     current_episode: item.current_episode ?? null,
@@ -184,9 +186,11 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
         <button type="button" disabled={busy || ep <= 0} onClick={() => onStep(item, -1)} aria-label="One less" className={cn(stepBtn, 'w-14 border-border-strong bg-secondary text-muted-foreground')}>
           <Minus className="h-5 w-5" />
         </button>
-        <span className={cn(stepBtn, 'border-border-strong bg-secondary text-foreground')}>
+        {/* Tap the position to pick the part and type the episode. */}
+        <button type="button" onClick={() => setEditing(true)} aria-label="Type where you are"
+          className={cn(stepBtn, 'border-border-strong bg-secondary text-foreground underline decoration-border-strong decoration-dotted underline-offset-4 hover:decoration-foreground')}>
           {mine && mine.kind !== 'season' ? mine.label : `S${item.current_season ?? 1}`}{ep > 0 ? ` · E${ep}` : isPlanTo(item.status) ? ' · not started' : ''}
-        </span>
+        </button>
         {atEnd && next ? (
           <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" disabled={busy || !!working} onClick={() => void moveTo(next, 1)}>
             {working === next.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Play className="h-4 w-4" aria-hidden="true" /> Start {next.label}</>}
@@ -259,6 +263,18 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
           </button>
         )}
       </section>
+      {editing && (
+        <PositionEditor title={item.title} mode="episode" at={item}
+          parts={views.filter((v) => v.kind === 'season' && v.season != null).map((v) => ({ key: v.key, label: ownName(v) ? `${v.label} · ${ownName(v)}` : v.label, season: v.season!, episodes: v.episodes ?? null }))}
+          partKey={mine?.kind === 'season' ? mine.key : null}
+          onSave={(patch, part) => {
+            const to = part ? views.find((v) => v.key === part.key) : null;
+            // A different AniList part than the one linked: move the link with his position (one write, Undo).
+            if (to && to.source === 'anilist' && item.source === 'anilist' && cursor.linkedKey !== to.key) void moveTo(to, patch.current_episode ?? 0, to.season ?? 1);
+            else onSet(item, patch);
+          }}
+          onClose={() => setEditing(false)} />
+      )}
     </div>
   );
 }
