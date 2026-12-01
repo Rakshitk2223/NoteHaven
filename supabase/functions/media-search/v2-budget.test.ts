@@ -94,8 +94,8 @@ describe('search status codes', () => {
 
   const url = (q: Record<string, string>) => new URL(`https://x/?${new URLSearchParams(q)}`);
   it('handleV2 search: 429 carries Retry-After (exposed to the browser) and the per-source states', async () => {
-    const u = deps({ anilist: '429' });
-    const r = await handleV2('search', url({ action: 'search', q: '[audit] x', type: 'anime' }), {}, u.d as never);
+    const u = deps({ tmdb: '429' });
+    const r = await handleV2('search', url({ action: 'search', q: '[audit] x', type: 'movie' }), {}, u.d as never);
     expect(r.status).toBe(429);
     expect(r.headers.get('Retry-After')).toBe('45');
     expect(r.headers.get('Access-Control-Expose-Headers')).toBe('Retry-After');
@@ -104,7 +104,7 @@ describe('search status codes', () => {
     expect(body.sources[0].state).toBe('rate_limited');
   });
   it('handleV2 search: 503 when everything timed out or failed', async () => {
-    const u = deps({ anilist: 'hang' });
+    const u = deps({ anilist: 'hang', tmdb: 'error' });
     const r = await handleV2('search', url({ action: 'search', q: '[audit] x', type: 'anime' }), {}, u.d as never);
     expect(r.status).toBe(503);
   });

@@ -1,7 +1,8 @@
 // Media v2 actions for the media-search edge function:
 //   GET  ?action=search&q&type&limit   candidates from TYPE-CORRECT sources, each
 //                                      carrying its own id. Nothing is persisted.
-//   GET  ?action=detail&source&id&type everything the source knows, by id; upserted
+//   GET  ?action=find&q&legs|family[&country] every family in one call (see "Find")
+//   GET  ?action=detail&source&id&type[&dry=1] everything the source knows, by id; upserted
 //                                      into media_source_meta (service role).
 //
 // Guarantees (the client relies on them, see src/lib/media-sources.ts):
@@ -114,12 +115,14 @@ class BudgetExceeded extends Error {
 
 // Jikan is out of search (2026-12-01): it accepted connections and never
 // answered (~130 s), and every anime and manga search waited for it. It stays
-// as a detail source for titles already linked to it.
+// as a detail source for titles already linked to it. TMDB is anime's second
+// source (animated shows only, see searchTMDB): AniList alone was a single
+// point of failure for the most-used family.
 const SOURCES_FOR: Record<TType, Source[]> = {
   manhwa: ['anilist', 'mangaupdates', 'mangadex'],
   manhua: ['mangaupdates', 'anilist', 'mangadex'],
   manga: ['anilist', 'mangaupdates', 'mangadex'],
-  anime: ['anilist'],
+  anime: ['anilist', 'tmdb'],
   series: ['tmdb', 'tvmaze'],
   kdrama: ['tmdb', 'tvmaze'],
   jdrama: ['tmdb', 'tvmaze'],
@@ -448,6 +451,17 @@ function tmdbCandidate(r: Loose, kind: 'tv' | 'movie'): Candidate {
   };
 }
 
+/** TMDB's "Animation" genre id. */
+const TMDB_ANIMATION = 16;
+/** Where anime and donghua come from: an animated show from elsewhere is a cartoon, not anime. */
+const ANIME_COUNTRIES = new Set(['JP', 'CN', 'KR', 'TW', 'HK']);
+const isAnimeShow = (r: Loose): boolean =>
+  Array.isArray(r?.genre_ids) && r.genre_ids.includes(TMDB_ANIMATION) &&
+  ANIME_COUNTRIES.has(str(r.origin_country?.[0]) ?? langToCountry(r.original_language) ?? '');
+
+/** A TMDB tv row as an anime-family candidate: the whole show, seasons and all. */
+const tmdbAnimeCandidate = (r: Loose): Candidate => ({ ...tmdbCandidate(r, 'tv'), medium: 'anime' });
+
 async function searchTMDB(d: V2Deps, q: string, type: TType, limit: number): Promise<Candidate[]> {
   const key = d.env('TMDB_API_KEY');
   if (!key) throw new Unavailable('tmdb');
@@ -455,7 +469,9 @@ async function searchTMDB(d: V2Deps, q: string, type: TType, limit: number): Pro
   const res = await d.pacedFetch('tmdb',
     `https://api.themoviedb.org/3/search/${kind}?api_key=${key}&query=${encodeURIComponent(q)}&page=1&include_adult=false`);
   const data = await ok(res, 'tmdb') as Loose;
-  return ((data?.results || []) as Json[]).slice(0, limit).map((r) => tmdbCandidate(r, kind)).filter((c) => c.title);
+  const rows = (data?.results || []) as Json[];
+  if (type === 'anime') return rows.filter(isAnimeShow).slice(0, limit).map(tmdbAnimeCandidate).filter((c) => c.title);
+  return rows.slice(0, limit).map((r) => tmdbCandidate(r, kind)).filter((c) => c.title);
 }
 
 function tvmazeCandidate(show: Loose): Candidate {
@@ -656,6 +672,239 @@ export async function searchBatch(d: V2Deps, items: Array<{ q: string; type: TTy
     });
     return { query: it.q, type: it.type, candidates, sources };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Find (the add box): any set of families in ONE call
+// ---------------------------------------------------------------------------
+// GET ?action=find&q&legs=comic,anime,tv,film | &family=all|comic|anime|screen
+//     [&country=CN][&limit=6]
+// Five upstream calls at most, whatever the legs: one aliased AniList request
+// (MANGA and ANIME pages together), one TMDB /search/multi (tv + movie), one
+// MangaUpdates search (no per-hit lookups: details come on tap), one MangaDex,
+// one TVmaze. A leg nobody asked for costs nothing. Answers that every source
+// gave are kept 10 minutes in this isolate, so a repeated query is free.
+//
+// Anime: a franchise is ONE show. AniList lists each season, cour and arc as
+// its own entry; TMDB lists the show. Each AniList TV / TV Short / ONA entry
+// whose title starts with an animated TMDB show's title (same country, not
+// older than the show) folds into that show as `parts`. Movies, OVAs and
+// specials stay separate rows, and anything unsure stays separate rather than
+// being guessed together. Every candidate carries `leg` and `kind`, beside its
+// own format, country and year, so the UI can group and label it.
+
+export type Leg = 'comic' | 'anime' | 'tv' | 'film';
+export const LEGS: readonly Leg[] = ['comic', 'anime', 'tv', 'film'];
+/** Sources per leg, in display order. */
+export const LEG_SOURCES: Record<Leg, Source[]> = {
+  comic: ['anilist', 'mangaupdates', 'mangadex'],
+  anime: ['anilist', 'tmdb'],
+  tv: ['tmdb', 'tvmaze'],
+  film: ['tmdb'],
+};
+const FAMILY_LEGS: Record<string, readonly Leg[]> = { all: LEGS, comic: ['comic'], anime: ['anime'], screen: ['tv', 'film'] };
+/** How progress is counted: chapters | season + episode | done once. */
+type Kind = 'chapters' | 'episodes' | 'one-shot';
+
+/** One AniList entry folded into a show. */
+export interface Part {
+  source: Source;
+  source_id: string;
+  title: string;
+  year: number | null;
+  episodes: number | null;
+  format: string | null;
+  status: Status;
+  cover: string | null;
+  url: string | null;
+}
+export interface FindCandidate extends Candidate {
+  leg: Leg;
+  kind: Kind;
+  /** Anime only: the AniList entries (seasons, cours, arcs) this show stands for, oldest first. */
+  parts?: Part[];
+}
+
+const kindOf = (leg: Leg, c: Candidate): Kind =>
+  leg === 'comic' ? 'chapters' : leg === 'film' || c.format === 'Movie' ? 'one-shot' : 'episodes';
+
+/** The formats that are a show's seasons; movies, OVAs and specials never fold. */
+const SEASON_FORMATS = new Set(['TV', 'TV Short', 'ONA']);
+const isLatinEnd = (s: string) => /[a-z0-9]$/.test(s);
+/**
+ * What may follow a Latin show title in one of its seasons' titles: a season,
+ * part, cour or arc marker ("Season 2", "Final Season", "Mugen Train Arc",
+ * "Part 2", "II"). Anything else ("Link" → "Link Click") is another show.
+ */
+const SEASON_SUFFIX = /(^|\s)(season|seasons|part|cour|arc|hen|final|kouhen|zenpen|kanketsu|2nd|3rd|\d+th|\d+|ii|iii|iv|v|vi)(\s|$)/;
+
+/**
+ * Fold AniList anime entries into the TMDB shows they belong to. Pure.
+ * An entry belongs to the show whose title (or original title) is the LONGEST
+ * prefix of one of the entry's titles. For a Latin title the rest must read as
+ * a season marker (SEASON_SUFFIX); CJK titles have no word breaks, so any
+ * continuation counts there. "My Hero Academia: Vigilantes" goes to
+ * Vigilantes, not to My Hero Academia.
+ * Order: AniList's ranking, a show taking its first member's place; shows with
+ * no members follow.
+ */
+export function collapseFranchises(anilist: Candidate[], shows: Candidate[]): Array<Candidate & { parts?: Part[] }> {
+  const keyed = shows.map((s) => ({ s, keys: uniq([s.title, ...s.alt_titles]).map(normTitle).filter((k) => k.length >= 4) }));
+  const ownerOf = (c: Candidate): Candidate | null => {
+    if (!c.format || !SEASON_FORMATS.has(c.format)) return null;
+    if (c.episodes === 1) return null; // a one-episode "series" is a special
+    const titles = uniq([c.title, ...c.alt_titles]).map(normTitle).filter(Boolean);
+    let best: Candidate | null = null;
+    let bestLen = 0;
+    // Same-length titles (a source that lists each season as its own show of the
+    // same name): the show that started closest before the entry wins.
+    const closer = (s: Candidate) => !best || ((s.year ?? 0) > (best.year ?? 0) && (!c.year || !s.year || s.year <= c.year + 1));
+    for (const { s, keys } of keyed) {
+      if (s.country && c.country && s.country !== c.country) continue;
+      if (s.year && c.year && c.year < s.year - 1) continue;
+      for (const k of keys) {
+        if (k.length < bestLen || (k.length === bestLen && !closer(s))) continue;
+        const hit = titles.some((t) => t === k || (t.startsWith(k) && (!isLatinEnd(k)
+          || (t[k.length] === ' ' && SEASON_SUFFIX.test(t.slice(k.length + 1))))));
+        if (hit) { best = s; bestLen = k.length; }
+      }
+    }
+    return best;
+  };
+  const parts = new Map<Candidate, Candidate[]>();
+  const out: Candidate[] = [];
+  for (const c of anilist) {
+    const show = ownerOf(c);
+    if (!show) { out.push(c); continue; }
+    if (!parts.has(show)) { parts.set(show, []); out.push(show); }
+    parts.get(show)!.push(c);
+  }
+  for (const s of shows) if (!parts.has(s)) out.push(s);
+  return out.map((c) => {
+    const p = parts.get(c);
+    if (!p) return c;
+    const sorted = [...p].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
+    return {
+      ...c,
+      cover: c.cover ?? sorted.find((x) => x.cover)?.cover ?? null,
+      parts: sorted.map((x) => ({
+        source: x.source, source_id: x.source_id, title: x.title, year: x.year,
+        episodes: x.episodes, format: x.format, status: x.status, cover: x.cover, url: x.url,
+      })),
+    };
+  });
+}
+
+async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null) {
+  const want = (['comic', 'anime'] as const).filter((l) => legs.includes(l));
+  const cc = country ? ', countryOfOrigin: $c' : '';
+  const pages = want.map((w) =>
+    `${w}: Page(perPage: $n) { media(search: $q, type: ${w === 'anime' ? 'ANIME' : 'MANGA'}, isAdult: false${cc}) { ...F } }`);
+  const decl = ['$q: String', '$n: Int', ...(country ? ['$c: CountryCode'] : [])];
+  const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      query: `query (${decl.join(', ')}) { ${pages.join(' ')} } fragment F on Media { ${ANILIST_FIELDS} }`,
+      variables: { q, n: limit, ...(country ? { c: country } : {}) },
+    }),
+  });
+  const data = await ok(res, 'anilist') as Loose;
+  if (data?.errors && !data?.data) throw new Error(`anilist: ${String(data.errors?.[0]?.message ?? 'error').slice(0, 120)}`);
+  const out: Partial<Record<'comic' | 'anime', Candidate[]>> = {};
+  for (const w of want) out[w] = ((data?.data?.[w]?.media || []) as Json[]).map(anilistCandidate).filter((c) => c.title);
+  return out;
+}
+
+async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
+  const key = d.env('TMDB_API_KEY');
+  if (!key) throw new Unavailable('tmdb');
+  const res = await d.pacedFetch('tmdb',
+    `https://api.themoviedb.org/3/search/multi?api_key=${key}&query=${encodeURIComponent(q)}&page=1&include_adult=false`);
+  const data = await ok(res, 'tmdb') as Loose;
+  return ((data?.results || []) as Loose[]).filter((r) => (r?.media_type === 'tv' || r?.media_type === 'movie') && r?.adult !== true);
+}
+
+type LegResult = { candidates: FindCandidate[]; sources: SourceResult[] };
+
+/** Every leg's candidates and per-source states, plus each source's own outcome (for the status code). */
+export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null = null) {
+  const need = new Set(legs.flatMap((l) => LEG_SOURCES[l]));
+  return withBudget(d, d.budgets?.search ?? SEARCH_BUDGET_MS, async (dd, signal) => {
+    const run = <T>(on: boolean, fn: () => Promise<T>): Promise<Settled<T> | null> =>
+      on ? settle(deadline(fn(), signal)) : Promise.resolve(null);
+    const [al, tm, mu, md, tz] = await Promise.all([
+      run(need.has('anilist'), () => aniListFind(dd, q, legs, limit, country)),
+      run(need.has('tmdb'), () => tmdbMulti(dd, q)),
+      run(need.has('mangaupdates'), () => searchMangaUpdates(dd, q, limit, 0)),
+      run(need.has('mangadex'), () => searchMangaDex(dd, q, limit)),
+      run(need.has('tvmaze'), () => searchTVmaze(dd, q, limit)),
+    ]);
+    const settled: Partial<Record<Source, Settled<unknown>>> = {};
+    if (al) settled.anilist = al;
+    if (tm) settled.tmdb = tm;
+    if (mu) settled.mangaupdates = mu;
+    if (md) settled.mangadex = md;
+    if (tz) settled.tvmaze = tz;
+
+    const inScope = (c: Candidate) => !country || !c.country || c.country === country;
+    const take = (cs: Candidate[] | undefined) => (cs ?? []).filter(inScope).slice(0, limit);
+    const alv = al?.ok ? al.value : {};
+    const tmdbRows = tm?.ok ? tm.value : [];
+    // An animated show from an anime country is the anime leg's when that leg was asked for.
+    const animeToAnimeLeg = legs.includes('anime');
+    const tvRows = tmdbRows.filter((r) => r.media_type === 'tv' && !(animeToAnimeLeg && isAnimeShow(r)));
+    const animeRows = tmdbRows.filter((r) => r.media_type === 'tv' && isAnimeShow(r));
+    const movieRows = tmdbRows.filter((r) => r.media_type === 'movie');
+
+    const fromSource: Record<Leg, Partial<Record<Source, Candidate[]>>> = {
+      comic: { anilist: take(alv.comic), mangaupdates: take(mu?.ok ? mu.value : []), mangadex: take(md?.ok ? md.value : []) },
+      anime: { anilist: take(alv.anime), tmdb: take(animeRows.map(tmdbAnimeCandidate)) },
+      tv: { tmdb: take(tvRows.map((r) => tmdbCandidate(r, 'tv'))), tvmaze: take(tz?.ok ? tz.value : []) },
+      film: { tmdb: take(movieRows.map((r) => tmdbCandidate(r, 'movie'))) },
+    };
+
+    const out: Partial<Record<Leg, LegResult>> = {};
+    for (const leg of legs) {
+      const per = fromSource[leg];
+      const sources = LEG_SOURCES[leg].map((s) => {
+        const r = settled[s];
+        if (r && !r.ok) return sourceResult(s, r);
+        return sourceResult(s, { ok: true, value: per[s] ?? [] });
+      });
+      const merged = leg === 'anime'
+        ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [])
+        : LEG_SOURCES[leg].flatMap((s) => per[s] ?? []);
+      out[leg] = { candidates: merged.map((c) => ({ ...c, leg, kind: kindOf(leg, c) })), sources };
+    }
+    // Each source once, for the status code: answered (even "nothing") or why not.
+    const sources = [...need].map((s) => {
+      const r = settled[s];
+      return r && !r.ok ? sourceResult(s, r) : { source: s, state: 'ok' as SourceState, count: 0 };
+    });
+    return { legs: out, sources };
+  });
+}
+
+// In-isolate cache of complete answers. Keyed on exactly what was asked.
+export const FIND_TTL_MS = 10 * 60_000;
+const FIND_MAX = 200;
+const findCache = new Map<string, { at: number; body: Json }>();
+/** Tests only. */
+export function resetFindCache(): void { findCache.clear(); }
+const findKey = (q: string, legs: readonly Leg[], country: string | null, limit: number) =>
+  `${[...legs].sort().join(',')}|${country ?? ''}|${limit}|${q.toLowerCase().replace(/\s+/g, ' ')}`;
+
+function cacheGet(key: string, now: number): Json | null {
+  const hit = findCache.get(key);
+  if (!hit) return null;
+  if (now - hit.at > FIND_TTL_MS) { findCache.delete(key); return null; }
+  findCache.delete(key); findCache.set(key, hit); // most recently used last
+  return hit.body;
+}
+function cacheSet(key: string, body: Json, now: number): void {
+  findCache.set(key, { at: now, body });
+  while (findCache.size > FIND_MAX) findCache.delete(findCache.keys().next().value as string);
 }
 
 // ---------------------------------------------------------------------------
@@ -972,6 +1221,31 @@ export async function handleV2(
     return json({ action, results: await searchBatch(d, items, limit) }, cors);
   }
 
+  // GET ?action=find&q&legs=comic,anime,tv,film (or family=all|comic|anime|screen)[&country][&limit]
+  if (action === 'find') {
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
+    const legsParam = url.searchParams.get('legs');
+    const legs: Leg[] = legsParam
+      ? [...new Set(legsParam.split(',').map((l) => l.trim()).filter((l): l is Leg => (LEGS as readonly string[]).includes(l)))]
+      : [...(FAMILY_LEGS[(url.searchParams.get('family') || 'all').toLowerCase()] ?? [])];
+    if (!q || !legs.length) return json({ action, error: 'q and at least one leg (comic, anime, tv, film) or a family are required' }, cors, 400);
+    const cc = (url.searchParams.get('country') || '').trim().toUpperCase();
+    const country = /^[A-Z]{2}$/.test(cc) ? cc : null;
+    const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '6', 10) || 6, 1), 10);
+    const key = findKey(q, legs, country, limit);
+    const hit = cacheGet(key, Date.now());
+    if (hit) return json({ ...hit, cached: true }, cors);
+    const r = await find(d, q, legs, limit, country);
+    const { status, retryAfter } = searchStatus(r.sources);
+    const body: Json = { action, query: q, country, legs: r.legs };
+    // Only a complete answer is kept: a source that failed may have held the right title.
+    if (r.sources.every((s) => s.state === 'ok' || s.state === 'empty')) cacheSet(key, body, Date.now());
+    const extra: Record<string, string> = retryAfter
+      ? { 'Retry-After': String(retryAfter), 'Access-Control-Expose-Headers': 'Retry-After' }
+      : {};
+    return json({ ...body, cached: false, ...(retryAfter ? { retry_after: retryAfter } : {}) }, cors, status, extra);
+  }
+
   if (action === 'detail') {
     const source = url.searchParams.get('source') as Source;
     const id = (url.searchParams.get('id') || '').trim();
@@ -985,7 +1259,9 @@ export async function handleV2(
       const detail = await withBudget(d, d.budgets?.detail ?? DETAIL_BUDGET_MS,
         (dd, signal) => deadline(detailOne(dd, source, id, type), signal));
       if (!detail) return json({ action, detail: null, error: 'not_found' }, cors);
-      if (d.cacheWrites !== false) {
+      // dry=1: fetch and return only (checks and studies); nothing is written.
+      const dry = url.searchParams.get('dry') === '1';
+      if (d.cacheWrites !== false && !dry) {
         const { error } = await d.supabase.from('media_source_meta').upsert(metaRow(detail), { onConflict: 'source,source_id' });
         if (error) console.error('media_source_meta upsert:', error.message); // e.g. migration 28 not applied yet
       }
