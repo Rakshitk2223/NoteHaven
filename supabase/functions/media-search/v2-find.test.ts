@@ -124,7 +124,8 @@ describe('find (the add box, one call)', () => {
     expect(anime[0]).toMatchObject({ source: 'tmdb', source_id: '1429', leg: 'anime', kind: 'episodes', medium: 'anime' });
     expect(anime[0].parts!.map((p) => p.source_id)).toEqual(['16498', '20958']);
     // tv: the animated show went to anime, not here twice; film: the movie; comic: chapters
-    expect(r.legs.tv!.candidates.map((c) => `${c.source}:${c.source_id}`)).toEqual(['tmdb:999', 'tvmaze:919']);
+    // (his exact title first: the TVmaze listing outranks the talk show of a longer name)
+    expect(r.legs.tv!.candidates.map((c) => `${c.source}:${c.source_id}`)).toEqual(['tvmaze:919', 'tmdb:999']);
     expect(r.legs.film!.candidates[0]).toMatchObject({ source_id: '7', kind: 'one-shot', leg: 'film' });
     expect(r.legs.comic!.candidates.every((c) => c.kind === 'chapters')).toBe(true);
   });

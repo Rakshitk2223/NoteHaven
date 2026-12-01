@@ -89,3 +89,70 @@ describe('find: the relaxed second search', () => {
     expect(body.legs.anime.candidates[0].match).toBe('close');
   });
 });
+
+describe('find: exact titles first, and no second pass when one is already found', () => {
+  const anilistStub = (pages: Record<string, unknown[]>) => {
+    const calls: Array<{ source: string; body?: string }> = [];
+    const pacedFetch = async (source: string, url: string, init?: RequestInit) => {
+      calls.push({ source, body: init?.body ? String(init.body) : undefined });
+      if (source === 'anilist') {
+        const { query } = JSON.parse(String(init?.body));
+        const data: Record<string, unknown> = {};
+        for (const m of (query as string).matchAll(/(\w+): Page\(/g)) data[m[1]] = { media: pages[m[1]] ?? [] };
+        return res(200, { data });
+      }
+      if (source === 'tmdb') return res(200, { results: pages.tmdb ?? [] });
+      if (source === 'mangaupdates') return res(200, { results: pages.mu ?? [] });
+      if (source === 'tvmaze') return res(200, pages.tvmaze ?? []);
+      return res(200, { data: [] });
+    };
+    return { calls, d: { supabase: null, pacedFetch, env: () => 'k', cacheWrites: false } };
+  };
+
+  it('a film typed by its English name: the exact film is first, marked exact, above the source\'s own #1', async () => {
+    const u = anilistStub({ anime: [
+      { id: 501, title: { english: 'Mountain Spring Water Special' }, synonyms: ['Your Name'], format: 'SPECIAL', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
+      { id: 502, title: { english: 'Your Name.' }, format: 'MOVIE', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
+    ] });
+    const r = await find(u.d as never, 'Your Name', ['anime'], 6);
+    // Both carry the typed name (one only as a synonym); the source's order breaks the tie.
+    expect(r.legs.anime!.candidates.every((c) => c.exact === true)).toBe(true);
+    const r2 = await find(u.d as never, 'your name.', ['anime'], 6);
+    expect(r2.legs.anime!.candidates.map((c) => c.source_id)).toEqual(['501', '502']);
+    const only = anilistStub({ anime: [
+      { id: 501, title: { english: 'Mountain Spring Water Special' }, format: 'SPECIAL', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
+      { id: 502, title: { english: 'Your Name.' }, format: 'MOVIE', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
+    ] });
+    resetFindCache();
+    const r3 = await find(only.d as never, 'Your Name', ['anime'], 6);
+    expect(r3.legs.anime!.candidates.map((c) => `${c.source_id}:${c.exact ?? '-'}`)).toEqual(['502:true', '501:-']);
+  });
+
+  it('a famous series typed unscoped: its tv row is exact; the comic leg holds no exact row; no second AniList request', async () => {
+    const u = anilistStub({
+      tmdb: [{ media_type: 'tv', id: 1396, name: 'Breaking Bad', original_name: 'Breaking Bad', first_air_date: '2008-01-20', origin_country: ['US'], genre_ids: [18] }],
+      mu: [{ record: { series_id: 1, title: 'Breaking News', type: 'Manhwa' } }, { record: { series_id: 2, title: 'The Breaking', type: 'Manga' } }],
+    });
+    const r = await find(u.d as never, 'Breaking Bad', ['comic', 'anime', 'tv', 'film'], 6);
+    expect(r.legs.tv!.candidates[0]).toMatchObject({ source_id: '1396', exact: true });
+    expect(r.legs.comic!.candidates.some((c) => c.exact)).toBe(false);
+    expect(u.calls.filter((c) => c.source === 'anilist')).toHaveLength(1); // comic + anime were empty, but the exact tv row means no relaxed pass
+    expect(r.legs.anime!.relaxed).toBeUndefined();
+  });
+
+  it('the relaxed pass still runs when nothing anywhere is exact; and an exact row it finds is never "close"', async () => {
+    const u = upstream();
+    const r = await find(u.d as never, 'Lantern Court Chronicels', ['anime', 'tv'], 6);
+    expect(u.calls.filter((c) => c.source === 'anilist')).toHaveLength(2);
+    expect(r.legs.anime!.candidates[0]).toMatchObject({ source_id: '9001', match: 'close' });
+    // AniList's first pass misses (punctuation), the relaxed pass finds the very title: exact, never "close".
+    const v = anilistStub({ anime: [], r0_anime: [
+      { id: 9301, title: { english: 'Lantern Court: Ember!' }, format: 'TV', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2020 } },
+    ] });
+    resetFindCache();
+    const e = await find(v.d as never, 'Lantern Court Ember', ['anime'], 6);
+    expect(e.legs.anime!.relaxed).toBe(true);
+    expect(e.legs.anime!.candidates[0]).toMatchObject({ source_id: '9301', exact: true });
+    expect(e.legs.anime!.candidates[0].match).toBeUndefined();
+  });
+});

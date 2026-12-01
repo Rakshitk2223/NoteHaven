@@ -773,7 +773,15 @@ export interface ShowParts {
 export interface FindCandidate extends Candidate, ShowParts {
   leg: Leg;
   kind: Kind;
+  /** His text equals this row's title, an alt title or one of its parts' titles (punctuation ignored). */
+  exact?: true;
 }
+
+/** His exact title, punctuation and case ignored: the row's own names, or (a show) one of its parts'. */
+const isExactTitle = (q: string, c: Candidate & ShowParts): boolean => {
+  const want = relaxNorm(q);
+  return !!want && [c.title, ...(c.alt_titles ?? []), ...(c.parts ?? []).map((p) => p.title)].some((t) => relaxNorm(t) === want);
+};
 
 const kindOf = (leg: Leg, c: Candidate): Kind =>
   leg === 'comic' || leg === 'novel' ? 'chapters' : leg === 'film' || c.format === 'Movie' ? 'one-shot' : 'episodes';
@@ -1055,7 +1063,15 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
     // close matches, marked so, never exact.
     const relaxed = new Set<Leg>();
     const emptyLegs = (['anime', 'comic', 'novel'] as const).filter((l) => legs.includes(l) && al?.ok && !alv[l]?.length);
-    if (emptyLegs.length && !signal.aborted) {
+    // A search across several kinds that already found his exact title
+    // somewhere (a live-action series typed unscoped) needs no second pass:
+    // that would only add an AniList request and seconds of waiting.
+    const tmdbNames = (r: Loose) => [str(r?.name) ?? str(r?.title) ?? '', str(r?.original_name) ?? str(r?.original_title) ?? ''];
+    const exactElsewhere = legs.length > 1 && [
+      ...(['anime', 'comic', 'novel'] as const).flatMap((l) => alv[l] ?? []),
+      ...(mu?.ok ? mu.value : []), ...(md?.ok ? md.value : []), ...(tz?.ok ? tz.value : []),
+    ].some((c) => isExactTitle(q, c)) || (legs.length > 1 && tmdbRows.some((r) => tmdbNames(r).some((n) => n && relaxNorm(n) === relaxNorm(q))));
+    if (emptyLegs.length && !exactElsewhere && !signal.aborted) {
       const tmdbName = (r: Loose) => str(r?.name) ?? str(r?.title) ?? '';
       const tmdbOrig = (r: Loose) => str(r?.original_name) ?? str(r?.original_title) ?? '';
       const viaTmdb = uniq(tmdbRows.filter((r) => isCloseMatch(q, tmdbName(r), [tmdbOrig(r)]))
@@ -1105,7 +1121,17 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       const merged = leg === 'anime'
         ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [], alv.rel)
         : LEG_SOURCES[leg].flatMap((s) => per[s] ?? []);
-      out[leg] = { candidates: merged.map((c) => ({ ...c, leg, kind: kindOf(leg, c) })), sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
+      // His exact title (punctuation ignored) first within the leg, marked
+      // exact; an exact row is never a "close match", even if the relaxed
+      // pass is what found it. Otherwise the source's own order stands.
+      const marked = merged.map((c): FindCandidate => {
+        const row: FindCandidate = { ...c, leg, kind: kindOf(leg, c) };
+        if (!isExactTitle(q, c)) return row;
+        const { match: _close, ...rest } = row;
+        return { ...rest, exact: true };
+      });
+      const ordered = [...marked.filter((c) => c.exact), ...marked.filter((c) => !c.exact)];
+      out[leg] = { candidates: ordered, sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
     }
     // Each source once, for the status code: answered (even "nothing") or why not.
     const sources = [...need].map((s) => {
