@@ -52,3 +52,20 @@ export function walkPartsOnOpen(id: number): boolean {
   void import('@/lib/media-update').then(({ getUpdater }) => getUpdater().walkPartsSoon([id])).catch(() => undefined);
   return true;
 }
+
+/** Retry on tap after a failed parts walk: ask again now (bypasses the once-per-session guard). */
+export function retryPartsWalk(id: number): void {
+  partsAsked.add(id);
+  void import('@/lib/media-update').then(({ getUpdater }) => getUpdater().walkPartsSoon([id])).catch(() => undefined);
+}
+
+/** Whether this title's parts walk failed this session (the sheet shows a message and Retry). Returns the unsubscribe. */
+export function watchWalkFailed(id: number, fn: (failed: boolean) => void): () => void {
+  let stop = () => {};
+  let dead = false;
+  void import('@/lib/media-update').then(({ getUpdater }) => {
+    if (dead) return;
+    stop = getUpdater().subscribe((p) => fn(!!p.walkFailed?.includes(id)));
+  }).catch(() => undefined);
+  return () => { dead = true; stop(); };
+}

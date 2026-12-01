@@ -121,6 +121,35 @@ export function sourcesFor(type: string | null | undefined): TypeSource[] {
   return [...(d.sources ?? (d.family ? FAMILY_SOURCES[d.family] : UNKNOWN_SOURCES))];
 }
 
+/** The type values the media-search edge accepts (anything else is a 400). */
+export type EdgeType = 'manga' | 'manhwa' | 'manhua' | 'anime' | 'series' | 'kdrama' | 'jdrama' | 'movie';
+
+/**
+ * What to send the edge as `type` for a category: a built-in's own name, or for
+ * one of HIS categories the built-in it behaves like (family + kind + origin):
+ * a KR comic → manhwa, a CN/TW/HK comic → manhua, other comics → manga; anime →
+ * anime; a screen one-shot → movie, KR → kdrama, JP → jdrama, else series. Never
+ * the custom name (the edge answers 400). A novel / other / unknown category
+ * borrows from the linked `source` (a detail call always has one); without one,
+ * null: nothing to ask.
+ */
+export function edgeTypeOf(type: string | null | undefined, source?: string | null): EdgeType | null {
+  const builtin = BUILTIN_TYPES.find((b) => key(b.name) === key(type));
+  if (builtin) return key(builtin.name) as EdgeType;
+  const d = typeDef(type);
+  const origin = (d.origin ?? []).map((c) => c.toUpperCase());
+  if (d.family === 'comic') return origin.includes('KR') ? 'manhwa' : origin.some((c) => ['CN', 'TW', 'HK'].includes(c)) ? 'manhua' : 'manga';
+  if (d.family === 'anime') return 'anime';
+  if (d.family === 'screen') return d.kind === 'one-shot' ? 'movie' : origin.includes('KR') ? 'kdrama' : origin.includes('JP') ? 'jdrama' : 'series';
+  switch (source) {
+    case 'tmdb': return d.kind === 'one-shot' ? 'movie' : 'series';
+    case 'tvmaze': return 'series'; // TVmaze lists shows only
+    case 'anilist': case 'jikan': return d.kind === 'chapters' ? 'manga' : 'anime';
+    case 'mangaupdates': case 'mangadex': return 'manga';
+    default: return null;
+  }
+}
+
 /** Whether anything searches for this type (false: novel, other). */
 export const isSearchable = (type: string | null | undefined): boolean => sourcesFor(type).length > 0;
 

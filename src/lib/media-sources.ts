@@ -15,7 +15,7 @@
 
 import { mediaSearchCall, mediaSearchGet, type EdgeFailure } from '@/lib/edge-function';
 import { typeFit } from '@/lib/media-match';
-import { isSearchable, sourcesFor } from '@/lib/media-types';
+import { edgeTypeOf, isSearchable, sourcesFor } from '@/lib/media-types';
 import type { SeasonInfo, EpisodeDetail, CastMember } from '@/lib/media-progress';
 
 // ---------------------------------------------------------------------------
@@ -158,9 +158,11 @@ export async function searchSources(
 ): Promise<SearchResult> {
   const q = query.trim();
   // Nothing searches a novel / other category: no request, an empty answer.
-  if (!q || !isSearchable(type)) return { candidates: [], sources: sourcesForType(type).map((source) => ({ source, state: 'empty' as const, count: 0 })) };
+  // His own categories go as the built-in they behave like (the edge knows no custom name: a 400).
+  const edgeType = edgeTypeOf(type);
+  if (!q || !isSearchable(type) || !edgeType) return { candidates: [], sources: sourcesForType(type).map((source) => ({ source, state: 'empty' as const, count: 0 })) };
   const data = await mediaSearchGet(
-    { action: 'search', q, type: type.toLowerCase(), limit: opts.limit ?? 8 },
+    { action: 'search', q, type: edgeType, limit: opts.limit ?? 8 },
     opts.signal,
   ) as EdgeSearch | null;
   if (!data || data.action !== 'search' || !Array.isArray(data.candidates)) return unavailable(type);
@@ -181,11 +183,11 @@ export async function searchSourcesBatch(
 ): Promise<SearchResult[] | null> {
   if (!items.length) return [];
   // The edge knows no novel / other leg (it answers 400): those are never batched.
-  if (items.some((it) => !isSearchable(it.type))) return null;
+  if (items.some((it) => !isSearchable(it.type) || !edgeTypeOf(it.type))) return null;
   const data = await mediaSearchGet(
     {
       action: 'search_batch',
-      items: JSON.stringify(items.map((it) => ({ q: it.q.trim().slice(0, 200), type: it.type.toLowerCase() }))),
+      items: JSON.stringify(items.map((it) => ({ q: it.q.trim().slice(0, 200), type: edgeTypeOf(it.type) }))),
       limit: opts.limit ?? 5,
     },
     opts.signal,
@@ -207,8 +209,10 @@ export async function fetchSourceDetail(
   type: TrackerType,
   opts: { signal?: AbortSignal } = {},
 ): Promise<SourceDetail | null> {
+  const edgeType = edgeTypeOf(type, source);
+  if (!edgeType) return null;
   const data = await mediaSearchGet(
-    { action: 'detail', source, id: sourceId, type: type.toLowerCase() },
+    { action: 'detail', source, id: sourceId, type: edgeType },
     opts.signal,
   ) as { action?: string; detail?: SourceDetail | null } | null;
   if (!data || data.action !== 'detail') return null;
@@ -258,7 +262,8 @@ export async function fetchSourceDetailBatch(
   if (!items.length) return [];
   const r = await mediaSearchCall({
     action: 'detail_batch',
-    items: JSON.stringify(items.slice(0, DETAIL_BATCH_MAX).map((it) => ({ source: it.source, id: it.id, type: String(it.type).toLowerCase() }))),
+    // Never a custom category's name: one bad type makes the edge refuse the whole batch.
+    items: JSON.stringify(items.slice(0, DETAIL_BATCH_MAX).map((it) => ({ source: it.source, id: it.id, type: edgeTypeOf(String(it.type), it.source) ?? 'manga' }))),
   }, { signal: opts.signal, timeoutMs: 30_000, retry: false });
   if (r.ok === false) {
     const err = (r.data as { error?: unknown } | undefined)?.error;

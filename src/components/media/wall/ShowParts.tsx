@@ -47,9 +47,12 @@ interface ShowPartsProps {
   /** The selected part (top poster / "Showing …"). */
   selected: string | null;
   onSelect: (key: string) => void;
+  /** The rest of the parts couldn't be loaded: say so, with Retry (no endless "loading"). */
+  walkFailed?: boolean;
+  onRetryWalk?: () => void;
 }
 
-export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePoster, selected, onSelect }: ShowPartsProps) {
+export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePoster, selected, onSelect, walkFailed, onRetryWalk }: ShowPartsProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [working, setWorking] = useState<string | null>(null);
@@ -69,7 +72,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   const ambiguous = at < 0;
   // Counted only from the COMPLETE part list, so it never changes under him ("5 seasons and an OVA" →
   // "6 seasons and 3 OVAs" as the walk fills in): until then it says the list is still loading.
-  const summary = !complete ? 'More parts loading…'
+  const summary = !complete ? (walkFailed ? 'Couldn’t load the rest of the parts' : 'More parts loading…')
     : ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
   const sel = views.find((v) => v.key === selected) ?? mine;
   // "Season 2", not "Season 2 · <Show> 2": a part's name only when it says something of its own.
@@ -238,9 +241,14 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
               </li>
             );
           })}
-          {!complete && (
+          {!complete && (walkFailed ? (
+            <li role="alert" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-muted-foreground">
+              <span>Couldn’t load the rest of the parts.</span>
+              <Button type="button" size="sm" variant="outline" className="h-10" onClick={onRetryWalk}>Retry</Button>
+            </li>
+          ) : (
             <li className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> More parts loading</li>
-          )}
+          ))}
         </ul>
         {(ahead || (atEnd && !next)) && (
           <button type="button" disabled={busy} onClick={() => onSet(item, { current_season: (item.current_season ?? 1) + 1, current_episode: 0 })}

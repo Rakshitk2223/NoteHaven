@@ -136,6 +136,8 @@ export interface UpdateProgress {
   waitingFor: 'hidden' | 'offline' | 'search' | null;
   /** state 'failed': a plain sentence. state 'busy': another pass or the resolver holds the source lock. */
   message: string | null;
+  /** Titles whose parts walk (walkPartsSoon) the source couldn't answer this session: the sheet says so, with Retry. */
+  walkFailed?: number[];
 }
 
 export interface UpdateDeps {
@@ -517,7 +519,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   const d: UpdateDeps = { ...defaultDeps, ...overrides };
   const paceMs = opts.paceMs ?? UPDATE_PACE_MS;
   const pollMs = opts.pollMs ?? 2000;
-  let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, current: null, urgent: [], waitingFor: null, message: null };
+  let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, current: null, urgent: [], waitingFor: null, message: null, walkFailed: [] };
   /** checkSoon's queue, oldest first. */
   const urgent: number[] = [];
   /** walkPartsSoon's queue (one full detail each). */
@@ -583,10 +585,15 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   async function walkParts(row: UpdateRow): Promise<void> {
     const started = d.now();
     emit({ current: row.id });
+    let ok = true;
     for (const c of partsChecks(row)) {
-      try { await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { /* tried again next pass */ }
+      let got: UpdateDetail | null = null;
+      try { got = await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { got = null; }
+      if (!got) ok = false;
     }
-    emit({ current: null });
+    // One failure is reported once (never retried in a loop): the sheet offers Retry.
+    const failed = (progress.walkFailed ?? []).filter((x) => x !== row.id);
+    emit({ current: null, walkFailed: ok ? failed : [...failed, row.id] });
     await pace(started);
   }
 
@@ -674,7 +681,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
       let added = false;
       for (const id of ids) if (Number.isFinite(id) && !partsQueue.includes(id)) { partsQueue.push(id); added = true; }
       if (!added) return;
-      emit({ urgent: [...urgent, ...partsQueue] });
+      emit({ urgent: [...urgent, ...partsQueue], walkFailed: (progress.walkFailed ?? []).filter((x) => !ids.includes(x)) });
       if (!running) void start(false, false, true);
     },
     checkSoon(ids) {

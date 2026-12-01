@@ -21,7 +21,7 @@ import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
 import { originLabel } from '@/components/media/history-labels';
-import { checkTitleOnOpen, walkPartsOnOpen } from '@/components/media/update-pass';
+import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -78,6 +78,10 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const needsWalk = !!item && isWatchable(item) && item.link_status === 'linked' && show.isSuccess
     && (!(show.data?.parts.length) || show.data?.complete === false);
   useEffect(() => { if (needsWalk && id != null && walkPartsOnOpen(id)) setAskedParts(id); }, [needsWalk, id]);
+  // The source couldn't give the parts: one plain message and Retry on tap (never a spinner forever).
+  const [walkFailed, setWalkFailed] = useState(false);
+  useEffect(() => { setWalkFailed(false); return id == null ? undefined : watchWalkFailed(id, setWalkFailed); }, [id]);
+  const retryWalk = () => { if (id == null) return; setWalkFailed(false); setAskedParts(id); retryPartsWalk(id); };
   const history = useQuery({
     queryKey: ['mediaHistory', 'title', id],
     enabled: id != null,
@@ -134,7 +138,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const hasParts = watching && parts.length > 0;
   const loadingSeasons = watching && !hasParts && askedParts === item.id && checking.has(item.id);
   // Asked the source for its seasons and it had none to give: say so, the counter still works.
-  const noSeasons = watching && !hasParts && askedParts === item.id && !checking.has(item.id) && show.isFetched && !show.isFetching;
+  const noSeasons = watching && !hasParts && askedParts === item.id && !checking.has(item.id) && show.isFetched && !show.isFetching && !walkFailed;
+  const seasonsFailed = watching && !hasParts && walkFailed && !checking.has(item.id);
   const shownPart = hasParts && partKey ? parts.find((p) => p.key === partKey) ?? null : null;
   // A linked show whose seasons are still being read: no counter yet (never a big "0" that's about to change).
   const partsPending = watching && item.link_status === 'linked' && !hasParts && (show.isLoading || loadingSeasons);
@@ -219,6 +224,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
         {hasParts && (
           <ShowParts item={item as ShowItem} parts={parts} complete={show.data!.complete} busy={busy}
+            walkFailed={walkFailed && !checking.has(item.id)} onRetryWalk={retryWalk}
             onStep={(i, d) => onStep(i, d)} onSet={onSet} onUsePoster={(u) => void applyPoster(u)}
             selected={partKey} onSelect={setPartKey} />
         )}
@@ -227,6 +233,12 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           <p className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the seasons…
           </p>
+        )}
+        {seasonsFailed && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+            <span>Couldn’t load the seasons. Your own season and episode below still work.</span>
+            <Button type="button" variant="outline" className="h-10" onClick={retryWalk}>Retry</Button>
+          </div>
         )}
         {noSeasons && (
           <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">

@@ -512,3 +512,23 @@ describe('walkPartsSoon (a show opened without its parts)', () => {
     expect(h.updater.getProgress()).toMatchObject({ state: 'done', urgent: [] });
   });
 });
+
+describe('a failed parts walk is reported once, never retried in a loop', () => {
+  it('the source refuses: one call, the title is flagged walkFailed; asking again clears it and tries once more', async () => {
+    let calls = 0;
+    let answer: UpdateDetail | null = null;
+    const r = row({ type: 'Donghua', status: 'Watching', source: 'anilist', source_id: '72', latest_checked_at: NOW });
+    const h = harness([r], { fetchDetail: async () => { calls += 1; return answer; } });
+    h.updater.walkPartsSoon([r.id]);
+    await new Promise((res) => setTimeout(res, 30));
+    expect(calls).toBe(1);
+    expect(h.updater.getProgress()).toMatchObject({ state: 'done', walkFailed: [r.id] });
+    await new Promise((res) => setTimeout(res, 30));
+    expect(calls).toBe(1); // nothing re-queues it by itself
+    answer = detail();
+    h.updater.walkPartsSoon([r.id]); // Retry on tap
+    await new Promise((res) => setTimeout(res, 30));
+    expect(calls).toBe(2);
+    expect(h.updater.getProgress().walkFailed).toEqual([]);
+  });
+});
