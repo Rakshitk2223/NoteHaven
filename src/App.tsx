@@ -5,7 +5,7 @@ import { useEffect, lazy, Suspense } from 'react';
 import { MotionConfig } from "framer-motion";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { SidebarProvider } from "@/contexts/SidebarContext";
 import { PreferencesProvider, usePreferences } from "@/hooks/usePreferences";
@@ -30,9 +30,8 @@ import NotFound from "./pages/NotFound";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Library = lazy(() => import("./pages/Library"));
 const MediaTracker = lazy(() => import("./pages/MediaTracker"));
-// The poster wall waits at /media/wall (App.tsx only: not in the sidebar, palette,
-// prefetch or settings lists) until it's been seen working; then it becomes /media
-// and the old page stays at /media/classic until he confirms.
+// /media is the poster wall (seen working end to end); the old page stays reachable
+// at /media/classic (App.tsx only, and "Old media page" in the wall's ⋯ menu) until he retires it.
 const MediaNext = lazy(() => import("./pages/MediaNext"));
 const Tasks = lazy(() => import("./pages/Tasks"));
 const Notes = lazy(() => import("./pages/Notes"));
@@ -117,9 +116,10 @@ const AppInner = () => {
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/prompts" element={<ProtectedRoute><Library /></ProtectedRoute>} />
           <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
-          <Route path="/media" element={<ProtectedRoute><MediaTracker /></ProtectedRoute>} />
+          <Route path="/media" element={<ProtectedRoute><MediaNext /></ProtectedRoute>} />
           <Route path="/media/classic" element={<ProtectedRoute><MediaTracker /></ProtectedRoute>} />
-          <Route path="/media/wall" element={<ProtectedRoute><MediaNext /></ProtectedRoute>} />
+          {/* The wall's preview address while it was tested: keep old links working. */}
+          <Route path="/media/wall" element={<Navigate to="/media" replace />} />
           <Route path="/tasks" element={<ProtectedRoute><Tasks /></ProtectedRoute>} />
           <Route path="/notes" element={<ProtectedRoute><Notes /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />

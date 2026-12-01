@@ -1,6 +1,5 @@
 // /media: the poster wall (approved Figma page 29:2; 30:3 desktop, 40:2 at 390).
-// The old page stays reachable at /media/classic ("Old media page" in the menu)
-// until he confirms the swap.
+// The old page stays reachable at /media/classic ("Old media page" in the menu).
 //
 // An UPDATING page: hero (+1 / Caught up / Start S4), "New for you" (only when
 // something is really new), then his whole library as a wall he can search,
