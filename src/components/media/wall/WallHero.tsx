@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { cleanResumeUrl, type MediaItem } from '@/components/media/types';
 import { latestOf } from '@/components/media/progress-view';
-import { heroActions, posterLabel } from './wall-view';
+import { growthLabel, heroActions, posterLabel } from './wall-view';
 import type { ProgressPosition } from '@/lib/media-progress';
 
 interface WallHeroProps {
@@ -32,7 +32,9 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
   const a = heroActions(item);
   const label = posterLabel(item);
   const resume = cleanResumeUrl(item.resume_url);
-  const kicker = reason === 'returned' ? 'Back with a new season' : label.extra ? label.extra : reason === 'new' ? 'New since your last look' : 'Picked up recently';
+  // A comic never says "season": a returning comic reads "3 new chapters".
+  const kicker = reason === 'returned' ? (growthLabel(item) === 'New season' ? 'Back with a new season' : growthLabel(item))
+    : label.extra ? label.extra : reason === 'new' ? 'New since your last look' : 'Picked up recently';
 
   return (
     <section aria-label="Up next" className="relative overflow-hidden rounded-2xl border border-border bg-card lg:min-h-[300px] lg:rounded-3xl">

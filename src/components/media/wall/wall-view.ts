@@ -27,12 +27,17 @@ export function newSeasonOf(item: MediaItem): number | null {
   return latest != null && latest > mine ? latest : null;
 }
 
+/** Nothing logged yet: "Not started", never "E0" / "Ch 0". */
+const notStarted = (item: MediaItem) =>
+  (isReadable(item) && (item.current_chapter ?? 0) === 0)
+  || (isWatchable(item) && (item.current_episode ?? 0) === 0 && (item.current_season ?? 1) <= 1);
+
 export function posterLabel(item: MediaItem): PosterLabel {
   const season = newSeasonOf(item);
   if (item.status === 'Completed') {
     return { main: 'Completed', extra: season ? `S${season} out` : extraFor(item) };
   }
-  const main = numLabel(item);
+  const main = notStarted(item) ? 'Not started' : numLabel(item);
   if (season) return { main: main || 'Not started', extra: `S${season} out` };
   return { main, extra: extraFor(item) };
 }
@@ -87,4 +92,34 @@ export function barPercent(item: MediaItem): number | null {
   const at = isReadable(item) ? item.current_chapter ?? 0 : item.current_episode ?? 0;
   if (latest == null || latest <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((at / latest) * 100)));
+}
+
+/**
+ * What a title that grew is called: a show's "New season", a comic's
+ * "N new chapters" (a comic never says "season") (pure).
+ */
+export function growthLabel(item: MediaItem): string {
+  if (isWatchable(item) && newSeasonOf(item)) return 'New season';
+  const n = behindCount(item, null);
+  if (isReadable(item)) return n && n > 0 ? `${n} new chapter${n === 1 ? '' : 's'}` : 'New chapters';
+  return n && n > 0 ? `${n} new episode${n === 1 ? '' : 's'}` : 'New episodes';
+}
+
+/**
+ * The buttons under (or over) a poster:
+ *   wall: − / +1 for what he follows; NOTHING on a Completed title (it's done).
+ *   row ("New for you") / hero: a Completed show that came back → "Start S4";
+ *   a Completed comic that grew → "+1 · Ch N"; otherwise − / +1 (pure).
+ */
+export type PosterControls = { kind: 'steps' } | { kind: 'start'; label: string } | { kind: 'plus'; label: string } | null;
+export function posterControls(item: MediaItem, where: 'wall' | 'row'): PosterControls {
+  const a = heroActions(item);
+  if (!a.plus && !a.startSeason) return null;
+  if (item.status === 'Completed') {
+    if (where === 'wall') return null;
+    if (a.startSeason) return { kind: 'start', label: a.startSeason.label };
+    return a.plus ? { kind: 'plus', label: a.plus.label } : null;
+  }
+  if (a.startSeason) return { kind: 'start', label: a.startSeason.label };
+  return { kind: 'steps' };
 }

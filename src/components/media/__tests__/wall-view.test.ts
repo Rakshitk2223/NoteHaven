@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, heroActions, newSeasonOf, posterLabel } from '@/components/media/wall/wall-view';
+import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -65,5 +65,34 @@ describe('barPercent / newSeasonOf', () => {
     expect(newSeasonOf(item({ type: 'Series', current_season: 2, last_known_latest_season: 3 }))).toBe(3);
     expect(newSeasonOf(item({ type: 'Series', current_season: 3, last_known_latest_season: 3 }))).toBeNull();
     expect(newSeasonOf(item({ type: 'Manhwa' }))).toBeNull();
+  });
+});
+
+describe('posterControls (Completed titles have no stepper on the wall)', () => {
+  it('wall: − / +1 for what he follows; nothing on a Completed title', () => {
+    expect(posterControls(item({ current_chapter: 3 }), 'wall')).toEqual({ kind: 'steps' });
+    expect(posterControls(item({ status: 'Completed', current_chapter: 30, last_known_latest_chapter: 32 }), 'wall')).toBeNull();
+    expect(posterControls(item({ type: 'Movie', status: 'Watching' }), 'wall')).toBeNull();
+  });
+  it('New for you: a returning show starts its new season; a comic that grew gets +1 · Ch N', () => {
+    expect(posterControls(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }), 'row'))
+      .toEqual({ kind: 'start', label: 'Start S4' });
+    expect(posterControls(item({ status: 'Completed', current_chapter: 30, last_known_latest_chapter: 33 }), 'row')).toEqual({ kind: 'plus', label: '+1 · Ch 31' });
+  });
+});
+
+describe('growthLabel (a comic never says season)', () => {
+  it('shows: New season; comics: N new chapters', () => {
+    expect(growthLabel(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }))).toBe('New season');
+    expect(growthLabel(item({ status: 'Completed', current_chapter: 30, last_known_latest_chapter: 33 }))).toBe('3 new chapters');
+    expect(growthLabel(item({ status: 'Completed', current_chapter: 30, last_known_latest_chapter: 31 }))).toBe('1 new chapter');
+  });
+});
+
+describe('Not started', () => {
+  it('never E0 / Ch 0', () => {
+    expect(posterLabel(item({ current_chapter: 0 })).main).toBe('Not started');
+    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 1 })).main).toBe('Not started');
+    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 2 })).main).toBe('S2 · E0');
   });
 });
