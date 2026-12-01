@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
 import { landingCategory, searchScopeOf } from '@/lib/media-types';
-import { enterAction, orderResults, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
+import { enterAction, linkModeRows, orderResults, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, showFacts } from '@/lib/show-parts';
 import type { MediaItem } from '@/components/media/types';
@@ -141,7 +141,66 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   // Close matches (the edge's relaxed search: a typo, a half-remembered title) go last, under their own heading.
   // His exact title first (the edge marks it), across kinds; close matches last.
   const results = useMemo(() => orderResults(box.groups), [box.groups]);
-  const heading = linkItem ? `Link ${linkItem.title}` : target ? `Add to ${target}` : 'Add a title';
+  // Link mode is about ONE title: only source results, each with Link; a single exact match of its kind first.
+  const linkView = useMemo(() => (linkItem ? linkModeRows(results, linkItem.type) : null), [results, linkItem]);
+  const shownGroups = linkView ? linkView.groups : results;
+  /** One result row (the list and the link mode's Best match share it). */
+  const renderRow = (c: AddCandidate, prevClose: boolean) => {
+    const key = `${c.source}:${c.source_id}`;
+    const partsOpen = openParts === key;
+    const firstClose = !!c.close && !prevClose;
+    return (
+      <div key={key} className="flex flex-col gap-2">
+        {firstClose && <p className="mt-1 text-xs font-medium text-muted-foreground">Close matches for what you typed</p>}
+        <div className={cn('flex items-center gap-3 rounded-xl p-2', c.inLibraryId != null && 'border border-primary/40 bg-primary/10')}>
+          <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-card">
+            <CoverArt src={c.cover} title={c.title} initials={1} letterClassName="text-lg" lazy />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold text-foreground">{c.title}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {/* Link mode: year and country on every row (same-named works are told apart only by them). */}
+              {(linkItem
+                ? [c.year ?? 'Year unknown', c.country ? COUNTRY[c.country] ?? c.country : 'Country unknown', c.format]
+                : [landIn(c) ?? c.format, c.country ? COUNTRY[c.country] ?? c.country : null, c.year]).filter(Boolean).join(' · ')}
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              {/* What he's getting: a show's seasons / episodes / films from its parts; else what the source counts. */}
+              {showFacts(parseParts(c.parts), c.partsTotal) ?? (c.chapters ? plural(c.chapters, 'chapter') : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? plural(c.episodes, 'episode') : '')}
+            </p>
+            <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]}{c.alsoOn?.length ? ` · also on ${c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}` : ''}</p>
+            {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
+            {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
+            {(c.parts?.length ?? 0) >= 2 && (
+              <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
+                className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
+                {c.parts!.length} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+            )}
+          </div>
+          <Button type="button" className={cn('h-11 shrink-0', c.inLibraryId == null && 'border border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}
+            variant={c.inLibraryId != null ? 'outline' : 'default'} disabled={saving != null} onClick={() => void pick(c)}>
+            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : linkItem ? 'Link' : c.linkToId != null ? 'Link to yours' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
+          </Button>
+        </div>
+        {partsOpen && (
+          <div className="flex gap-3 overflow-x-auto pb-1 pl-14 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {c.parts!.map((p, i) => (
+              <div key={p.source_id} className="flex w-16 shrink-0 flex-col gap-1">
+                <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-card">
+                  <CoverArt src={p.cover} title={p.title} initials={1} letterClassName="text-base" lazy />
+                </div>
+                <span className="text-[11px] font-bold text-foreground">{/movie/i.test(p.format ?? '') ? 'Film' : /special|ova/i.test(p.format ?? '') ? 'Special' : `S${i + 1}`}</span>
+                <span className="line-clamp-2 text-[11px] text-muted-foreground">{p.title}</span>
+                {p.episodes != null && <span className="text-[11px] text-faint">{plural(p.episodes, 'ep')}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+  const heading = linkItem ? `Linking: ${linkItem.title} · ${linkItem.type}` : target ? `Add to ${target}` : 'Add a title';
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -191,61 +250,16 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
               {searching && !results.length && (
                 <p className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Searching…</p>
               )}
-              {results.map((g) => (
+              {linkView?.best && (
+                <section aria-label="Best match" className="flex flex-col gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-accent-2">Best match</h3>
+                  {renderRow(linkView.best, false)}
+                </section>
+              )}
+              {shownGroups.map((g) => (
                 <section key={g.family} aria-label={GROUP_LABEL[g.family]} className="flex flex-col gap-2">
-                  {(results.length > 1 || !narrowed) && <h3 className="text-xs font-semibold uppercase tracking-wide text-faint">{GROUP_LABEL[g.family]}</h3>}
-                  {g.results.map((c, idx) => {
-                    const key = `${c.source}:${c.source_id}`;
-                    const partsOpen = openParts === key;
-                    const firstClose = !!c.close && !g.results[idx - 1]?.close;
-                    return (
-                      <div key={key} className="flex flex-col gap-2">
-                        {firstClose && <p className="mt-1 text-xs font-medium text-muted-foreground">Close matches for what you typed</p>}
-                        <div className={cn('flex items-center gap-3 rounded-xl p-2', c.inLibraryId != null && 'border border-primary/40 bg-primary/10')}>
-                          <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-card">
-                            <CoverArt src={c.cover} title={c.title} initials={1} letterClassName="text-lg" lazy />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-bold text-foreground">{c.title}</p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {[landIn(c) ?? c.format, c.country ? COUNTRY[c.country] ?? c.country : null, c.year].filter(Boolean).join(' · ')}
-                            </p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {/* What he's getting: a show's seasons / episodes / films from its parts; else what the source counts. */}
-                              {showFacts(parseParts(c.parts), c.partsTotal) ?? (c.chapters ? plural(c.chapters, 'chapter') : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? plural(c.episodes, 'episode') : '')}
-                            </p>
-                            <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]}{c.alsoOn?.length ? ` · also on ${c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}` : ''}</p>
-                            {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
-                            {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
-                            {(c.parts?.length ?? 0) >= 2 && (
-                              <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
-                                className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
-                                {c.parts!.length} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                              </button>
-                            )}
-                          </div>
-                          <Button type="button" className={cn('h-11 shrink-0', c.inLibraryId == null && 'border border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}
-                            variant={c.inLibraryId != null ? 'outline' : 'default'} disabled={saving != null} onClick={() => void pick(c)}>
-                            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : linkItem ? 'Link' : c.linkToId != null ? 'Link to yours' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
-                          </Button>
-                        </div>
-                        {partsOpen && (
-                          <div className="flex gap-3 overflow-x-auto pb-1 pl-14 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            {c.parts!.map((p, i) => (
-                              <div key={p.source_id} className="flex w-16 shrink-0 flex-col gap-1">
-                                <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-card">
-                                  <CoverArt src={p.cover} title={p.title} initials={1} letterClassName="text-base" lazy />
-                                </div>
-                                <span className="text-[11px] font-bold text-foreground">{/movie/i.test(p.format ?? '') ? 'Film' : /special|ova/i.test(p.format ?? '') ? 'Special' : `S${i + 1}`}</span>
-                                <span className="line-clamp-2 text-[11px] text-muted-foreground">{p.title}</span>
-                                {p.episodes != null && <span className="text-[11px] text-faint">{plural(p.episodes, 'ep')}</span>}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {(shownGroups.length > 1 || !narrowed) && <h3 className="text-xs font-semibold uppercase tracking-wide text-faint">{GROUP_LABEL[g.family]}</h3>}
+                  {g.results.map((c, idx) => renderRow(c, !!g.results[idx - 1]?.close))}
                 </section>
               ))}
               {box.phase === 'settled' && !results.length && (

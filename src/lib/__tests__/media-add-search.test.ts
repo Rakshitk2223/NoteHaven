@@ -425,3 +425,30 @@ describe('A6 and exact titles', async () => {
     expect(out[1].results.map((c) => c.title)).toEqual(['[audit] c1', '[audit] c2']);
   });
 });
+
+describe('link mode: the sheet is about one title', async () => {
+  const { linkModeRows } = await import('@/lib/media-add-search');
+  const row = (title: string, over: Record<string, unknown> = {}) => ({ title, source: 'tmdb', source_id: title, ...over }) as never;
+
+  it('no row opens another title of his (a same-named KDrama of his): every row links', () => {
+    const groups = [{ family: 'screen' as const, results: [row('[audit] Same', { category: 'KDrama', inLibraryId: 7, linkToId: 8 })] }];
+    const out = linkModeRows(groups, 'Movie');
+    expect(out.groups[0].results[0]).toMatchObject({ inLibraryId: undefined, linkToId: undefined });
+  });
+
+  it('a single exact match of the same kind leads as Best match; a same-named drama never does for a film', () => {
+    const film = row('[audit] Same', { category: 'Movie', exact: true, year: 2019 });
+    const drama = row('[audit] Same', { category: 'KDrama', exact: true, inLibraryId: 7 });
+    const other = row('[audit] Other', { category: 'Movie' });
+    const out = linkModeRows([{ family: 'screen' as const, results: [drama, other, film] }], 'Movie');
+    expect(out.best).toMatchObject({ title: '[audit] Same', category: 'Movie', year: 2019 });
+    expect(out.groups[0].results.map((c) => c.category)).toEqual(['KDrama', 'Movie']);
+  });
+
+  it('two exact matches of the kind (or none): no Best match, he picks', () => {
+    const a = row('[audit] Same', { category: 'Movie', exact: true, source_id: 'a' });
+    const b = row('[audit] Same', { category: 'Movie', exact: true, source_id: 'b' });
+    expect(linkModeRows([{ family: 'screen' as const, results: [a, b] }], 'Movie').best).toBeNull();
+    expect(linkModeRows([{ family: 'screen' as const, results: [row('[audit] X', { category: 'Movie' })] }], 'Movie').best).toBeNull();
+  });
+});

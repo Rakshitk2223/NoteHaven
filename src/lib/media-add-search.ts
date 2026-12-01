@@ -15,7 +15,7 @@
 
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, ShowExtras, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
-import { familyOf, inferType, sourcesFor, type SearchFamily } from '@/lib/media-types';
+import { familyOf, inferType, kindOf, sourcesFor, type SearchFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { holdSourcesForSearch } from '@/lib/source-yield';
@@ -463,3 +463,21 @@ export function orderResults(groups: readonly ResultGroup[]): ResultGroup[] {
 
 /** A picked result is saved under the name on the row he tapped (or a name he chose); never the text he typed to find it. */
 export const pickedTitle = (c: { title: string }, chosen?: string): string => (chosen ?? c.title).trim() || c.title;
+
+/**
+ * Link mode: the sheet is about ONE title of his. Every row is a source result
+ * with "Link" (none says "In your list" or opens another title of his, even one
+ * with the same name); a single exact-title match of the same kind (family and
+ * count: a film never for a drama) leads as "Best match". Never linked without
+ * his tap.
+ */
+export function linkModeRows(groups: readonly ResultGroup[], linkType: string): { best: AddCandidate | null; groups: ResultGroup[] } {
+  const plain = (c: AddCandidate): AddCandidate => ({ ...c, inLibraryId: undefined, linkToId: undefined });
+  const fits = (c: AddCandidate) => !!c.category && familyOf(c.category) === familyOf(linkType) && kindOf(c.category) === kindOf(linkType);
+  const exact = groups.flatMap((g) => g.results).filter((c) => c.exact && !c.close && fits(c));
+  const best = exact.length === 1 ? exact[0] : null;
+  const rest = groups
+    .map((g) => ({ ...g, results: g.results.filter((c) => c !== best).map(plain) }))
+    .filter((g) => g.results.length);
+  return { best: best ? plain(best) : null, groups: rest };
+}
