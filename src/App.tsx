@@ -30,8 +30,9 @@ import NotFound from "./pages/NotFound";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Library = lazy(() => import("./pages/Library"));
 const MediaTracker = lazy(() => import("./pages/MediaTracker"));
-// /media is the poster wall; the old page stays at /media/classic (App.tsx only:
-// not in the sidebar, palette, prefetch or settings lists) until he confirms.
+// The poster wall waits at /media/wall (App.tsx only: not in the sidebar, palette,
+// prefetch or settings lists) until it's been seen working; then it becomes /media
+// and the old page stays at /media/classic until he confirms.
 const MediaNext = lazy(() => import("./pages/MediaNext"));
 const Tasks = lazy(() => import("./pages/Tasks"));
 const Notes = lazy(() => import("./pages/Notes"));
@@ -116,8 +117,9 @@ const AppInner = () => {
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/prompts" element={<ProtectedRoute><Library /></ProtectedRoute>} />
           <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
-          <Route path="/media" element={<ProtectedRoute><MediaNext /></ProtectedRoute>} />
+          <Route path="/media" element={<ProtectedRoute><MediaTracker /></ProtectedRoute>} />
           <Route path="/media/classic" element={<ProtectedRoute><MediaTracker /></ProtectedRoute>} />
+          <Route path="/media/wall" element={<ProtectedRoute><MediaNext /></ProtectedRoute>} />
           <Route path="/tasks" element={<ProtectedRoute><Tasks /></ProtectedRoute>} />
           <Route path="/notes" element={<ProtectedRoute><Notes /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
