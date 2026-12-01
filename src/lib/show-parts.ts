@@ -115,6 +115,7 @@ export const pastListedSeasons = (parts: readonly ShowPart[], cursor: Cursor): b
 export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: PartProgress): PartView[] {
   const sorted = [...parts].sort((a, b) => a.order - b.order);
   const myEp = Math.max(0, cursor.current_episode ?? 0);
+  const mySeason = Math.max(1, cursor.current_season ?? 1);
   const at = cursorIndex(sorted, cursor);
   // His episode doesn't fit that part (more than it has): show where he is, imply nothing else.
   const fits = at >= 0 && (sorted[at].episodes == null || myEp <= sorted[at].episodes!);
@@ -133,6 +134,8 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     else if (isCursor) watched = myEp;
     // Only a SEASON before his part is implied done (never a film / special / OVA / ONA, never after him).
     else if (before && fits && kind === 'season') watched = total ?? 0;
+    // Ambiguous (no part for him): seasons numbered below HIS season are still behind him.
+    else if (at < 0 && kind === 'season' && season! < mySeason) watched = total ?? 0;
     else watched = 0;
 
     let state: PartState;
@@ -142,6 +145,7 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     else if (watched > 0) state = 'current';
     else if (before && fits && (has || kind !== 'season')) state = 'skipped';
     else if (before && fits && kind === 'season') state = 'done'; // implied, total unknown
+    else if (at < 0 && kind === 'season' && season! < mySeason) state = 'done';
     else state = 'available';
     return { ...p, kind, label, season, watched, state, stored: has };
   });

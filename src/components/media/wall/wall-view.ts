@@ -37,7 +37,10 @@ export function posterLabel(item: MediaItem): PosterLabel {
   if (item.status === 'Completed') {
     return { main: 'Completed', extra: season ? `S${season} out` : extraFor(item) };
   }
-  const main = notStarted(item) ? 'Not started' : numLabel(item);
+  const main = notStarted(item) ? 'Not started'
+    // A later season he hasn't started: "Season 2 · not started", never "S2 · E0".
+    : isWatchable(item) && (item.current_episode ?? 0) === 0 ? `Season ${item.current_season ?? 1} · not started`
+    : numLabel(item);
   if (season) return { main: main || 'Not started', extra: `S${season} out` };
   return { main, extra: extraFor(item) };
 }
@@ -122,4 +125,16 @@ export function posterControls(item: MediaItem, where: 'wall' | 'row'): PosterCo
   }
   if (a.startSeason) return { kind: 'start', label: a.startSeason.label };
   return { kind: 'steps' };
+}
+
+/**
+ * His chapter is so far past what the linked source lists (73 against 13) that
+ * the link is more likely the wrong work than the source lagging: say so, and
+ * offer to change the link (pure). Only for a linked comic with a known latest.
+ */
+export function suspectLink(item: MediaItem): boolean {
+  if (!isReadable(item) || item.link_status !== 'linked') return false;
+  const latest = item.last_known_latest_chapter;
+  const at = item.current_chapter ?? 0;
+  return latest != null && latest > 0 && at - latest >= 20 && at > latest * 2;
 }

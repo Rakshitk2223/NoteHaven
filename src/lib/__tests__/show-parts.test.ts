@@ -87,17 +87,26 @@ describe('his number is the truth (never a season other than his stored one)', (
     const c = { current_season: 3, current_episode: 4, linkedKey: SPLIT[2].key };
     expect(cursorPart(partViews(SPLIT, c, null), c)?.title).toBe('[audit] Final Part 2');
   });
-  it('(b) his season 4 with only 3 TV parts: ambiguous, nothing outlined, nothing implied', () => {
+  it('(b) his season 4 with only 3 TV parts: ambiguous, nothing outlined; seasons below his still read Finished', () => {
     const c = { current_season: 4, current_episode: 2, linkedKey: THREE[0].key };
     const v = partViews(THREE, c, null);
     expect(cursorPart(v, c)).toBeNull();
-    expect(v.map((x) => [x.watched, x.state])).toEqual([[0, 'available'], [0, 'available'], [0, 'available']]);
+    expect(v.map((x) => [x.watched, x.state])).toEqual([[24, 'done'], [12, 'done'], [12, 'done']]);
     expect(pastListedSeasons(THREE, c)).toBe(true);
+  });
+  it('(b) Season 3 · Episode 99 on a 14-episode season: Seasons 1–2 Finished, Season 3 not outlined', () => {
+    o = 0;
+    const SHOW3 = [part('TV', '[audit] A', 12), part('TV', '[audit] B', 12), part('TV', '[audit] C', 14)];
+    const c = { current_season: 3, current_episode: 99, linkedKey: SHOW3[0].key };
+    const v = partViews(SHOW3, c, null);
+    expect(cursorPart(v, c)).toBeNull();
+    expect(v.map((x) => x.state)).toEqual(['done', 'done', 'available']);
   });
   it('(b) his episode beyond that part\'s count (Ep 13 on a 12-episode season): ambiguous, no part', () => {
     const c = { current_season: 2, current_episode: 13, linkedKey: THREE[1].key };
     const v = partViews(THREE, c, null);
     expect(cursorPart(v, c)).toBeNull();
+    expect(v.map((x) => x.state)).toEqual(['done', 'available', 'available']);
     expect(pastListedSeasons(THREE, c)).toBe(false);
   });
   it('(c) never "Episode 13 of 12": a total below his progress is unknown', () => {

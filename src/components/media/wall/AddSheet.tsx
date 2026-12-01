@@ -153,7 +153,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
           {/* A bare input: the box around it is the field (no box inside a box). */}
           <input ref={input} type="text" value={box.query} onChange={(e) => box.setQuery(e.target.value)} placeholder="Title"
             aria-label="Title" autoComplete="off" spellCheck={false} enterKeyHint="search"
-            className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
+            className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none" />
           {searchable && (
             <ScopePill scope={box.scope} target={target} onChange={(s: SearchScope) => box.setScope(s)} />
           )}

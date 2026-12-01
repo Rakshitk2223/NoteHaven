@@ -24,7 +24,7 @@ import { checkTitleOnOpen, walkPartsOnOpen } from '@/components/media/update-pas
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, heroActions, posterLabel } from './wall-view';
+import { barPercent, heroActions, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { ShowParts } from './ShowParts';
 import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
@@ -128,6 +128,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const parts = show.data?.parts ?? [];
   const hasParts = watching && parts.length > 0;
   const loadingSeasons = watching && !hasParts && askedParts === item.id && checking.has(item.id);
+  // Asked the source for its seasons and it had none to give: say so, the counter still works.
+  const noSeasons = watching && !hasParts && askedParts === item.id && !checking.has(item.id) && show.isFetched && !show.isFetching;
   const shownPart = hasParts && partKey ? parts.find((p) => p.key === partKey) ?? null : null;
 
   /** "Use this poster on the wall": his cover pick (copy first, then pinned), with Undo. */
@@ -182,7 +184,15 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           <p className="line-clamp-3 text-sm text-muted-foreground">{about.data.description}</p>
         )}
 
-        {ahead && (
+        {suspectLink(item) ? (
+          <div className="flex flex-col gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
+            <p className="font-semibold text-foreground">This link may be the wrong title</p>
+            <p className="text-muted-foreground">You’re on chapter {item.current_chapter}; the linked source lists {item.last_known_latest_chapter}. Your number stays as it is.</p>
+            <Button type="button" size="sm" variant="outline" className="h-10 w-fit border-warning/60 text-warning" onClick={() => onLink(item)}>
+              <Link2 className="h-4 w-4" aria-hidden="true" /> Change link
+            </Button>
+          </div>
+        ) : ahead && (
           <div className="flex gap-2.5 rounded-xl border border-accent-2/40 bg-accent-2/10 p-3 text-sm">
             <RefreshCw className={cn('mt-0.5 h-4 w-4 shrink-0 text-accent-2', truth.kind === 'checking' && 'animate-spin')} aria-hidden="true" />
             <div>
@@ -207,11 +217,16 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the seasons…
           </p>
         )}
+        {noSeasons && (
+          <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+            The source doesn’t list this show’s seasons. Your own season and episode below still work.
+          </p>
+        )}
 
         {(reading || watching) && !hasParts && (
           <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center justify-between text-sm">
-              <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : `Season ${season} · Episode`}</span>
+              <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : value === 0 ? `Season ${season} · not started` : `Season ${season} · Episode`}</span>
               {label.extra && (
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-2">
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent-2" />

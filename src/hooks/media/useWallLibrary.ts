@@ -33,9 +33,19 @@ async function loadWall(): Promise<WallRow[]> {
   const { data: { session } } = await supabase.auth.getSession();
   const uid = session?.user?.id;
   if (!uid) return [];
+  // Give up on a page after 8 s (a blocked or dead network otherwise hangs ~15 s before failing).
   const rows = await fetchAllRows<WallRow>(() => supabase.from('media_tracker')
-    .select(WALL_COLS).eq('user_id', uid).order('id') as never);
+    .select(WALL_COLS).eq('user_id', uid).order('id').abortSignal(AbortSignal.timeout(8000)) as never);
   return rows.map((r) => normalizeMediaItem(r) as WallRow);
+}
+
+/** A load failure in his words (never a raw "TypeError: Failed to fetch"). */
+export function wallLoadError(e: unknown): string {
+  const name = (e as { name?: string } | null)?.name;
+  const msg = e instanceof Error ? e.message : String(e ?? '');
+  if (name === 'TimeoutError' || name === 'AbortError' || /abort|timed? ?out/i.test(msg)) return 'Your library took too long to load. Check the connection and try again.';
+  if (/failed to fetch|network|load failed/i.test(msg)) return 'Couldn’t reach NoteHaven. Check the connection and try again.';
+  return 'Couldn’t load your library. Try again.';
 }
 
 export function useWallLibrary() {
@@ -43,11 +53,14 @@ export function useWallLibrary() {
   // His categories join the registry before anything reads a type (chips, counters, the add sheet).
   useEffect(() => { setCustomTypes(toTypeDefs(categories.data ?? [])); }, [categories.data]);
 
-  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall });
+  // One quick retry, then he gets the error and a Retry button (not a long silent wait).
+  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall, retry: 1, retryDelay: 800 });
   const ownNames = useMemo(() => (categories.data ?? []).map((c) => c.name), [categories.data]);
   return {
     items: wall.data ?? [],
     loading: wall.isLoading,
+    /** True once the list has arrived: counts are shown only then (never "0 titles" while loading). */
+    loaded: wall.isSuccess,
     error: wall.error as Error | null,
     refetch: wall.refetch,
     categories: categories.data ?? [],

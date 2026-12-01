@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel } from '@/components/media/wall/wall-view';
+import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -93,6 +93,16 @@ describe('Not started', () => {
   it('never E0 / Ch 0', () => {
     expect(posterLabel(item({ current_chapter: 0 })).main).toBe('Not started');
     expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 1 })).main).toBe('Not started');
-    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 2 })).main).toBe('S2 · E0');
+    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 2 })).main).toBe('Season 2 · not started');
+  });
+});
+
+describe('suspectLink (73 against a source that lists 13)', () => {
+  it('a gap that large on a linked comic means the link may be the wrong title', () => {
+    expect(suspectLink(item({ link_status: 'linked', current_chapter: 73, last_known_latest_chapter: 13 }))).toBe(true);
+    expect(suspectLink(item({ link_status: 'linked', current_chapter: 140, last_known_latest_chapter: 136 }))).toBe(false); // the source lags
+    expect(suspectLink(item({ link_status: 'linked', current_chapter: 30, last_known_latest_chapter: 12 }))).toBe(false); // < 20 apart
+    expect(suspectLink(item({ link_status: 'unlinked', current_chapter: 73, last_known_latest_chapter: 13 }))).toBe(false);
+    expect(suspectLink(item({ type: 'Anime', link_status: 'linked', current_episode: 73, last_known_latest_chapter: 13 }))).toBe(false);
   });
 });

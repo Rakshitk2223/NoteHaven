@@ -23,7 +23,7 @@ import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/hooks/use-media-query';
-import { useWallLibrary, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
+import { useWallLibrary, wallLoadError, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
 import { useProgressMutation, type ProgressResult } from '@/hooks/media/useProgressMutation';
 import { runUpdatePass, watchTitleChecks } from '@/components/media/update-pass';
 import { behindCount, boundsFor } from '@/components/media/progress-view';
@@ -82,7 +82,7 @@ export default function MediaNext() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const tabletUp = useMediaQuery('(min-width: 768px)');
-  const { items, loading, error, categories, ownNames } = useWallLibrary();
+  const { items, loading, loaded, error, refetch, categories, ownNames } = useWallLibrary();
   const [filter, setFilter] = useState<WallFilter>(readFilter);
   const [shown, setShown] = useState(PAGE);
   const [updatingIds, setUpdatingIds] = useState<Set<number>>(new Set());
@@ -209,7 +209,7 @@ export default function MediaNext() {
     <label className="relative block w-full lg:w-[300px]">
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input type="search" value={filter.query} onChange={(e) => set('query', e.target.value)}
-        placeholder={`Search your ${total.toLocaleString()} titles`} aria-label="Search your library"
+        placeholder={loaded ? `Search your ${total.toLocaleString()} titles` : 'Search your library'} aria-label="Search your library"
         className="h-12 rounded-xl border-border-strong bg-card pl-10 pr-10 text-sm lg:h-11 [&::-webkit-search-cancel-button]:appearance-none" />
       {filter.query && (
         <button type="button" onClick={() => set('query', '')} aria-label="Clear search"
@@ -268,7 +268,7 @@ export default function MediaNext() {
   return (
     <PageShell
       title="Media"
-      subtitle={`${total.toLocaleString()} titles in your library`}
+      subtitle={loaded ? `${total.toLocaleString()} titles in your library` : error ? 'Library not loaded' : 'Loading your library…'}
       documentTitle="Media"
       actions={<>{searchBox}{importBtn(false)}{menu}{addBtn}</>}
       mobileActions={<div className="flex gap-2">{importBtn(true)}{menu}{addBtn}</div>}
@@ -276,10 +276,11 @@ export default function MediaNext() {
       contentClassName="pb-16"
     >
       <div className="flex flex-col gap-6 lg:gap-10">
-        {error && (
-          <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-            Couldn’t load your library. {error.message}
-          </p>
+        {error && !loaded && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+            <span>{wallLoadError(error)}</span>
+            <Button type="button" variant="outline" className="h-11 border-destructive/50 text-destructive" onClick={() => void refetch()}>Retry</Button>
+          </div>
         )}
 
         {hero && !filter.query && (
@@ -308,15 +309,17 @@ export default function MediaNext() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto flex items-baseline gap-2">
               <h2 id="your-library" className="text-lg font-bold text-foreground">Your library</h2>
-              <p className="hidden text-xs text-muted-foreground sm:block">
-                {view.length.toLocaleString()} {filter.status === 'all' ? 'titles' : WALL_STATUSES.find((s) => s.id === filter.status)!.label.toLowerCase()}, {WALL_SORTS.find((s) => s.id === filter.sort)!.label.toLowerCase()} first
-              </p>
+              {loaded && (
+                <p className="hidden text-xs text-muted-foreground sm:block">
+                  {view.length.toLocaleString()} {filter.status === 'all' ? 'titles' : WALL_STATUSES.find((s) => s.id === filter.status)!.label.toLowerCase()} · {WALL_SORTS.find((s) => s.id === filter.sort)!.label}
+                </p>
+              )}
             </div>
             <Select value={filter.status} onValueChange={(v) => set('status', v as WallStatus)}>
               <SelectTrigger aria-label="Status" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-[13px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {WALL_STATUSES.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>{s.label} <span className="text-faint">{statusCount[s.id]}</span></SelectItem>
+                  <SelectItem key={s.id} value={s.id}>{s.label} {loaded && <span className="text-faint">{statusCount[s.id]}</span>}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -340,7 +343,7 @@ export default function MediaNext() {
                     )}>
                     {c.label}
                     {c.own && <span aria-label="your category" className="h-1.5 w-1.5 rounded-[3px] bg-accent-2" />}
-                    <span className="text-xs text-faint">{c.count.toLocaleString()}</span>
+                    {loaded && <span className="text-xs text-faint">{c.count.toLocaleString()}</span>}
                   </button>
                 );
               })}
@@ -351,8 +354,9 @@ export default function MediaNext() {
             </button>
           </div>
 
-          {loading ? (
-            <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7" aria-busy="true">
+          {!loaded ? (
+            error ? null :
+            <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7" aria-busy="true" aria-label="Loading your library">
               {Array.from({ length: 14 }, (_, i) => <div key={i} className="loading-shimmer aspect-[2/3] rounded-[10px]" />)}
             </div>
           ) : view.length === 0 ? (
