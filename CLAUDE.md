@@ -7,7 +7,8 @@ migrations). Human setup and deploy: `README.md`. Open items and declined ideas:
 ## Who it's for, and what to optimise
 
 NoteHaven is **Rakshit's personal daily driver**. He is the one real user; one or two trusted people
-occasionally use the Vault; production has 7 accounts, nearly all inactive. Usage is **Media** (by far
+occasionally use the Vault; new sign-ups are OFF and the unused accounts were deleted (2026-12-01; this
+relaxes no guard or cap). Usage is **Media** (by far
 the most) ≫ **Library** (copying per-project commands) > **Notes** > **Vault**; the rest are secondary.
 
 - **Optimise for** fast loads (first paint, route switches), easy access (few clicks, ⌘K, daily mobile
@@ -21,10 +22,11 @@ the most) ≫ **Library** (copying per-project commands) > **Notes** > **Vault**
 A React SPA backed entirely by Supabase (Postgres + RLS, Auth, Storage, Realtime, RPC, one Deno edge
 function). There is no custom server; the client talks to Supabase directly.
 
-Pages: Dashboard (widget grid) · Calendar · Tasks · Notes (rich text, autosave, share links) · Library
+Pages: Dashboard (the Launcher: a Media door, Library and Vault panels; widgets under More) · Calendar · Tasks · Notes (rich text, autosave, share links) · Library
 (Prompts, Code Snippets, Commands tabs) · Media tracker · Work log · Money Ledger · Subscriptions ·
 Wishlist · Vault (private files) · Recipes · Birthdays · Bucket List · Tags · Settings. Countdowns have
 no page — they live in a dashboard widget and the calendar's quick-add. Route table: `context/frontend.md`.
+`/media` is the poster wall (`pages/MediaNext.tsx`); the old page stays at `/media/classic` until he retires it.
 
 ## Stack
 
@@ -115,7 +117,9 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   `29_media_v2_import_link` (import map, bulk journal, link proposals, reader-latest and latest
   season/episode columns, Dropped / On Hold), `30_media_covers_bucket` (the public `media-covers` bucket
   with no storage policies, and the `media_cover_copies` log). There is no migration runner; don't use
-  `supabase db push` (two files share the `22_` prefix). **Next new file: `31_*.sql`.**
+  `supabase db push` (two files share the `22_` prefix). Migrations 31 (his categories, structure link,
+  part_progress, log part_key, journal kind 'category') and 32 (`media_source_meta.parts`) are live.
+  **Next new file: `33_*.sql`.**
 - All of them are live on production (24–27 with fix batch 1; 28 on 2026-09-28; 29 and 30 on 2026-09-29,
   each ahead of the Media v2 code that uses it; prod had no `media_tracker.status` CHECK before 29).
   `30` touches `storage.buckets`, so like `00` it needs the SQL editor's elevated role.
@@ -225,6 +229,8 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     `hooks/media/useProgressMutation.ts` is only its React side (cache patches, toasts). Don't write
     `current_*` columns anywhere else. Compare-and-swap UPDATE first, then a separate log insert. A failed insert never blocks or rolls
     back progress. Undo writes a `kind = 'undo'` row and never deletes one. No UPDATE / DELETE grants.
+    The same module is the one writer of `part_progress` (`casPartWrite`) and moves a show's link between
+    its parts with his position in one guarded update (`casPartMove`; Undo restores both).
 16. **Covers: one judge, one writer, no automatic search.** `coverVerdict` (`lib/cover-medium.ts`) is the
     only judge (ok / wrong-medium / blocked / unverified), used at write time, in review counts and in
     `audit:covers`, never at display time. `setCover` / `setCovers` (`lib/media-cover.ts`) is the only
@@ -244,7 +250,9 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     is **allow-listed** (`COVER_COPY_USERS`; unset = nobody), owner-checked, SSRF-guarded, and capped per
     user, globally and in bytes per day, with every fetch logged in `media_cover_copies` (written only by
     the service role). Never add a storage policy to `media-covers` (a SELECT policy makes it listable),
-    and never loosen the guards or caps: sign-up is open to strangers.
+    and never loosen the guards or caps: sign-ups are off today, but the edge is still public. Covers on
+    outside hosts don't load on his office network (Zscaler); only covers in his storage do ("Move covers
+    to my storage" in Media).
 17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|detail|cover_copy` (`search_batch`,
     v5.41.0: up to 10 titles, ONE aliased AniList request, halved and remembered if AniList calls it too big;
     the resolver falls back to single searches if the deployed edge lacks it; `pacedFetch` reserves per-source
