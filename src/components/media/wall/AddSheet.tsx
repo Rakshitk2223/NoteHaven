@@ -185,6 +185,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
                             <p className="truncate text-xs text-muted-foreground">
                               {c.seasons ? `${c.seasons} part${c.seasons === 1 ? '' : 's'}` : c.chapters ? `${c.chapters} chapters` : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? `${c.episodes} episodes` : SOURCE_LABEL[c.source]}
                             </p>
+                            {!!c.alsoOn?.length && <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]} · also on {c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}</p>}
                             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
                             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
                             {!!c.parts?.length && (

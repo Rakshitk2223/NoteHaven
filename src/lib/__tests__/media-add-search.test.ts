@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAddSearch, matchLibrary, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
+import { createAddSearch, mergeWorks, matchLibrary, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, TypelessSearchAdapter } from '@/lib/media-sources';
 import { setCustomTypes } from '@/lib/media-types';
 
@@ -214,7 +214,7 @@ describe('createAddSearch', () => {
     expect(h.holds()).toBe(1);
 
     // AniList fails this time: its earlier results stay; MangaUpdates now answers.
-    h.leg('comic').answer(ok([cand({ source: 'mangaupdates', source_id: 'mu9' })], [['anilist', 'error'], ['mangaupdates', 'ok'], ['mangadex', 'empty']]));
+    h.leg('comic').answer(ok([cand({ source: 'mangaupdates', source_id: 'mu9', title: 'A Different Work' })], [['anilist', 'error'], ['mangaupdates', 'ok'], ['mangadex', 'empty']]));
     h.leg('tv').answer(ok([cand({ source: 'tmdb', source_id: 't1', medium: 'screen', format: 'TV', country: 'KR' })], [['tmdb', 'ok'], ['tvmaze', 'empty']]));
     const end = h.s.getState();
     expect(end.lanes.find((l) => l.id === 'comic:anilist')!.status).toBe('found');
@@ -243,8 +243,8 @@ describe('createAddSearch', () => {
     h.s.setQuery('solo'); h.flush();
     h.leg('comic').answer(ok([
       cand({ source: 'anilist', source_id: '10', title: 'Other name', format: 'Manhwa' }),
-      cand({ source: 'mangaupdates', source_id: '11', title: 'Na Honjaman Level-up', alt_titles: ['Solo Leveling'], country: 'KR' }),
-      cand({ source: 'mangadex', source_id: '12', title: 'Solo Leveling', country: 'JP' }), // lands in Manga: same kind (comics) as his Manhwa
+      cand({ source: 'mangaupdates', source_id: '11', title: 'Na Honjaman Level-up', alt_titles: ['Solo Leveling'], country: 'KR', year: 2018 }),
+      cand({ source: 'mangadex', source_id: '12', title: 'Solo Leveling', country: 'JP', year: 2030 }), // lands in Manga: same kind (comics) as his Manhwa
     ], [['anilist', 'ok'], ['mangaupdates', 'ok'], ['mangadex', 'ok']]));
     const r = h.s.getState().results;
     expect(r.map((x) => [x.inLibraryId, x.linkToId])).toEqual([[5, undefined], [undefined, 6], [undefined, 6]]);
@@ -358,5 +358,30 @@ describe('createAddSearch', () => {
     const h = harness();
     h.s.setQuery('  solo   leveling ');
     expect(h.s.getState().bare).toEqual({ title: 'solo leveling', category: 'Manhwa' });
+  });
+});
+
+describe('mergeWorks (comics: one row per work)', () => {
+  const c = (over: Partial<Candidate> & { category?: string }) => ({
+    ...cand(over), fit: 'exact' as const, lane: `comic:${over.source}`, category: over.category ?? 'Manhwa',
+  });
+  it('the same work from three sources is one row; the category\'s first source wins; the rest are "also on"', () => {
+    const out = mergeWorks([
+      c({ source: 'mangadex', source_id: 'md', title: 'Solo Leveling', year: 2018 }),
+      c({ source: 'mangaupdates', source_id: 'mu', title: 'Na Honjaman Level Up', alt_titles: ['Solo Leveling'], year: 2018 }),
+      c({ source: 'anilist', source_id: 'al', title: 'Solo Leveling', year: 2018 }),
+      c({ source: 'anilist', source_id: 'other', title: 'A Different Work', year: 2018 }),
+    ] as never);
+    expect(out.map((x) => [x.source, x.source_id, x.alsoOn])).toEqual([
+      ['anilist', 'al', ['mangaupdates', 'mangadex']], ['anilist', 'other', undefined],
+    ]);
+  });
+  it('a library match on any merged row carries over; years far apart stay separate works', () => {
+    const out = mergeWorks([
+      c({ source: 'anilist', source_id: 'al', title: 'Remake', year: 2001 }),
+      { ...c({ source: 'mangaupdates', source_id: 'mu', title: 'Remake', year: 2002 }), inLibraryId: 9 },
+      c({ source: 'mangadex', source_id: 'md', title: 'Remake', year: 2019 }),
+    ] as never);
+    expect(out.map((x) => [x.source_id, x.inLibraryId])).toEqual([['al', 9], ['md', undefined]]);
   });
 });

@@ -15,7 +15,7 @@
 
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, ShowExtras, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
-import { familyOf, inferType, type SearchFamily } from '@/lib/media-types';
+import { familyOf, inferType, sourcesFor, type SearchFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { holdSourcesForSearch } from '@/lib/source-yield';
@@ -83,7 +83,38 @@ export type AddCandidate = Candidate & ShowExtras & {
   inLibraryId?: number;
   /** A same-named title of his of the same kind that ISN'T linked: "Link to yours" links it instead of adding a duplicate. */
   linkToId?: number;
+  /** The same work, also found on these sources (merged into this row). */
+  alsoOn?: MediaSource[];
 };
+
+/**
+ * Comics: one row per WORK. The same title from AniList, MangaUpdates and
+ * MangaDex (same normalised title or a shared alt title, years within one)
+ * becomes one row: the source that ranks first for that category wins, the
+ * others go in `alsoOn`, and a library match on any of them carries over (pure).
+ */
+export function mergeWorks(list: readonly AddCandidate[]): AddCandidate[] {
+  const out: AddCandidate[] = [];
+  const names = (c: AddCandidate) => new Set([c.title, ...c.alt_titles].map(normalizeTitle).filter(Boolean));
+  const near = (a: number | null, b: number | null) => a == null || b == null || Math.abs(a - b) <= 1;
+  const rank = (c: AddCandidate) => { const i = sourcesFor(c.category).indexOf(c.source as never); return i < 0 ? 99 : i; };
+  for (const c of list) {
+    const mine = names(c);
+    const i = out.findIndex((o) => o.medium === c.medium && near(o.year, c.year)
+      && (normalizeTitle(o.title) === normalizeTitle(c.title) || [...names(o)].some((n) => mine.has(n))));
+    if (i < 0) { out.push(c); continue; }
+    const o = out[i];
+    const [win, lose] = rank(c) < rank(o) ? [c, o] : [o, c];
+    out[i] = {
+      ...win,
+      alsoOn: [...new Set([...(win.alsoOn ?? []), lose.source, ...(lose.alsoOn ?? [])])].filter((x) => x !== win.source)
+        .sort((a, b) => { const o = sourcesFor(win.category); const ia = o.indexOf(a as never), ib = o.indexOf(b as never); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); }) as MediaSource[],
+      ...(win.inLibraryId == null && lose.inLibraryId != null ? { inLibraryId: lose.inLibraryId } : {}),
+      ...(win.linkToId == null && lose.linkToId != null && (win.inLibraryId ?? lose.inLibraryId) == null ? { linkToId: lose.linkToId } : {}),
+    };
+  }
+  return out;
+}
 
 export interface AddSearchState<T extends LibraryEntry = LibraryEntry> {
   /** As typed. */
@@ -206,9 +237,11 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
   let findInLibrary = libraryIndex([]);
   let state: AddSearchState<T> = { query: '', phase: 'idle', library: [], lanes: [], results: [], groups: [], scope: deps.scope ?? 'all', bare: null, canRetry: false };
   const legsNow = () => LEGS_OF[state.scope];
+  /** One leg's rows; comics merged to one row per work. */
+  const rowsOf = (l: SearchLeg) => (l === 'comic' ? mergeWorks(byLeg.get(l) ?? []) : byLeg.get(l) ?? []);
   const groupsOf = (legs: readonly SearchLeg[]): ResultGroup[] => GROUP_ORDER
     .filter((f) => legs.some((l) => FAMILY_OF_LEG[l] === f))
-    .map((family) => ({ family, results: legs.filter((l) => FAMILY_OF_LEG[l] === family).flatMap((l) => byLeg.get(l) ?? []) }));
+    .map((family) => ({ family, results: legs.filter((l) => FAMILY_OF_LEG[l] === family).flatMap(rowsOf) }));
   /** Candidates per leg for the current query (results = these, in leg order). */
   let byLeg = new Map<SearchLeg, AddCandidate[]>();
   let gen = 0;
@@ -227,7 +260,7 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
   const abortAll = () => { for (const c of inflight.values()) c.abort(); inflight.clear(); };
 
   const derived = (lanes: LaneState[]) => {
-    const results = legsNow().flatMap((l) => byLeg.get(l) ?? []);
+    const results = legsNow().flatMap(rowsOf);
     const answered = lanes.length > 0 && lanes.every((l) => l.status !== 'searching');
     return {
       lanes,
@@ -375,7 +408,7 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
         return { ...rest, ...matchFields(findInLibrary(c, c.category)) };
       });
       byLeg = new Map([...byLeg].map(([leg, list]) => [leg, reindex(list)]));
-      emit({ library: matchLibrary(rows, state.query.trim()), results: legsNow().flatMap((l) => byLeg.get(l) ?? []), groups: state.lanes.length ? groupsOf(legsNow()) : [] });
+      emit({ library: matchLibrary(rows, state.query.trim()), results: legsNow().flatMap(rowsOf), groups: state.lanes.length ? groupsOf(legsNow()) : [] });
     },
 
     retry() {
