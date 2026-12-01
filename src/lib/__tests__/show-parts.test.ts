@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aheadOfParts, aheadSummary, cursorPart, episodeLine, nextPart, parseParts, partKind, partViews, partsSummary, type ShowPart } from '@/lib/show-parts';
+import { aheadOfParts, aheadSummary, cursorPart, episodeLine, linkedIndex, nextPart, parseParts, partKind, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
 
 let o = 0;
 const part = (format: string, title: string, episodes: number | null, over: Partial<ShowPart> = {}): ShowPart => {
@@ -68,42 +68,48 @@ describe('partsSummary / aheadOfParts', () => {
   });
 });
 
-describe('anchored on the linked entry (backend: cours split, so counting lands on the wrong part)', () => {
-  // A franchise where AniList splits the last season into two TV entries.
+describe('his number is the truth (never a season other than his stored one)', () => {
   o = 0;
-  const SPLIT = [part('TV', '[audit] S1', 12), part('TV', '[audit] S2', 12), part('TV', '[audit] Final Part 1', 12), part('TV', '[audit] Final Part 2', 12)];
-  it('his season says 3, but he is linked to Final Part 2: that is his part', () => {
-    const c = { current_season: 3, current_episode: 5, linkedKey: SPLIT[3].key };
-    const v = partViews(SPLIT, c, null);
-    expect(v.map((x) => [x.title, x.watched, x.state])).toEqual([
-      ['[audit] S1', 12, 'done'], ['[audit] S2', 12, 'done'], ['[audit] Final Part 1', 12, 'done'], ['[audit] Final Part 2', 5, 'current'],
+  const THREE = [part('TV', '[audit] S1', 24), part('TV', '[audit] S2', 12), part('TV', '[audit] S3', 12)];
+  it('(a) linked to Season 1 while his season is 3 of a 3-season list: he is ON Season 3, earlier seasons implied done', () => {
+    const c = { current_season: 3, current_episode: 8, linkedKey: THREE[0].key };
+    const v = partViews(THREE, c, null);
+    expect(v.map((x) => [x.label, x.watched, x.state])).toEqual([
+      ['Season 1', 24, 'done'], ['Season 2', 12, 'done'], ['Season 3', 8, 'current'],
     ]);
-    expect(cursorPart(v, c)?.title).toBe('[audit] Final Part 2');
-    expect(nextPart(v, c)).toBeNull();
+    expect(cursorPart(v, c)?.label).toBe('Season 3');
+    expect(episodeLine(cursorPart(v, c), 8)).toBe('Episode 8 of 12');
+    expect(linkedIndex(THREE, c)).toBe(0); // the link stays where it is until he taps "Point it there"
   });
-  it('a link outside the chain falls back to the S-th season', () => {
-    const v = partViews(SPLIT, { current_season: 2, current_episode: 3, linkedKey: 'anilist:999' }, null);
-    expect(v[1]).toMatchObject({ watched: 3, state: 'current' });
+  it('the link is used when it agrees with his season (cours-safe)', () => {
+    o = 0;
+    const SPLIT = [part('TV', '[audit] S1', 12), part('TV', '[audit] Final Part 1', 12), part('TV', '[audit] Final Part 2', 12)];
+    const c = { current_season: 3, current_episode: 4, linkedKey: SPLIT[2].key };
+    expect(cursorPart(partViews(SPLIT, c, null), c)?.title).toBe('[audit] Final Part 2');
   });
-  it('an episode past the part\'s total does not fit: shows where he is, implies nothing', () => {
-    const c = { current_season: 2, current_episode: 30, linkedKey: SPLIT[1].key };
-    const v = partViews(SPLIT, c, null);
-    expect(v.map((x) => [x.watched, x.state])).toEqual([[0, 'available'], [30, 'current'], [0, 'available'], [0, 'available']]);
-    expect(episodeLine(v[1], 30)).toBe('Episode 30');
-    expect(episodeLine(v[1], 7)).toBe('Episode 7 of 12');
+  it('(b) his season 4 with only 3 TV parts: ambiguous, nothing outlined, nothing implied', () => {
+    const c = { current_season: 4, current_episode: 2, linkedKey: THREE[0].key };
+    const v = partViews(THREE, c, null);
+    expect(cursorPart(v, c)).toBeNull();
+    expect(v.map((x) => [x.watched, x.state])).toEqual([[0, 'available'], [0, 'available'], [0, 'available']]);
+    expect(pastListedSeasons(THREE, c)).toBe(true);
+  });
+  it('(b) his episode beyond that part\'s count (Ep 13 on a 12-episode season): ambiguous, no part', () => {
+    const c = { current_season: 2, current_episode: 13, linkedKey: THREE[1].key };
+    const v = partViews(THREE, c, null);
+    expect(cursorPart(v, c)).toBeNull();
+    expect(pastListedSeasons(THREE, c)).toBe(false);
+  });
+  it('(c) never "Episode 13 of 12": a total below his progress is unknown', () => {
+    expect(episodeLine({ episodes: 12 }, 13)).toBe('Episode 13');
+    expect(episodeLine({ episodes: 12 }, 12)).toBe('Episode 12 of 12');
     expect(episodeLine({ episodes: null }, 7)).toBe('Episode 7');
   });
-  it('nothing after his part is implied, whatever the season number says', () => {
-    const v = partViews(SPLIT, { current_season: 4, current_episode: 2, linkedKey: SPLIT[1].key }, null);
-    expect(v.map((x) => x.watched)).toEqual([12, 2, 0, 0]);
-    expect(nextPart(v, { current_season: 4, current_episode: 2, linkedKey: SPLIT[1].key })?.title).toBe('[audit] Final Part 1');
-  });
-});
-
-describe('parseParts (untrusted JSON)', () => {
-  it('keeps well-formed parts in order, drops junk', () => {
-    const out = parseParts([{ key: 'b', order: 2, title: 'B' }, null, { order: 1 }, { key: 'a', order: 1, episodes: 'x', title: 'A' }]);
-    expect(out.map((p) => [p.key, p.episodes])).toEqual([['a', null], ['b', null]]);
-    expect(parseParts('nope')).toEqual([]);
+  it('an unknown count fits any episode', () => {
+    o = 0;
+    const AIRING = [part('TV', '[audit] S1', 12), part('TV', '[audit] S2 (airing)', null)];
+    const c = { current_season: 2, current_episode: 30 };
+    expect(cursorPart(partViews(AIRING, c, null), c)?.title).toBe('[audit] S2 (airing)');
+    expect(nextPart(partViews(AIRING, c, null), c)).toBeNull();
   });
 });

@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import type { MediaItem } from '@/components/media/types';
 import {
-  aheadOfParts, aheadSummary, cursorIndex, episodeLine, nextPart, partViews, partsSummary,
+  aheadSummary, cursorIndex, episodeLine, linkedIndex, nextPart, partViews, partsSummary, pastListedSeasons,
   type Cursor, type PartView, type ShowPart,
 } from '@/lib/show-parts';
 import {
@@ -63,18 +63,16 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   const next = nextPart(views, cursor);
   const ep = item.current_episode ?? 0;
   const atEnd = !!mine && mine.episodes != null && ep >= mine.episodes;
-  const ahead = aheadOfParts(views, cursor);
+  // His season is more than the source lists; or it can't be placed on one part (the cours-split cases).
+  const ahead = pastListedSeasons(views, cursor);
+  const ambiguous = at < 0;
   const summary = ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
   const sel = views.find((v) => v.key === selected) ?? mine;
 
-  // His season says N but he's linked to an earlier part: offer once to point the entry at it.
-  const sth = useMemo(() => {
-    const s = item.current_season ?? 1;
-    let n = 0;
-    for (const v of views) if (v.kind === 'season' && ++n === s) return v;
-    return null;
-  }, [views, item.current_season]);
-  const offerRelink = !!mine && !!sth && sth.key !== mine.key && sth.order > mine.order && sth.source === 'anilist' && !asked(item.id);
+  // He's shown on his own season's part, but the entry still points at another: offer once to point it there.
+  const li = linkedIndex(views, cursor);
+  const linkedView = li >= 0 ? views[li] : null;
+  const offerRelink = !!mine && !!linkedView && li !== at && mine.source === 'anilist' && !asked(item.id);
 
   const refresh = () => { void qc.invalidateQueries({ queryKey: WALL_KEY }); void qc.invalidateQueries({ queryKey: ['mediaHistory'] }); };
 
@@ -90,7 +88,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
     if (to.source !== 'anilist' || !item.source_id) return;
     setWorking(to.key);
     const before = stateOf();
-    const finished = mine && atEnd ? { key: mine.key, episodes: mine.episodes } : null;
+    const finished = mine && atEnd && mine.key !== to.key ? { key: mine.key, episodes: mine.episodes } : null;
     const after = planPartMove(before, { source_id: to.source_id, season, episode }, finished, new Date().toISOString());
     try {
       await casPartMove(item, before, after, { partKey: to.key });
@@ -147,9 +145,9 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
 
       {offerRelink && (
         <div className="flex flex-col gap-2 rounded-xl border border-accent-2/40 bg-accent-2/10 p-3 text-sm">
-          <p className="text-foreground">You’re on Season {item.current_season}. This entry points at {mine!.label} ({mine!.title}). Point it at {sth!.title}?</p>
+          <p className="text-foreground">You’re on Season {item.current_season}. This entry still points at {linkedView!.label} ({linkedView!.title}). Point it at {mine!.title}?</p>
           <div className="flex gap-2">
-            <Button type="button" size="sm" className="h-10" disabled={!!working} onClick={() => { markAsked(item.id); void moveTo(sth!, ep, item.current_season ?? 1); }}>Point it there</Button>
+            <Button type="button" size="sm" className="h-10" disabled={!!working} onClick={() => { markAsked(item.id); void moveTo(mine!, ep, item.current_season ?? 1); }}>Point it there</Button>
             <Button type="button" size="sm" variant="ghost" className="h-10" onClick={() => { markAsked(item.id); refresh(); }}>Leave it</Button>
           </div>
         </div>
@@ -159,6 +157,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
         <h3 className="text-xl font-bold text-foreground">{mine ? `${mine.label} · ${episodeLine(mine, ep)}` : `Season ${item.current_season ?? 1} · Episode ${ep}`}</h3>
         {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
         {ahead && <p className="text-sm text-muted-foreground">The source doesn’t list this season yet. You added it, so nothing is blocked.</p>}
+        {ambiguous && views.length > 0 && <p className="text-sm font-medium text-foreground">Pick the part you’re on</p>}
       </div>
 
       <div className="flex gap-2">
@@ -200,7 +199,11 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
                 </button>
                 {isSel && !isMine && (
                   <div className="flex flex-wrap gap-2 px-3 pb-3 pl-14">
-                    {i > at && at >= 0 && v.state !== 'upcoming' && v.source === 'anilist' ? (
+                    {ambiguous && v.source === 'anilist' && v.state !== 'upcoming' ? (
+                      <Button type="button" size="sm" className="h-10" disabled={!!working} onClick={() => void moveTo(v, ep, item.current_season ?? 1)}>
+                        {working === v.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Check className="h-4 w-4" /> I’m on this one</>}
+                      </Button>
+                    ) : i > at && at >= 0 && v.state !== 'upcoming' && v.source === 'anilist' ? (
                       <Button type="button" size="sm" className="h-10" disabled={!!working} onClick={() => void moveTo(v, 1)}>
                         {working === v.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Play className="h-4 w-4" /> Watch this next</>}
                       </Button>

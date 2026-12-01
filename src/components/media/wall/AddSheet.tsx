@@ -204,7 +204,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
                               {/* The parts count lives on the expander; this line says what the source counts. */}
                               {c.chapters ? plural(c.chapters, 'chapter') : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? plural(c.episodes, 'episode') : (c.parts?.length ?? 0) < 2 && c.seasons ? plural(c.seasons, 'part') : SOURCE_LABEL[c.source]}
                             </p>
-                            {!!c.alsoOn?.length && <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]} · also on {c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}</p>}
+                            {!!c.alsoOn?.length && <p className="truncate text-[11px] text-faint">Also on {c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}</p>}
                             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
                             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
                             {(c.parts?.length ?? 0) >= 2 && (

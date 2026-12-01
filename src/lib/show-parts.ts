@@ -79,20 +79,37 @@ export type PartProgress = Record<string, number> | null | undefined;
 const released = (p: ShowPart) => (p.status ?? '').toLowerCase() !== 'not_yet_released' && (p.status ?? '').toLowerCase() !== 'upcoming';
 
 /**
- * The part he's in: the one his title is LINKED to (AniList splits cours into
- * separate entries, so counting seasons can land on the wrong one), else the
- * S-th season-part (a TMDB-structured show). Null when neither is listed.
+ * The part he's in. HIS NUMBER IS THE TRUTH: the page never shows a season other
+ * than his stored current_season.
+ *   · The part his title is linked to, when it IS his Nth TV season and his
+ *     episode fits it (the link agrees with him).
+ *   · Else the Nth TV-season part, when his episode fits it (or its count is
+ *     unknown): a display and counting mapping only; the link moves on his tap.
+ *   · Else -1, ambiguous (fewer TV parts than his season, or his episode is more
+ *     than that part has: the cours-split cases): nothing outlined, "Pick the
+ *     part you're on", +1 advances only his own counter.
  */
 export function cursorIndex(parts: readonly ShowPart[], cursor: Cursor): number {
-  if (cursor.linkedKey) {
-    const i = parts.findIndex((p) => p.key === cursor.linkedKey);
-    if (i >= 0) return i;
-  }
   const s = Math.max(1, cursor.current_season ?? 1);
-  let n = 0;
-  for (let i = 0; i < parts.length; i++) if (partKind(parts[i]) === 'season' && ++n === s) return i;
-  return -1;
+  const e = Math.max(0, cursor.current_episode ?? 0);
+  const tv: number[] = [];
+  for (let i = 0; i < parts.length; i++) if (partKind(parts[i]) === 'season') tv.push(i);
+  const fits = (i: number) => parts[i].episodes == null || e <= parts[i].episodes!;
+  if (cursor.linkedKey) {
+    const l = parts.findIndex((p) => p.key === cursor.linkedKey);
+    if (l >= 0 && tv.indexOf(l) === s - 1 && fits(l)) return l;
+  }
+  const nth = tv[s - 1];
+  return nth !== undefined && fits(nth) ? nth : -1;
 }
+
+/** The part his title is linked to (for "Point it there"), or -1. */
+export const linkedIndex = (parts: readonly ShowPart[], cursor: Cursor): number =>
+  cursor.linkedKey ? parts.findIndex((p) => p.key === cursor.linkedKey) : -1;
+
+/** His season is more than the source lists (a new season it doesn't know yet). */
+export const pastListedSeasons = (parts: readonly ShowPart[], cursor: Cursor): boolean =>
+  Math.max(1, cursor.current_season ?? 1) > parts.filter((p) => partKind(p) === 'season').length;
 
 /** Every part with his progress in it (pure). */
 export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: PartProgress): PartView[] {
