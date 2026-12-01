@@ -1,0 +1,125 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { setCustomTypes } from '@/lib/media-types';
+import {
+  DEFAULT_WALL_FILTER, categoryChips, foldTitle, recentStrip, wallView, type WallFilter, type WallItem,
+} from '@/lib/media-wall';
+
+afterEach(() => setCustomTypes([]));
+
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const day = (n: number) => new Date(NOW - n * 86400_000).toISOString();
+let nextId = 1;
+const item = (title: string, over: Partial<WallItem> = {}): WallItem => ({
+  id: nextId++, title, type: 'Manhwa', status: 'Reading', created_at: day(100), ...over,
+});
+const f = (over: Partial<WallFilter>): WallFilter => ({ ...DEFAULT_WALL_FILTER, ...over });
+const titles = (xs: WallItem[]) => xs.map((x) => x.title);
+
+describe('search over his own list', () => {
+  const lib = [
+    item('[audit] Pokémon Ranger'), item('[audit] The Lightning Cat'), item('[audit] Cat & Dog Café'),
+    item('[audit] Dog Days'),
+  ];
+  it('every word, any order, accents and punctuation ignored', () => {
+    expect(titles(wallView(lib, f({ query: 'cat', sort: 'title' })))).toEqual(['[audit] Cat & Dog Café', '[audit] The Lightning Cat']);
+    expect(titles(wallView(lib, f({ query: 'dog cafe' })))).toEqual(['[audit] Cat & Dog Café']);
+    expect(titles(wallView(lib, f({ query: 'POKEMON' })))).toEqual(['[audit] Pokémon Ranger']);
+    expect(wallView(lib, f({ query: '   ' }))).toHaveLength(4);
+    expect(wallView(lib, f({ query: 'zebra' }))).toHaveLength(0);
+  });
+  it('foldTitle keeps any script', () => {
+    expect(foldTitle('  Ünïcode—Title! 나 혼자 ')).toBe('unicode title 나 혼자');
+  });
+});
+
+describe('category and status', () => {
+  const lib = [
+    item('[audit] A', { type: 'Manhwa' }), item('[audit] B', { type: 'Anime', status: 'Watching' }),
+    item('[audit] C', { type: 'donghua', status: 'Plan to Watch' }), item('[audit] D', { status: 'Completed' }),
+    item('[audit] E', { status: 'On Hold' }), item('[audit] F', { status: 'Dropped' }),
+  ];
+  it('category ignores case and stray spaces', () => {
+    expect(titles(wallView(lib, f({ category: 'Donghua ' })))).toEqual(['[audit] C']);
+  });
+  it('status groups', () => {
+    const by = (status: WallFilter['status']) => titles(wallView(lib, f({ status, sort: 'title' })));
+    expect(by('active')).toEqual(['[audit] A', '[audit] B']);
+    expect(by('planned')).toEqual(['[audit] C']);
+    expect(by('completed')).toEqual(['[audit] D']);
+    expect(by('on-hold')).toEqual(['[audit] E']);
+    expect(by('dropped')).toEqual(['[audit] F']);
+    expect(by('all')).toHaveLength(6);
+  });
+});
+
+describe('sorts', () => {
+  const a = item('[audit] Alpha', { created_at: day(30), last_activity_at: day(5) });
+  const b = item('[audit] Bravo', { created_at: day(10), latest_changed_at: day(1) });
+  const c = item('[audit] Charlie 10', { created_at: day(20), updated_at: day(3) });
+  const d = item('[audit] Charlie 9', { created_at: day(40) });
+  const lib = [a, b, c, d];
+  it('recently updated: a new chapter or his own tap, newest first', () => {
+    expect(titles(wallView(lib, f({ sort: 'updated' })))).toEqual(['[audit] Bravo', '[audit] Charlie 10', '[audit] Alpha', '[audit] Charlie 9']);
+  });
+  it('recently added', () => {
+    expect(titles(wallView(lib, f({ sort: 'added' })))).toEqual(['[audit] Bravo', '[audit] Charlie 10', '[audit] Alpha', '[audit] Charlie 9']);
+  });
+  it('title sorts numbers naturally', () => {
+    expect(titles(wallView(lib, f({ sort: 'title' })))).toEqual(['[audit] Alpha', '[audit] Bravo', '[audit] Charlie 9', '[audit] Charlie 10']);
+  });
+  it('most behind: known counts first, unknown last', () => {
+    const behind = new Map([[a.id, 3], [b.id, 12], [c.id, 0]]);
+    const out = wallView(lib, f({ sort: 'behind' }), { behindOf: (i) => behind.get(i.id) ?? null });
+    expect(titles(out)).toEqual(['[audit] Bravo', '[audit] Alpha', '[audit] Charlie 10', '[audit] Charlie 9']);
+  });
+  it('does not reorder the input', () => {
+    const copy = [...lib];
+    wallView(lib, f({ sort: 'title' }));
+    expect(lib).toEqual(copy);
+  });
+});
+
+describe('recentStrip', () => {
+  it('new chapters he follows first, then what he touched, no repeats, capped', () => {
+    const fresh = item('[audit] Fresh', { latest_changed_at: day(1), last_activity_at: day(0.1) });
+    const old = item('[audit] Old News', { latest_changed_at: day(9) });
+    const caught = item('[audit] Caught Up', { latest_changed_at: day(2) });
+    const parked = item('[audit] Parked', { status: 'On Hold', latest_changed_at: day(1) });
+    const touched = item('[audit] Touched', { last_activity_at: day(0.5) });
+    const touched2 = item('[audit] Touched Earlier', { updated_at: day(2) });
+    const lib = [old, touched2, parked, caught, touched, fresh];
+    const behind = (i: WallItem) => (i.id === caught.id ? 0 : 4);
+    const strip = recentStrip(lib, { now: NOW, behindOf: behind }, 3);
+    expect(strip.map((s) => [s.item.title, s.reason])).toEqual([
+      ['[audit] Fresh', 'new'], ['[audit] Touched', 'recent'], ['[audit] Touched Earlier', 'recent'],
+    ]);
+  });
+  it('an empty library gives an empty strip', () => {
+    expect(recentStrip([], { now: NOW })).toEqual([]);
+  });
+});
+
+describe('categoryChips', () => {
+  it('built-ins with a title, his own even when empty, then stray types', () => {
+    setCustomTypes([{ name: 'Donghua', kind: 'episodes', family: 'anime' }, { name: 'Novel', kind: 'chapters', family: 'novel' }]);
+    const lib = [
+      item('[audit] 1', { type: 'Anime' }), item('[audit] 2', { type: 'Manhwa' }), item('[audit] 3', { type: 'manhwa' }),
+      item('[audit] 4', { type: 'Donghua' }), item('[audit] 5', { type: 'Comics' }),
+    ];
+    expect(categoryChips(lib, ['Donghua', 'Novel'])).toEqual([
+      { name: 'Manhwa', count: 2 }, { name: 'Anime', count: 1 }, { name: 'Donghua', count: 1 }, { name: 'Novel', count: 0 },
+      { name: 'Comics', count: 1 },
+    ]);
+  });
+});
+
+describe('speed', () => {
+  it('filters and sorts 1,500 titles quickly', () => {
+    const lib = Array.from({ length: 1500 }, (_, i) => item(`[audit] Title number ${i}`, {
+      type: i % 3 ? 'Manhwa' : 'Anime', updated_at: day(i % 90), latest_changed_at: i % 7 ? null : day(i % 10),
+    }));
+    const t = performance.now();
+    for (const q of ['t', 'ti', 'tit', 'titl', 'title', 'title n', 'title nu', 'title 14']) wallView(lib, f({ query: q }));
+    expect(performance.now() - t).toBeLessThan(250);
+  });
+});
