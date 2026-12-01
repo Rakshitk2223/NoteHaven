@@ -6,9 +6,13 @@
 //
 // Every progress change goes through the wall's handlers (useProgressMutation →
 // casProgressWrite). Status is his own field, saved straight to his row.
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, Link2, Minus, Play, Plus, RefreshCw, Upload } from 'lucide-react';
+import { Check, ExternalLink, ImageIcon, Link2, Minus, MoreHorizontal, Pin, Play, Plus, RefreshCw, Unlink, Upload } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { closeOnEscapeOverToasts, keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
@@ -33,7 +37,10 @@ import { ShowParts } from './ShowParts';
 import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
 import { pickCover } from '@/components/media/cover-row';
 import { copyCover, setCover } from '@/lib/media-cover';
-import { setCoverPinned } from '@/lib/media-link';
+import { setCoverPinned, unlinkEntry } from '@/lib/media-link';
+
+// The old page's Change cover dialog, unchanged (a pick pins; Search the web only on tap; refusals say why).
+const ChangeCover = lazy(() => import('@/components/media/ChangeCover'));
 import { undoBatch } from '@/lib/media-bulk';
 import { pickRefusalText } from '@/lib/cover-copy';
 
@@ -66,9 +73,9 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     enabled: !!item?.source && !!item?.source_id && item?.link_status === 'linked',
     staleTime: 10 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase.from('media_source_meta').select('description, country, year')
+      const { data } = await supabase.from('media_source_meta').select('title, description, country, year')
         .eq('source', item!.source!).eq('source_id', item!.source_id!).maybeSingle();
-      return data as { description: string | null; country: string | null; year: number | null } | null;
+      return data as { title: string | null; description: string | null; country: string | null; year: number | null } | null;
     },
   });
   const show = useShowParts(isWatchable(item ?? { type: '' }) ? (item as ShowItem | null) : null);
@@ -82,7 +89,10 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   // The source couldn't give the parts: one plain message and Retry on tap (never a spinner forever).
   const [walkFailed, setWalkFailed] = useState(false);
   const [editing, setEditing] = useState(false);
-  useEffect(() => { setEditing(false); }, [id]);
+  // The ⋯ menu: fix a wrong title by hand (cover, link).
+  const [coverOpen, setCoverOpen] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
+  useEffect(() => { setEditing(false); setCoverOpen(false); setConfirmUnlink(false); }, [id]);
   // Escape still closes the sheet while an Undo toast is up.
   useEffect(() => (id == null ? undefined : closeOnEscapeOverToasts(onClose)), [id, onClose]);
   useEffect(() => { setWalkFailed(false); return id == null ? undefined : watchWalkFailed(id, setWalkFailed); }, [id]);
@@ -139,6 +149,32 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   });
   const setStatus = (status: string) => { void statusWriter.write(item.id, item.status, status); };
 
+  const linked = item.link_status === 'linked' && !!item.source && !!item.source_id;
+  const linkedName = about.data?.title?.trim() || null;
+  const refreshLists = () => { for (const k of [WALL_KEY[0], 'mediaItems', 'dashboardMediaDoor', 'showParts', 'sourceMetaOne']) void qc.invalidateQueries({ queryKey: [k] }); };
+
+  /** Remove link: the title stays as he named it, with his progress and cover; the wrong work's latest goes. Undo. */
+  const removeLink = async () => {
+    const res = await unlinkEntry(item.id);
+    refreshLists();
+    if (res.ok === false) {
+      toast({ title: 'Couldn’t remove the link', description: navigator.onLine === false ? 'You’re offline. Try again when you’re back.' : 'Nothing changed. Try again.', variant: 'destructive' });
+      return;
+    }
+    toast({
+      title: 'Link removed', description: `${item.title} stays as it is and no longer updates.`,
+      action: <ToastAction altText="Undo" onClick={() => { void res.undo().then((ok) => { refreshLists(); if (!ok) toast({ title: 'Couldn’t undo', variant: 'destructive' }); }); }}>Undo</ToastAction>,
+    });
+  };
+
+  /** A pinned cover can't be changed until it's unpinned (the Change cover dialog says so): one tap here. */
+  const unpinCover = async () => {
+    const res = await setCoverPinned(item.id, false);
+    refreshLists();
+    if (res.ok === false) { toast({ title: 'Couldn’t unpin the cover', variant: 'destructive' }); return; }
+    toast({ title: 'Cover unpinned', description: 'Change cover… can replace it now.', action: <ToastAction altText="Undo" onClick={() => { void res.undo().then(refreshLists); }}>Undo</ToastAction> });
+  };
+
   const parts = show.data?.parts ?? [];
   const hasParts = watching && parts.length > 0;
   const loadingSeasons = watching && !hasParts && askedParts === item.id && checking.has(item.id);
@@ -183,6 +219,23 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                   {statusOptionsFor(reading, true).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" className="h-10 w-10 rounded-full border-border bg-secondary px-0" aria-label={`More for ${item.title}`}>
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-60">
+                  <DropdownMenuItem className="min-h-11" onSelect={() => setCoverOpen(true)}><ImageIcon className="h-4 w-4" /> Change cover…</DropdownMenuItem>
+                  {item.cover_pinned && (
+                    <DropdownMenuItem className="min-h-11" onSelect={() => void unpinCover()}><Pin className="h-4 w-4" /> Unpin cover</DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem className="min-h-11" onSelect={() => onLink(item)}><Link2 className="h-4 w-4" /> {linked ? 'Change link' : 'Link…'}</DropdownMenuItem>
+                  {linked && (
+                    <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive" onSelect={() => setConfirmUnlink(true)}><Unlink className="h-4 w-4" /> Remove link</DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             <DialogTitle className="text-2xl font-bold leading-tight text-foreground">{item.title}</DialogTitle>
             <DialogDescription asChild>
@@ -315,6 +368,26 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             <a href={resume} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Open where you {reading ? 'read' : 'watch'}</a>
           </Button>
         )}
+
+        {coverOpen && (
+          <Suspense fallback={null}>
+            <ChangeCover item={item} onOpenChange={(o) => { if (!o) setCoverOpen(false); }} onChanged={() => refreshLists()} />
+          </Suspense>
+        )}
+        <AlertDialog open={confirmUnlink} onOpenChange={setConfirmUnlink}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{linkedName ? `Remove the link to ${linkedName}?` : 'Remove this link?'}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {item.title} stays as you named it, with your progress and cover. It stops updating, and the latest and “new” count from the linked work are cleared. You can undo.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep it</AlertDialogCancel>
+              <AlertDialogAction onClick={() => { setConfirmUnlink(false); void removeLink(); }}>Remove link</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {editing && (reading || watching) && (
           <PositionEditor title={item.title} mode={reading ? 'chapter' : 'episode'} at={item}

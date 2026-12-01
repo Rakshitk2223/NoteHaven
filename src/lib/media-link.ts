@@ -52,10 +52,13 @@ export interface LinkFields {
   last_known_latest_chapter: number | null;
   latest_checked_at: string | null;
   latest_changed_at: string | null;
+  /** Migration 29: a show's latest aired season / episode (the "N new" for watch types). */
+  last_known_latest_season?: number | null;
+  last_known_latest_episode?: number | null;
 }
 
 const LINK_COLS =
-  'id, title, type, source, source_id, alt_ids, link_status, linked_at, cover_pinned, cover_image, cover_origin, last_known_latest_chapter, latest_checked_at, latest_changed_at';
+  'id, title, type, source, source_id, alt_ids, link_status, linked_at, cover_pinned, cover_image, cover_origin, last_known_latest_chapter, latest_checked_at, latest_changed_at, last_known_latest_season, last_known_latest_episode';
 
 export type TrackerLinkRow = LinkFields & { id: number; title: string; type: string | null };
 
@@ -308,7 +311,11 @@ async function writeGuarded(
   };
 }
 
-/** Remove the binding (link fields only; cover and user fields stay). */
+/**
+ * Remove the binding: the link fields, and the latest that came from the wrong
+ * work (no stale "N new" or "Latest 300" left behind). The title as he named it,
+ * his progress and his cover stay. Undo puts every one of them back.
+ */
 export async function unlinkEntry(trackerId: number): Promise<LinkOutcome> {
   const before = await readLinkRow(trackerId);
   if (typeof before === 'string') return { ok: false, reason: before };
@@ -318,6 +325,11 @@ export async function unlinkEntry(trackerId: number): Promise<LinkOutcome> {
     alt_ids: null,
     link_status: 'unlinked',
     linked_at: null,
+    last_known_latest_chapter: null,
+    last_known_latest_season: null,
+    last_known_latest_episode: null,
+    latest_checked_at: null,
+    latest_changed_at: null,
   });
 }
 

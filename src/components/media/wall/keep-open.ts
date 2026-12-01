@@ -21,7 +21,7 @@ export function closeOnEscapeOverToasts(onClose: () => void, doc: Document = doc
     if (e.key !== 'Escape') return;
     if (!doc.querySelector(TOAST_OPEN)) return; // no toast: the sheet handles Escape itself
     if (doc.querySelector('[role="listbox"], [role="menu"]')) return;
-    if (doc.querySelectorAll('[role="dialog"][data-state="open"]').length > 1) return;
+    if (doc.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]').length > 1) return;
     onClose();
   };
   doc.addEventListener('keydown', onKey);

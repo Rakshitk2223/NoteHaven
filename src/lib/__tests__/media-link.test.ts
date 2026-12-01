@@ -164,4 +164,20 @@ describe('setCoverPinned / unlinkEntry', () => {
     await unlinkEntry(1);
     expect(rows.get(1)).toMatchObject({ link_status: 'unlinked', source: null, source_id: null, cover_image: COMIC_COVER });
   });
+
+  it('unlink clears the wrong work\'s latest ("N new" goes), keeps his title and cover; Undo restores all of it', async () => {
+    const linked = {
+      link_status: 'linked', source: 'anilist', source_id: '105398', cover_image: COMIC_COVER, title: '[audit] His Name',
+      last_known_latest_chapter: 300, last_known_latest_season: 2, last_known_latest_episode: 8,
+      latest_checked_at: '2026-12-01T10:00:00.000Z', latest_changed_at: '2026-11-30T10:00:00.000Z',
+    };
+    rows.set(1, baseRow(linked as never));
+    const r = await unlinkEntry(1);
+    expect(rows.get(1)).toMatchObject({
+      link_status: 'unlinked', title: '[audit] His Name', cover_image: COMIC_COVER,
+      last_known_latest_chapter: null, last_known_latest_season: null, last_known_latest_episode: null, latest_changed_at: null,
+    });
+    if (r.ok) await r.undo();
+    expect(rows.get(1)).toMatchObject(linked);
+  });
 });
