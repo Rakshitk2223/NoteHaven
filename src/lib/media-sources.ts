@@ -216,6 +216,64 @@ export async function fetchSourceDetail(
 }
 
 // ---------------------------------------------------------------------------
+// Batched latest-only detail (action=detail_batch, backend Unit 5)
+// ---------------------------------------------------------------------------
+// GET ?action=detail_batch&items=[{source,id,type},…]: up to 50 titles, mixed
+// sources, answered in ONE call (always 200; per-title states). Each 'ok' brings
+// a LATEST-ONLY subset of action=detail (latest_chapter, last_aired,
+// next_airing, seasons, episodes_detail…), enough for the update pass; the full
+// detail (description, cast, covers) stays with action=detail at link time.
+// An edge deployed before Unit 5 answers 400 "unknown action": the caller then
+// goes one by one for the rest of the session.
+
+export const DETAIL_BATCH_MAX = 50;
+/** MangaUpdates is fetched one by one inside a call: keep a call's MU share small. */
+export const DETAIL_BATCH_MU_MAX = 20;
+
+export interface BatchItem { source: MediaSource; id: string; type: TrackerType | string }
+export type BatchState = 'ok' | 'not_found' | 'error' | 'unavailable' | 'rate_limited';
+export interface BatchDetailResult {
+  source: MediaSource;
+  id: string;
+  state: BatchState;
+  reason?: string;
+  retry_after?: number;
+  /** Set only when state is 'ok'. */
+  detail: SourceDetail | null;
+}
+
+/**
+ * Results aligned with `items`; 'unsupported' when the deployed edge has no
+ * detail_batch; null when the call itself failed (network, timeout, a bad
+ * request): check those titles one by one this time.
+ */
+export async function fetchSourceDetailBatch(
+  items: BatchItem[],
+  opts: { signal?: AbortSignal } = {},
+): Promise<BatchDetailResult[] | 'unsupported' | null> {
+  if (!items.length) return [];
+  const r = await mediaSearchCall({
+    action: 'detail_batch',
+    items: JSON.stringify(items.slice(0, DETAIL_BATCH_MAX).map((it) => ({ source: it.source, id: it.id, type: String(it.type).toLowerCase() }))),
+  }, { signal: opts.signal, timeoutMs: 30_000, retry: false });
+  if (r.ok === false) {
+    const err = (r.data as { error?: unknown } | undefined)?.error;
+    if (r.status === 400 && typeof err === 'string' && /unknown action/i.test(err)) return 'unsupported';
+    return null;
+  }
+  const data = r.data as { action?: string; results?: unknown } | null;
+  if (!data || data.action !== 'detail_batch' || !Array.isArray(data.results) || data.results.length !== Math.min(items.length, DETAIL_BATCH_MAX)) return null;
+  return (data.results as Array<Partial<BatchDetailResult>>).map((x, i) => ({
+    source: items[i].source,
+    id: items[i].id,
+    state: (x?.state ?? 'error') as BatchState,
+    reason: x?.reason,
+    retry_after: x?.retry_after,
+    detail: x?.state === 'ok' ? (x.detail ?? null) : null,
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // Typeless search (the add box): every family at once
 // ---------------------------------------------------------------------------
 // The edge's action=search wants a type, and a type picks the sources and the

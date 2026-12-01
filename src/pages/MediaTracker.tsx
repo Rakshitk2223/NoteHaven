@@ -97,7 +97,7 @@ import {
   VALID_TYPES, VALID_STATUSES, normalizeMediaItem,
 } from '@/components/media/types';
 import { useMediaLibrary } from '@/hooks/media/useMediaLibrary';
-import { runUpdatePass } from '@/components/media/update-pass';
+import { runUpdatePass, watchTitleChecks } from '@/components/media/update-pass';
 
 type MediaSectionId = 'library' | 'updates' | 'history' | 'browse' | 'more';
 // Icons already in the app-wide icons chunk — new glyphs would grow first paint.
@@ -1949,6 +1949,8 @@ const MediaTracker = () => {
     if (!v2Schema.importLink) return;
     void runUpdatePass(queryClient);
   }, [v2Schema.importLink, queryClient]);
+  // A single title checked out of turn (logged ahead of the source, or opened stale) refreshes the lists.
+  useEffect(() => watchTitleChecks(queryClient), [queryClient]);
 
   // "Link your library" (migration 29): the resolver run, its pill and the review queue.
   const linkRun = useLinkRun(v2Schema.importLink);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ExternalLink, Globe, Pin, Plus, Replace, Star } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -14,6 +14,7 @@ import { type MediaItem, type ProgressField, cleanResumeUrl, progressFieldOf, st
 import { ProgressControl } from './ProgressControl';
 import { latestOf } from './progress-view';
 import { LogNumberButton, type LogTarget } from './LogSheet';
+import { checkTitleOnOpen } from './update-pass';
 import { SOURCE_LABEL, type MediaSource, type SourceDetail } from '@/lib/media-sources';
 
 type MediaPatch = { status?: MediaItem['status']; rating?: number | null; current_season?: number; current_episode?: number; current_chapter?: number };
@@ -47,6 +48,9 @@ interface MediaDetailViewProps {
 export function MediaDetailView({ item, meta, cover, tags, busy, onPatch, onBump, onSetPosition, onToggleWatched, log, detail, onFixMatch, parked = false }: MediaDetailViewProps) {
   const resumeHref = cleanResumeUrl(item.resume_url);
   const [synOpen, setSynOpen] = useState(false);
+  // Opened and its last check is older than 6 h: check this one title now (once per opening).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { checkTitleOnOpen(item); }, [item.id]);
   const prog = computeProgress(item, meta);
   const airing = meta?.status ? AIRING_LABEL[meta.status] : null;
   const seasons = meta?.seasons ?? null;

@@ -14,3 +14,28 @@ export async function runUpdatePass(queryClient: QueryClient, opts: { wait?: boo
     console.warn('Library update pass failed:', e);
   }
 }
+
+/**
+ * Refresh the lists each time a single title finishes checking (checkSoon:
+ * log-ahead, a stale title opened). Returns the unsubscribe; call it on unmount.
+ */
+export function watchTitleChecks(queryClient: QueryClient): () => void {
+  let stop = () => {};
+  let dead = false;
+  void import('@/lib/media-update').then(({ getUpdater }) => {
+    if (dead) return;
+    let last: number | null = null;
+    stop = getUpdater().subscribe((p) => {
+      if (last != null && p.current !== last) for (const key of TOUCHED) void queryClient.invalidateQueries({ queryKey: [key] });
+      last = p.current;
+    });
+  });
+  return () => { dead = true; stop(); };
+}
+
+/** Opening a title whose last check is older than 6 h: check it now (a no-op otherwise). */
+export function checkTitleOnOpen(item: { id: number; type: string }): void {
+  void import('@/lib/media-update').then(({ checkOnOpen }) => {
+    try { checkOnOpen(item as Parameters<typeof checkOnOpen>[0]); } catch { /* never in his way */ }
+  });
+}

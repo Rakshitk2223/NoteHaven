@@ -1,10 +1,13 @@
-// Library update pass (U4): keeps LINKED, in-progress titles' "latest" current
-// by id, so "N behind" and the Updates tab fill themselves in and he never
+// Library update pass (U4): keeps LINKED titles' "latest" current by id, so "N behind" and the Updates tab fill themselves in and he never
 // presses Refresh.
 //
-//   · Scope: link_status 'linked', status Watching / Reading (never Completed,
-//     Dropped, On Hold or Plan to …), checked at most once per 6 h per title
-//     (latest_checked_at) unless forced (pull-to-refresh on Updates). Plus,
+//   · Scope: link_status 'linked'. Watching / Reading are checked at most once
+//     per 6 h. Every other status except Dropped (Completed, On Hold, Plan to …)
+//     gets a SLOW recheck every 7 days, behind the in-progress ones: a finished
+//     show's new season or a finished comic's new chapters surface the same way
+//     (latest grows → latest_changed_at), and his status is never touched. The 6 h
+//     window (latest_checked_at) is skipped when forced (pull-to-refresh on
+//     Updates); the weekly one never is. Plus,
 //     once, every title linked since its last check, whatever its status:
 //     Approve links from the search result alone, and this first look is what
 //     fills its details (media_source_meta) and its latest.
@@ -26,6 +29,16 @@
 //     THAT, not its primary link, for latest aired and next airing. That also
 //     takes those anime off AniList's budget. Its first look after linking still
 //     fetches the primary once (art, description), then the structure.
+//   · Log-ahead (item 2): when he logs past the stored latest, or opens a title
+//     whose last check is older than 6 h, checkSoon(id) puts that title at the
+//     FRONT of the queue: checked right away in this tab's pass (or a one-title
+//     run), through the same lock and the same yields. A title he's ahead of is
+//     also due every hour until the source catches up.
+//   · Batched (item 4): routine rechecks go up to 50 titles a call through
+//     action=detail_batch (a latest-only answer, ≤ 20 MangaUpdates a call);
+//     first looks and checkSoon titles stay one by one (they want the full
+//     detail, or they want it now). An edge without detail_batch answers
+//     "unknown action" once, and the pass goes one by one for the session.
 //   · Paced (2.5 s start to start) and single-flight across tabs and devices,
 //     sharing one Web Lock with the "Link your library" resolver, so the two
 //     never hit the sources at the same time.
@@ -35,7 +48,10 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { dateToYMD } from '@/lib/date-utils';
-import { fetchSourceDetail, type MediaSource, type SourceDetail, type TrackerType } from '@/lib/media-sources';
+import {
+  DETAIL_BATCH_MAX, DETAIL_BATCH_MU_MAX, fetchSourceDetail, fetchSourceDetailBatch,
+  type BatchItem, type BatchState, type MediaSource, type SourceDetail, type TrackerType,
+} from '@/lib/media-sources';
 import { behindCount, latestOf } from '@/components/media/progress-view';
 import { structureOf, type StructureFields } from '@/components/media/source-meta';
 import type { MediaItem } from '@/components/media/types';
@@ -62,6 +78,10 @@ export interface UpdateRow extends StructureFields {
   latest_checked_at: string | null;
   release_date: string | null;
   linked_at?: string | null;
+  /** His position (read only, to know when he's ahead of the source). */
+  current_chapter?: number | null;
+  current_season?: number | null;
+  current_episode?: number | null;
 }
 
 /** An aired episode position. */
@@ -107,6 +127,10 @@ export interface UpdateProgress {
   grew: number;
   /** Titles the source couldn't answer for (left as they were). */
   failed: number;
+  /** The title being checked right now (the wall's "Checking the source now"). */
+  current: number | null;
+  /** Titles queued by checkSoon and not checked yet. */
+  urgent: number[];
   /** search: he's typing a search in the add sheet; the pass waits for him (source-yield.ts). */
   waitingFor: 'hidden' | 'offline' | 'search' | null;
   /** state 'failed': a plain sentence. state 'busy': another pass or the resolver holds the source lock. */
@@ -115,7 +139,11 @@ export interface UpdateProgress {
 
 export interface UpdateDeps {
   loadRows: () => Promise<UpdateRow[]>;
+  /** Those rows (linked or not; the pass skips what it can't check). */
+  loadRowsById: (ids: number[]) => Promise<UpdateRow[]>;
   fetchDetail: (source: MediaSource, id: string, type: TrackerType) => Promise<UpdateDetail | null>;
+  /** Many at once (aligned results); 'unsupported' = no batch on this edge; null = that call failed. Absent = never batch. */
+  fetchDetailBatch?: (items: BatchItem[]) => Promise<Array<{ state: BatchState; detail: UpdateDetail | null }> | 'unsupported' | null>;
   /** Write `patch` to row `id` only if it still holds `expected`; true when a row was updated. */
   writeRow: (id: number, patch: UpdatePatch, expected: UpdatePlan['expected']) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
@@ -128,6 +156,12 @@ export interface UpdateDeps {
 
 export const UPDATE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const UPDATE_PACE_MS = 2500;
+/** A title he's ahead of is rechecked at most this often until the source catches up. */
+export const AHEAD_RECHECK_MS = 60 * 60 * 1000;
+/** Linked titles he isn't following right now (Completed, On Hold, Plan to …): checked weekly. */
+export const SLOW_RECHECK_MS = 7 * 24 * 60 * 60 * 1000;
+/** A log-ahead never re-asks a source answered this recently (a burst of taps is one check). */
+export const LOG_AHEAD_MIN_MS = 10 * 60 * 1000;
 
 const IN_PROGRESS: ReadonlySet<string> = new Set(['Watching', 'Reading']);
 
@@ -152,20 +186,89 @@ export function checksFor(row: UpdateRow): Array<{ source: MediaSource; id: stri
 export const needsFirstLook = (r: Pick<UpdateRow, 'latest_checked_at' | 'linked_at'>): boolean =>
   !r.latest_checked_at || (!!r.linked_at && Date.parse(r.linked_at) > Date.parse(r.latest_checked_at));
 
+const checkedMs = (r: Pick<UpdateRow, 'latest_checked_at'>) => (r.latest_checked_at ? Date.parse(r.latest_checked_at) || 0 : 0);
+
+/** A position, for comparing against the stored latest. */
+export interface Position { current_chapter?: number | null; current_season?: number | null; current_episode?: number | null }
+
 /**
- * Rows this pass should check now: linked, and either in progress and stale (or
- * forced), or not looked at since they were linked (any status). Stalest first,
- * so first looks (never checked) lead.
+ * He's past what the source last said: a chapter beyond the latest out, or a
+ * season / episode beyond the latest aired. Unknown latests are never "ahead"
+ * (the first look fills them).
+ */
+export function aheadOfLatest(row: Pick<UpdateRow, 'type' | 'last_known_latest_chapter' | 'last_known_latest_season' | 'last_known_latest_episode'>, pos: Position): boolean {
+  if (isReadingType(row.type)) {
+    const latest = row.last_known_latest_chapter;
+    return latest != null && pos.current_chapter != null && pos.current_chapter > latest;
+  }
+  if (isWatchingType(row.type)) {
+    const ls = row.last_known_latest_season, le = row.last_known_latest_episode;
+    if (ls == null || le == null) return false;
+    const s = pos.current_season ?? 1, e = pos.current_episode ?? 0;
+    return s > ls || (s === ls && e > le);
+  }
+  return false;
+}
+
+/**
+ * After a progress write: check this title's source now? Yes when it's linked,
+ * the write put him past the stored latest, and the source wasn't asked in the
+ * last 10 minutes (a burst of taps is one check).
+ */
+export function shouldCheckAfterWrite(row: UpdateRow, after: Position, nowMs: number): boolean {
+  if (row.link_status !== 'linked' || !row.source || !row.source_id) return false;
+  if (!aheadOfLatest(row, after)) return false;
+  return nowMs - checkedMs(row) >= LOG_AHEAD_MIN_MS;
+}
+
+/** Opening a title: check it now when it's linked and its last check is older than the 6 h window. */
+export function shouldCheckOnOpen(row: Pick<UpdateRow, 'link_status' | 'source' | 'source_id' | 'latest_checked_at'>, nowMs: number, maxAgeMs = UPDATE_MAX_AGE_MS): boolean {
+  if (row.link_status !== 'linked' || !row.source || !row.source_id) return false;
+  return nowMs - checkedMs(row) >= maxAgeMs;
+}
+
+/**
+ * Rows this pass should check now, in order: first looks (linked since the last
+ * check, any status), titles he's logged past the source on (hourly), the
+ * in-progress ones older than 6 h (or forced), then the weekly look at the rest
+ * (not Dropped). Stalest first within each.
  */
 export function dueForUpdate(rows: UpdateRow[], nowMs: number, opts: { maxAgeMs?: number; force?: boolean } = {}): UpdateRow[] {
   const maxAge = opts.maxAgeMs ?? UPDATE_MAX_AGE_MS;
-  const checked = (r: UpdateRow) => (r.latest_checked_at ? Date.parse(r.latest_checked_at) || 0 : 0);
+  const checked = checkedMs;
+  const counted = (r: UpdateRow) => isReadingType(r.type) || isWatchingType(r.type);
+  const ahead = (r: UpdateRow) => counted(r) && r.status !== 'Dropped' && aheadOfLatest(r, r) && nowMs - checked(r) >= AHEAD_RECHECK_MS;
+  const following = (r: UpdateRow) => IN_PROGRESS.has(r.status ?? '') && counted(r) && (opts.force || nowMs - checked(r) >= maxAge);
+  // Not followed right now, not given up on: a weekly look (force doesn't hurry it).
+  const slow = (r: UpdateRow) => !IN_PROGRESS.has(r.status ?? '') && r.status !== 'Dropped' && counted(r) && nowMs - checked(r) >= SLOW_RECHECK_MS;
+  // First looks, then titles he's ahead of, then what he follows, then the weekly ones; stalest first in each.
+  const tier = (r: UpdateRow) => (needsFirstLook(r) ? 0 : ahead(r) ? 1 : following(r) ? 2 : 3);
   return rows
     .filter((r) => r.link_status === 'linked' && r.source && r.source_id)
-    .filter((r) => needsFirstLook(r) || (
-      IN_PROGRESS.has(r.status ?? '') && (isReadingType(r.type) || isWatchingType(r.type)) && (opts.force || nowMs - checked(r) >= maxAge)
-    ))
-    .sort((a, b) => checked(a) - checked(b) || a.id - b.id);
+    .filter((r) => needsFirstLook(r) || ahead(r) || following(r) || slow(r))
+    .sort((a, b) => tier(a) - tier(b) || checked(a) - checked(b) || a.id - b.id);
+}
+
+/**
+ * The rows one detail_batch call checks, starting at `start`: consecutive rows
+ * that aren't first looks (those want the full detail), skipping `skip`, up to
+ * DETAIL_BATCH_MAX checks with at most DETAIL_BATCH_MU_MAX from MangaUpdates.
+ * `next` is where the following call starts. Always takes at least one row
+ * when the first one fits.
+ */
+export function takeBatch(rows: UpdateRow[], start: number, skip: (r: UpdateRow) => boolean = () => false): { group: UpdateRow[]; next: number } {
+  const group: UpdateRow[] = [];
+  let checks = 0, mu = 0, i = start;
+  for (; i < rows.length; i++) {
+    const r = rows[i];
+    if (skip(r)) continue;
+    if (needsFirstLook(r)) break;
+    const cs = checksFor(r);
+    const m = cs.filter((c) => c.source === 'mangaupdates').length;
+    if (checks + cs.length > DETAIL_BATCH_MAX || mu + m > DETAIL_BATCH_MU_MAX) break;
+    group.push(r); checks += cs.length; mu += m;
+  }
+  return { group, next: i };
 }
 
 const beforeOrAt = (iso: string | null | undefined, now: Date) => {
@@ -314,22 +417,36 @@ async function sessionUserId(): Promise<string> {
   return session.user.id;
 }
 
+const ROW_COLS = 'id, type, status, link_status, source, source_id, last_known_latest_chapter, last_known_latest_season, last_known_latest_episode, latest_checked_at, release_date, linked_at, current_chapter, current_season, current_episode';
+
+/** Load with the structure columns; without them if migration 31 isn't there (today's behaviour). */
+async function withStructureCols<T>(load: (cols: string) => Promise<T>): Promise<T> {
+  try {
+    return await load(`${ROW_COLS}, structure_source, structure_id`);
+  } catch (e) {
+    const code = (e as { code?: string } | null)?.code;
+    if (code === '42703' || code === 'PGRST204') return load(ROW_COLS);
+    throw e;
+  }
+}
+
 const defaultDeps: UpdateDeps = {
   loadRows: async () => {
     const uid = await sessionUserId();
-    const base = 'id, type, status, link_status, source, source_id, last_known_latest_chapter, last_known_latest_season, last_known_latest_episode, latest_checked_at, release_date, linked_at';
-    const load = (cols: string) => fetchAllRows<UpdateRow>(() => supabase.from('media_tracker')
-      .select(cols).eq('user_id', uid).eq('link_status', 'linked').order('id') as never);
-    try {
-      return await load(`${base}, structure_source, structure_id`);
-    } catch (e) {
-      // Migration 31 not pasted yet: no structure columns, today's behaviour.
-      const code = (e as { code?: string } | null)?.code;
-      if (code === '42703' || code === 'PGRST204') return load(base);
-      throw e;
-    }
+    return withStructureCols((cols) => fetchAllRows<UpdateRow>(() => supabase.from('media_tracker')
+      .select(cols).eq('user_id', uid).eq('link_status', 'linked').order('id') as never));
+  },
+  loadRowsById: async (ids) => {
+    if (!ids.length) return [];
+    const uid = await sessionUserId();
+    return withStructureCols(async (cols) => {
+      const { data, error } = await supabase.from('media_tracker').select(cols).eq('user_id', uid).in('id', ids);
+      if (error) throw error;
+      return (data ?? []) as unknown as UpdateRow[];
+    });
   },
   fetchDetail: (source, id, type) => fetchSourceDetail(source, id, type) as Promise<UpdateDetail | null>,
+  fetchDetailBatch: (items) => fetchSourceDetailBatch(items) as ReturnType<NonNullable<UpdateDeps['fetchDetailBatch']>>,
   writeRow: async (id, patch, expected) => {
     const uid = await sessionUserId();
     let q = supabase.from('media_tracker').update(patch as never).eq('id', id).eq('user_id', uid);
@@ -367,6 +484,13 @@ export interface LibraryUpdater {
    * first looks run as soon as linking lets go of the sources).
    */
   run(opts?: { force?: boolean; wait?: boolean }): Promise<UpdateProgress>;
+  /**
+   * Check these titles first, now (log-ahead, or opening a stale title). A
+   * running pass in this tab takes them next; otherwise a pass starts for them
+   * alone. If another tab or the resolver holds the sources, they wait at the
+   * front for this tab's next pass.
+   */
+  checkSoon(ids: number[]): void;
   cancel(): void;
   getProgress(): UpdateProgress;
   subscribe(fn: (p: UpdateProgress) => void): () => void;
@@ -376,7 +500,9 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   const d: UpdateDeps = { ...defaultDeps, ...overrides };
   const paceMs = opts.paceMs ?? UPDATE_PACE_MS;
   const pollMs = opts.pollMs ?? 2000;
-  let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, waitingFor: null, message: null };
+  let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, current: null, urgent: [], waitingFor: null, message: null };
+  /** checkSoon's queue, oldest first. */
+  const urgent: number[] = [];
   const subs = new Set<(p: UpdateProgress) => void>();
   const emit = (patch: Partial<UpdateProgress>) => {
     progress = { ...progress, ...patch };
@@ -387,45 +513,136 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   // "Link here" in another tab: this pass stops (it runs again on the next Media open).
   if (typeof window !== 'undefined') onTakeOver(() => { if (running) cancelled = true; }, { includeSelf: true });
 
-  async function pass(force: boolean): Promise<void> {
-    const rows = dueForUpdate(await d.loadRows(), d.now(), { force });
-    emit({ total: rows.length, done: 0, grew: 0, failed: 0 });
-    for (const row of rows) {
-      for (;;) { // wait while hidden / offline
-        if (cancelled) return;
-        const why = d.isOffline() ? 'offline' : d.isHidden() ? 'hidden' : d.userSearching() ? 'search' : null;
-        if (!why) break;
-        if (progress.waitingFor !== why) emit({ state: 'waiting', waitingFor: why });
-        await d.sleep(pollMs);
+  const checkable = (r: UpdateRow | undefined): r is UpdateRow => !!r && r.link_status === 'linked' && !!r.source && !!r.source_id;
+
+  /** The next urgent row (checkSoon), loaded fresh: his write may be newer than the pass's list. */
+  async function nextUrgent(): Promise<UpdateRow | null> {
+    while (urgent.length) {
+      const id = urgent.shift()!;
+      emit({ urgent: [...urgent] });
+      const [row] = await d.loadRowsById([id]).catch(() => [] as UpdateRow[]);
+      if (checkable(row)) return row;
+    }
+    return null;
+  }
+
+  /** One row's answer → its write (or a failure, left as it was and tried again next pass). */
+  async function settle(row: UpdateRow, detail: UpdateDetail | null): Promise<void> {
+    if (!detail) {
+      emit({ done: progress.done + 1, failed: progress.failed + 1 });
+      return;
+    }
+    const nowIso = new Date(d.now()).toISOString();
+    const plan = planUpdate(row, detail, nowIso);
+    const wrote = await d.writeRow(row.id, plan.patch, plan.expected);
+    emit({ done: progress.done + 1, grew: progress.grew + (wrote && plan.grew ? 1 : 0) });
+  }
+
+  const pace = async (started: number) => {
+    const left = paceMs - (d.now() - started);
+    if (left > 0) await d.sleep(left);
+  };
+
+  async function checkRow(row: UpdateRow): Promise<void> {
+    const started = d.now();
+    emit({ current: row.id });
+    let detail: UpdateDetail | null = null;
+    for (const c of checksFor(row)) {
+      try { detail = await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { detail = null; }
+    }
+    await settle(row, detail);
+    emit({ current: null });
+    await pace(started);
+  }
+
+  /** No batch on this edge (or none given): one by one for the rest of this updater's life. */
+  let batchOff = !d.fetchDetailBatch;
+
+  /** Up to 50 titles in one call. False when the group must be checked one by one instead. */
+  async function checkGroup(group: UpdateRow[]): Promise<boolean> {
+    const started = d.now();
+    const plan = group.map((row) => ({ row, checks: checksFor(row) }));
+    const items: BatchItem[] = plan.flatMap(({ row, checks }) => checks.map((c) => ({ source: c.source, id: c.id, type: row.type })));
+    let res: Awaited<ReturnType<NonNullable<UpdateDeps['fetchDetailBatch']>>>;
+    try { res = await d.fetchDetailBatch!(items); } catch { res = null; }
+    if (res === 'unsupported') { batchOff = true; return false; }
+    if (!res || res.length !== items.length) { await pace(started); return false; }
+    let k = 0;
+    for (const { row, checks } of plan) {
+      k += checks.length;
+      const last = res[k - 1]; // the answer the plan reads (a structured title's show)
+      await settle(row, last.state === 'ok' ? last.detail : null);
+    }
+    await pace(started);
+    return true;
+  }
+
+  /** Wait while hidden / offline / he's searching; false when cancelled. */
+  async function mayGo(): Promise<boolean> {
+    for (;;) {
+      if (cancelled) return false;
+      const why = d.isOffline() ? 'offline' : d.isHidden() ? 'hidden' : d.userSearching() ? 'search' : null;
+      if (!why) break;
+      if (progress.waitingFor !== why) emit({ state: 'waiting', waitingFor: why });
+      await d.sleep(pollMs);
+    }
+    if (progress.state !== 'running') emit({ state: 'running', waitingFor: null });
+    return true;
+  }
+
+  /** urgentOnly: a pass started by checkSoon; it checks the queued titles and stops. */
+  async function pass(force: boolean, urgentOnly: boolean): Promise<void> {
+    const rows = urgentOnly ? [] : dueForUpdate(await d.loadRows(), d.now(), { force });
+    const seen = new Set<number>();
+    emit({ total: rows.length + urgent.length, done: 0, grew: 0, failed: 0 });
+    let i = 0;
+    for (;;) {
+      if (!(await mayGo())) return;
+      const hot = await nextUrgent();
+      if (hot) {
+        seen.add(hot.id);
+        await checkRow(hot);
+        continue;
       }
-      if (progress.state !== 'running') emit({ state: 'running', waitingFor: null });
-      const started = d.now();
-      let detail: UpdateDetail | null = null;
-      for (const c of checksFor(row)) {
-        try { detail = await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { detail = null; }
+      // Skip a row an urgent check already covered in this pass.
+      while (i < rows.length && seen.has(rows[i].id)) { i += 1; emit({ done: progress.done + 1 }); }
+      if (i >= rows.length) return;
+      if (!batchOff && !needsFirstLook(rows[i])) {
+        const { group, next } = takeBatch(rows, i, (r) => seen.has(r.id));
+        if (group.length > 1) {
+          for (const r of group) seen.add(r.id);
+          if (await checkGroup(group)) { i = next; continue; }
+          for (const r of group) seen.delete(r.id); // fall through: one by one from here
+        }
       }
-      if (!detail) {
-        emit({ done: progress.done + 1, failed: progress.failed + 1 }); // left as it was; tried again next pass
-      } else {
-        const nowIso = new Date(d.now()).toISOString();
-        const plan = planUpdate(row, detail, nowIso);
-        const wrote = await d.writeRow(row.id, plan.patch, plan.expected);
-        emit({ done: progress.done + 1, grew: progress.grew + (wrote && plan.grew ? 1 : 0) });
-      }
-      const left = paceMs - (d.now() - started);
-      if (left > 0) await d.sleep(left);
+      await checkRow(rows[i++]);
     }
   }
 
   return {
     async run(runOpts = {}) {
+      return start(!!runOpts.force, !!runOpts.wait, false);
+    },
+    checkSoon(ids) {
+      let added = false;
+      for (const id of ids) if (Number.isFinite(id) && !urgent.includes(id)) { urgent.push(id); added = true; }
+      if (!added) return;
+      emit({ urgent: [...urgent], total: progress.total + (running ? 1 : 0) });
+      if (!running) void start(false, false, true);
+    },
+    cancel() { cancelled = true; },
+    getProgress: () => progress,
+    subscribe(fn) { subs.add(fn); fn(progress); return () => { subs.delete(fn); }; },
+  };
+
+  async function start(force: boolean, wait: boolean, urgentOnly: boolean): Promise<UpdateProgress> {
       if (running) return progress;
       running = true;
       cancelled = false;
       emit({ state: 'running', message: null, waitingFor: null });
       const body = async () => {
         try {
-          await pass(!!runOpts.force);
+          await pass(force, urgentOnly);
           emit({ state: 'done', waitingFor: null });
         } catch {
           emit({ state: 'failed', waitingFor: null, message: "Couldn't check for new chapters and episodes. Nothing was changed." });
@@ -437,7 +654,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
       if (!locks) await body();
       else {
         try {
-          await locks.request(SOURCE_TRAFFIC_LOCK, { ifAvailable: !runOpts.wait }, async (lock) => {
+          await locks.request(SOURCE_TRAFFIC_LOCK, { ifAvailable: !wait }, async (lock) => {
             if (!lock) {
               running = false;
               emit({ state: 'busy', message: 'Linking or another update is using the sources right now.' });
@@ -451,11 +668,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
         }
       }
       return progress;
-    },
-    cancel() { cancelled = true; },
-    getProgress: () => progress,
-    subscribe(fn) { subs.add(fn); fn(progress); return () => { subs.delete(fn); }; },
-  };
+  }
 }
 
 let shared: LibraryUpdater | null = null;
@@ -463,4 +676,25 @@ let shared: LibraryUpdater | null = null;
 export function getUpdater(): LibraryUpdater {
   shared ??= createUpdater();
   return shared;
+}
+
+/** A row as the page holds it (select('*')): the columns the triggers read. */
+type HeldRow = Partial<UpdateRow> & Pick<UpdateRow, 'id' | 'type'>;
+const asRow = (r: HeldRow): UpdateRow => ({
+  status: null, link_status: null, source: null, source_id: null, last_known_latest_chapter: null,
+  last_known_latest_season: null, last_known_latest_episode: null, latest_checked_at: null, release_date: null, ...r,
+});
+
+/** After a saved progress write: he's past what the source said, so ask it now. */
+export function checkAfterWrite(row: HeldRow, after: Position, updater: Pick<LibraryUpdater, 'checkSoon'> = getUpdater(), nowMs = Date.now()): boolean {
+  if (!shouldCheckAfterWrite(asRow(row), after, nowMs)) return false;
+  updater.checkSoon([row.id]);
+  return true;
+}
+
+/** Opening a title: refresh it when its last check is older than the 6 h window. */
+export function checkOnOpen(row: HeldRow, updater: Pick<LibraryUpdater, 'checkSoon'> = getUpdater(), nowMs = Date.now()): boolean {
+  if (!shouldCheckOnOpen(asRow(row), nowMs)) return false;
+  updater.checkSoon([row.id]);
+  return true;
 }

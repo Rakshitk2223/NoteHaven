@@ -4,6 +4,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {} })); // the pass
 
 const {
   checksFor, dueForUpdate, latestAired, nextReleaseDate, planUpdate, groupUpdates, createUpdater, UPDATE_MAX_AGE_MS,
+  aheadOfLatest, shouldCheckAfterWrite, shouldCheckOnOpen, AHEAD_RECHECK_MS, LOG_AHEAD_MIN_MS, checkAfterWrite, checkOnOpen, SLOW_RECHECK_MS, takeBatch,
 } = await import('../media-update');
 type UpdateRow = import('../media-update').UpdateRow;
 type UpdateDetail = import('../media-update').UpdateDetail;
@@ -138,6 +139,7 @@ function harness(rows: UpdateRow[], over: Partial<UpdateDeps> = {}) {
   let clock = NOW_MS;
   const deps: UpdateDeps = {
     loadRows: async () => rows,
+    loadRowsById: async (ids) => rows.filter((r) => ids.includes(r.id)),
     fetchDetail: async (_s, id) => { fetched.push(Number(id)); clock += 400; return detail({ latest_chapter: 130 }); },
     writeRow: async (id, patch) => { writes.push({ id, patch: patch as unknown as Record<string, unknown> }); return true; },
     sleep: (ms) => { sleeps.push(ms); clock += ms; return new Promise((r) => setTimeout(r, 0)); },
@@ -249,5 +251,224 @@ describe('createUpdater', () => {
     } finally {
       if (desc) Object.defineProperty(globalThis, 'navigator', desc);
     }
+  });
+});
+
+// ---- item 2: log-ahead -----------------------------------------------------------
+const ago = (ms: number) => new Date(NOW_MS - ms).toISOString();
+
+describe('aheadOfLatest', () => {
+  it('reading: a chapter past the latest out; unknown latest is never ahead', () => {
+    const r = row({ last_known_latest_chapter: 531 });
+    expect(aheadOfLatest(r, { current_chapter: 532 })).toBe(true);
+    expect(aheadOfLatest(r, { current_chapter: 531 })).toBe(false);
+    expect(aheadOfLatest(row(), { current_chapter: 9999 })).toBe(false);
+  });
+  it('watching: a later season, or a later episode in the latest season', () => {
+    const r = row({ type: 'Series', status: 'Watching', last_known_latest_season: 2, last_known_latest_episode: 12 });
+    expect(aheadOfLatest(r, { current_season: 3, current_episode: 1 })).toBe(true);
+    expect(aheadOfLatest(r, { current_season: 3, current_episode: 0 })).toBe(true);
+    expect(aheadOfLatest(r, { current_season: 2, current_episode: 13 })).toBe(true);
+    expect(aheadOfLatest(r, { current_season: 2, current_episode: 12 })).toBe(false);
+    expect(aheadOfLatest(r, { current_season: 1, current_episode: 40 })).toBe(false);
+  });
+  it('a one-shot is never ahead', () => {
+    expect(aheadOfLatest(row({ type: 'Movie', last_known_latest_chapter: 1 }), { current_chapter: 5 })).toBe(false);
+  });
+});
+
+describe('shouldCheckAfterWrite / shouldCheckOnOpen', () => {
+  const base = row({ last_known_latest_chapter: 100, latest_checked_at: ago(LOG_AHEAD_MIN_MS + 1) });
+  it('a write past the latest checks now, once per 10 minutes', () => {
+    expect(shouldCheckAfterWrite(base, { current_chapter: 101 }, NOW_MS)).toBe(true);
+    expect(shouldCheckAfterWrite(base, { current_chapter: 100 }, NOW_MS)).toBe(false);
+    expect(shouldCheckAfterWrite({ ...base, latest_checked_at: ago(60_000) }, { current_chapter: 101 }, NOW_MS)).toBe(false);
+  });
+  it('an unlinked title never asks a source', () => {
+    expect(shouldCheckAfterWrite({ ...base, link_status: 'unlinked' }, { current_chapter: 101 }, NOW_MS)).toBe(false);
+    expect(shouldCheckOnOpen({ ...base, link_status: 'unlinked', latest_checked_at: null }, NOW_MS)).toBe(false);
+  });
+  it('opening a title checks it when the last check is older than 6 h (or never)', () => {
+    expect(shouldCheckOnOpen({ ...base, latest_checked_at: ago(UPDATE_MAX_AGE_MS + 1) }, NOW_MS)).toBe(true);
+    expect(shouldCheckOnOpen({ ...base, latest_checked_at: null }, NOW_MS)).toBe(true);
+    expect(shouldCheckOnOpen({ ...base, latest_checked_at: ago(60_000) }, NOW_MS)).toBe(false);
+  });
+});
+
+describe('dueForUpdate: titles he is ahead of', () => {
+  it('are due hourly whatever the status (not Dropped), ahead of the stale in-progress ones', () => {
+    const stale = row({ latest_checked_at: ago(UPDATE_MAX_AGE_MS * 3) });
+    const ahead = row({ status: 'Completed', last_known_latest_chapter: 50, current_chapter: 52, latest_checked_at: ago(AHEAD_RECHECK_MS + 1) });
+    const aheadRecent = row({ last_known_latest_chapter: 50, current_chapter: 52, latest_checked_at: ago(60_000) });
+    const dropped = row({ status: 'Dropped', last_known_latest_chapter: 50, current_chapter: 52, latest_checked_at: ago(AHEAD_RECHECK_MS * 5) });
+    expect(dueForUpdate([stale, ahead, aheadRecent, dropped], NOW_MS).map((r) => r.id)).toEqual([ahead.id, stale.id]);
+  });
+});
+
+describe('checkSoon', () => {
+  it('a title queued while idle is checked at once, alone, and stops', async () => {
+    const a = row({ source_id: '21', latest_checked_at: NOW });
+    const b = row({ source_id: '22' }); // due, but checkSoon runs only what it was given
+    const h = harness([a, b]);
+    const states: string[] = [];
+    h.updater.subscribe((p) => states.push(`${p.state}:${p.current ?? ''}`));
+    h.updater.checkSoon([a.id]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.fetched).toEqual([21]);
+    expect(states).toContain(`running:${a.id}`);
+    expect(h.updater.getProgress()).toMatchObject({ state: 'done', urgent: [], current: null });
+  });
+
+  it('a running pass takes the queued title next, and does not check it twice', async () => {
+    const rows = [row({ source_id: '31' }), row({ source_id: '32' }), row({ source_id: '33' })];
+    const h = harness(rows);
+    let queued = false;
+    const updater = h.updater;
+    updater.subscribe((p) => {
+      if (!queued && p.current === rows[0].id) { queued = true; updater.checkSoon([rows[2].id]); }
+    });
+    await updater.run();
+    expect(h.fetched).toEqual([31, 33, 32]);
+  });
+
+  it('an unlinked or missing id is skipped quietly', async () => {
+    const r = row({ source_id: '41', link_status: 'unlinked' });
+    const h = harness([r]);
+    h.updater.checkSoon([r.id, 99999]);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(h.fetched).toEqual([]);
+    expect(h.updater.getProgress().state).toBe('done');
+  });
+
+  it('waits for his search like the pass does', async () => {
+    let polls = 0;
+    const r = row({ source_id: '51' });
+    const h = harness([r], { userSearching: () => polls++ < 2 });
+    const seen: string[] = [];
+    h.updater.subscribe((p) => seen.push(`${p.state}:${p.waitingFor ?? ''}`));
+    h.updater.checkSoon([r.id]);
+    await new Promise((res) => setTimeout(res, 30));
+    expect(seen).toContain('waiting:search');
+    expect(h.fetched).toEqual([51]);
+  });
+});
+
+describe('checkAfterWrite / checkOnOpen (the triggers the page calls)', () => {
+  it('queue the title only when it should be checked', () => {
+    const queued: number[][] = [];
+    const u = { checkSoon: (ids: number[]) => { queued.push(ids); } };
+    const held = { id: 7, type: 'Manhwa', link_status: 'linked', source: 'anilist', source_id: '1', last_known_latest_chapter: 100, latest_checked_at: ago(LOG_AHEAD_MIN_MS * 2) };
+    expect(checkAfterWrite(held, { current_chapter: 101 }, u, NOW_MS)).toBe(true);
+    expect(checkAfterWrite(held, { current_chapter: 99 }, u, NOW_MS)).toBe(false);
+    expect(checkOnOpen(held, u, NOW_MS)).toBe(false); // checked 20 minutes ago
+    expect(checkOnOpen({ ...held, latest_checked_at: null }, u, NOW_MS)).toBe(true);
+    expect(checkOnOpen({ id: 8, type: 'Manhwa' }, u, NOW_MS)).toBe(false); // unlinked (columns missing)
+    expect(queued).toEqual([[7], [7]]);
+  });
+});
+
+// ---- item 3: finished shows get a slow recheck --------------------------------------
+describe('dueForUpdate: the weekly look', () => {
+  it('Completed, On Hold and Plan to … are checked weekly, behind what he follows; Dropped never', () => {
+    const week = ago(SLOW_RECHECK_MS + 1);
+    const following = row({ latest_checked_at: ago(UPDATE_MAX_AGE_MS + 1) });
+    const done = row({ type: 'Series', status: 'Completed', latest_checked_at: ago(SLOW_RECHECK_MS * 3) });
+    const hold = row({ status: 'On Hold', latest_checked_at: week });
+    const plan = row({ status: 'Plan to Read', latest_checked_at: week });
+    const dropped = row({ status: 'Dropped', latest_checked_at: ago(SLOW_RECHECK_MS * 9) });
+    const recent = row({ status: 'Completed', latest_checked_at: ago(SLOW_RECHECK_MS - 60_000) });
+    const movie = row({ type: 'Movie', status: 'Completed', latest_checked_at: week });
+    const out = dueForUpdate([plan, dropped, recent, movie, hold, done, following], NOW_MS);
+    expect(out.map((r) => r.id)).toEqual([following.id, done.id, hold.id, plan.id]);
+  });
+  it('force (pull-to-refresh) never hurries the weekly look', () => {
+    const done = row({ status: 'Completed', latest_checked_at: ago(UPDATE_MAX_AGE_MS * 2) });
+    expect(dueForUpdate([done], NOW_MS, { force: true })).toEqual([]);
+  });
+  it('a finished show gaining a season is a grow (new season), and its status is never written', () => {
+    const r = row({ type: 'Series', status: 'Completed', last_known_latest_season: 3, last_known_latest_episode: 10 });
+    const p = planUpdate(r, detail({ source: 'tmdb' as never, last_aired: { season: 4, episode: 1, air_date: '2026-09-28' } }), NOW);
+    expect(p.grew).toBe(true);
+    expect(p.patch).toMatchObject({ last_known_latest_season: 4, last_known_latest_episode: 1, latest_changed_at: NOW });
+    expect(Object.keys(p.patch)).not.toContain('status');
+  });
+});
+
+// ---- item 4: batch when the edge has it -------------------------------------------
+describe('takeBatch', () => {
+  const checked = ago(UPDATE_MAX_AGE_MS + 1);
+  it('takes consecutive routine rows, stops at a first look, skips seen ones', () => {
+    const a = row({ latest_checked_at: checked }), b = row({ latest_checked_at: checked });
+    const first = row(), c = row({ latest_checked_at: checked });
+    expect(takeBatch([a, b, first, c], 0)).toEqual({ group: [a, b], next: 2 });
+    expect(takeBatch([a, b, c], 0, (r) => r.id === b.id).group).toEqual([a, c]);
+    expect(takeBatch([first, a], 0).group).toEqual([]);
+  });
+  it('at most 50 checks and 20 MangaUpdates a call', () => {
+    const many = Array.from({ length: 60 }, () => row({ latest_checked_at: checked }));
+    expect(takeBatch(many, 0).group).toHaveLength(50);
+    const mu = Array.from({ length: 30 }, () => row({ source: 'mangaupdates', latest_checked_at: checked }));
+    const out = takeBatch(mu, 0);
+    expect(out).toMatchObject({ next: 20 });
+    expect(out.group).toHaveLength(20);
+  });
+});
+
+describe('createUpdater with detail_batch', () => {
+  const checked = ago(UPDATE_MAX_AGE_MS + 1);
+  it('routine rechecks go in one call; first looks stay one by one; answers line up', async () => {
+    const first = row({ source_id: '1' });
+    const a = row({ source_id: '2', last_known_latest_chapter: 100, latest_checked_at: checked });
+    const b = row({ source_id: '3', last_known_latest_chapter: 100, latest_checked_at: checked });
+    const gone = row({ source_id: '4', last_known_latest_chapter: 100, latest_checked_at: checked });
+    const calls: string[][] = [];
+    const h = harness([first, a, b, gone], {
+      fetchDetailBatch: async (items) => {
+        calls.push(items.map((it) => it.id));
+        return items.map((it) => it.id === '4'
+          ? { state: 'not_found' as const, detail: null }
+          : { state: 'ok' as const, detail: detail({ latest_chapter: Number(it.id) + 100 }) });
+      },
+    });
+    const p = await h.updater.run();
+    expect(h.fetched).toEqual([1]); // the first look, singly
+    expect(calls).toEqual([['2', '3', '4']]);
+    expect(p).toMatchObject({ done: 4, grew: 2, failed: 1 });
+    expect(h.writes.find((w) => w.id === a.id)!.patch).toMatchObject({ last_known_latest_chapter: 102 });
+    expect(h.writes.find((w) => w.id === b.id)!.patch).toMatchObject({ last_known_latest_chapter: 103 });
+    expect(h.writes.find((w) => w.id === gone.id)).toBeUndefined();
+  });
+
+  it('an edge without detail_batch: one try, then one by one for the session', async () => {
+    const rows = [1, 2, 3].map((n) => row({ source_id: String(n), latest_checked_at: checked }));
+    let batchCalls = 0;
+    const h = harness(rows, { fetchDetailBatch: async () => { batchCalls++; return 'unsupported' as const; } });
+    expect(await h.updater.run()).toMatchObject({ done: 3, failed: 0 });
+    expect(batchCalls).toBe(1);
+    expect(h.fetched).toEqual([1, 2, 3]);
+    await h.updater.run({ force: true });
+    expect(batchCalls).toBe(1);
+  });
+
+  it('a batch call that fails is checked one by one this time, and batched again next time', async () => {
+    const rows = [1, 2].map((n) => row({ source_id: String(n), latest_checked_at: checked }));
+    let batchCalls = 0;
+    const h = harness(rows, { fetchDetailBatch: async () => { batchCalls++; return null; } });
+    await h.updater.run();
+    expect(h.fetched).toEqual([1, 2]);
+    await h.updater.run({ force: true });
+    expect(batchCalls).toBe(2);
+  });
+
+  it('a structured title reads its show\'s answer (the last of its checks)', async () => {
+    const st = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '7', structure_source: 'tmdb', structure_id: '70', last_known_latest_season: 1, last_known_latest_episode: 12, latest_checked_at: checked });
+    const other = row({ source_id: '8', last_known_latest_chapter: 10, latest_checked_at: checked });
+    const h = harness([st, other], {
+      fetchDetailBatch: async (items) => items.map((it) => ({ state: 'ok' as const, detail: it.source === 'tmdb'
+        ? detail({ source: 'tmdb' as never, last_aired: { season: 2, episode: 1, air_date: '2026-09-20' } })
+        : detail({ latest_chapter: 11 }) })),
+    });
+    await h.updater.run();
+    expect(h.writes.find((w) => w.id === st.id)!.patch).toMatchObject({ last_known_latest_season: 2, last_known_latest_episode: 1 });
   });
 });

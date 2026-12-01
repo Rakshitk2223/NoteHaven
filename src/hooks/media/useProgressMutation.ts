@@ -28,6 +28,7 @@ import {
   type ProgressPlan,
   type ProgressResult,
 } from '@/lib/media-progress-write';
+import { checkAfterWrite } from '@/lib/media-update';
 import type { MediaItem, MediaPages, ProgressField } from '@/components/media/types';
 
 export type { ProgressChange };
@@ -100,6 +101,10 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
           void queryClient.invalidateQueries({ queryKey: ['mediaRails'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['mediaItems'], refetchType: 'none' });
           void queryClient.invalidateQueries({ queryKey: ['mediaHistory'] });
+          // Logged past what the source said (S3 when it lists two): ask it now, never block.
+          if (out.confirmed && opts.kind !== 'undo') {
+            try { checkAfterWrite(item as unknown as Parameters<typeof checkAfterWrite>[0], out.confirmed); } catch { /* a check never fails a write */ }
+          }
         }
         return out.result;
       } catch (e) {
