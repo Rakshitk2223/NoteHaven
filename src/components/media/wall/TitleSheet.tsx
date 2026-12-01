@@ -34,7 +34,7 @@ import { pickCover } from '@/components/media/cover-row';
 import { copyCover, setCover } from '@/lib/media-cover';
 import { setCoverPinned } from '@/lib/media-link';
 import { undoBatch } from '@/lib/media-bulk';
-import { COPY_FAILURE_TEXT } from '@/lib/cover-copy';
+import { pickRefusalText } from '@/lib/cover-copy';
 
 interface TitleSheetProps {
   item: MediaItem | null;
@@ -139,16 +139,20 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   // A linked show whose seasons are still being read: no counter yet (never a big "0" that's about to change).
   const partsPending = watching && item.link_status === 'linked' && !hasParts && (show.isLoading || loadingSeasons);
 
-  /** "Use this poster on the wall": his cover pick (copy first, then pinned), with Undo. */
+  /** "Use this poster on the wall": his cover pick (copy first, then pinned), with Undo. Never silent. */
   const applyPoster = async (url: string) => {
-    const r = await pickCover(item as never, url, 'source', { copy: copyCover, setCover, setCoverPinned, undoBatch });
-    void qc.invalidateQueries({ queryKey: WALL_KEY });
-    if (r.ok === false) {
-      const why = r.reason.startsWith('copy:') ? COPY_FAILURE_TEXT[r.reason.slice(5) as keyof typeof COPY_FAILURE_TEXT] : 'It changed since you opened it.';
-      toast({ title: 'Poster not changed', description: why, variant: 'destructive' });
-      return;
+    try {
+      const r = await pickCover(item as never, url, 'source', { copy: copyCover, setCover, setCoverPinned, undoBatch });
+      void qc.invalidateQueries({ queryKey: WALL_KEY });
+      if (r.ok === false) {
+        toast({ title: 'Poster not changed', description: pickRefusalText(r.reason), variant: 'destructive' });
+        return;
+      }
+      toast({ title: 'Poster changed', description: item.title, action: <ToastAction altText="Undo" onClick={() => { void r.undo().then(() => qc.invalidateQueries({ queryKey: WALL_KEY })); }}>Undo</ToastAction> });
+    } catch (e) {
+      toast({ title: 'Poster not changed', description: navigator.onLine === false ? 'You’re offline. Try again when you’re back.' : 'The cover couldn’t be changed. Try again.', variant: 'destructive' });
+      console.warn('Cover pick failed:', e instanceof Error ? e.message : e);
     }
-    toast({ title: 'Poster changed', description: item.title, action: <ToastAction altText="Undo" onClick={() => { void r.undo().then(() => qc.invalidateQueries({ queryKey: WALL_KEY })); }}>Undo</ToastAction> });
   };
 
   const stepBtn = 'grid h-14 w-14 shrink-0 place-items-center rounded-2xl border text-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';

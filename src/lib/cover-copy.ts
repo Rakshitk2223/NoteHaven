@@ -35,9 +35,23 @@ export const COPY_FAILURE_TEXT: Record<CopyFailure, string> = {
   too_large: 'That image is too large.',
   fetch_failed: 'That image couldn’t be downloaded. Try again later.',
   not_owner: 'This title isn’t yours to change.',
-  daily_cap: 'Today’s cover-copy limit is reached. Try again tomorrow.',
+  daily_cap: 'Today’s cover limit is reached; try again tomorrow.',
   store_failed: 'The copy couldn’t be stored. Try again.',
   dns_failed: 'Couldn’t check that image’s address, so it wasn’t copied.',
-  busy: 'Cover copying is paused for today (daily limit reached). Try again tomorrow.',
+  busy: 'Today’s cover limit is reached; try again tomorrow.',
   not_enabled: 'Cover copying isn’t turned on for this account.',
 };
+
+/**
+ * Why a cover pick (Use this poster, Change cover…) didn't happen, in his words
+ * (pure). Never empty: an unknown reason still gets a sentence.
+ */
+export function pickRefusalText(reason: string | null | undefined): string {
+  const r = reason ?? '';
+  if (r.startsWith('copy:')) return COPY_FAILURE_TEXT[r.slice(5) as CopyFailure] ?? 'That cover couldn’t be copied. Try again.';
+  if (r === 'pinned') return 'It’s pinned: unpin it first.';
+  if (r === 'changed') return 'It changed since you opened it. Try again.';
+  if (r === 'rejected') return 'That image isn’t the right kind of art for this title.';
+  if (r === 'not-found') return 'That title isn’t in your library any more.';
+  return 'The cover couldn’t be changed. Try again.';
+}

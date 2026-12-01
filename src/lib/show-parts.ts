@@ -10,8 +10,8 @@
 // His part is the one his title is LINKED to (backend: AniList splits cours, so
 // counting seasons lands 18 of 72 shows on the wrong part), else the S-th
 // season (a TMDB-structured show). Without a stored key: a SEASON before his
-// part is implied done; a special / ONA / OVA / film never is; his part is at
-// his episode; nothing after him is implied. If his episode is more than his
+// part — any kind — is implied done ("Automatic": the watch order decides); a
+// stored 0 is "Skipped"; his part is at his episode; nothing after him is implied. If his episode is more than his
 // part has, it doesn't fit: show "Ep E" and imply nothing at all.
 // A stored 0 on a part before his = "skipped": it stays unwatched.
 
@@ -135,6 +135,9 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
   const fits = at >= 0 && (sorted[at].episodes == null || myEp <= sorted[at].episodes!);
   let n = 0;
 
+  // "Automatic" = the watch order decides: every part before his (any kind) reads Finished,
+  // when his part is a season or he has real progress in it (a not-started OVA entry implies nothing).
+  const implied = at >= 0 && fits && (kinds[at] === 'season' || myEp > 0);
   return sorted.map((p, i) => {
     const kind = kinds[i];
     const season = kind === 'season' ? ++n : null;
@@ -143,24 +146,20 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     const total = p.episodes ?? null;
     const isCursor = i === at;
     const before = at >= 0 && i < at;
+    const belowHisSeason = at < 0 && kind === 'season' && season! < mySeason; // ambiguous: seasons numbered below his
     let watched: number;
     if (has) watched = Math.max(0, Math.floor(stored![p.key]));
     else if (isCursor) watched = myEp;
-    // Only a SEASON before his part is implied done (never a film / special / OVA / ONA, never after him),
-    // and only when his part is itself a season (an entry for an OVA says nothing about the seasons).
-    else if (before && fits && kind === 'season' && kinds[at] === 'season') watched = total ?? 0;
-    // Ambiguous (no part for him): seasons numbered below HIS season are still behind him.
-    else if (at < 0 && kind === 'season' && season! < mySeason) watched = total ?? 0;
+    else if ((before && implied) || belowHisSeason) watched = total ?? 0;
     else watched = 0;
 
     let state: PartState;
     if (!released(p) && watched === 0) state = 'upcoming';
     else if (isCursor && !has) state = fits && total != null && watched >= total ? 'done' : 'current';
+    else if (has && watched === 0) state = 'skipped'; // he said so
     else if (total != null && total > 0 && watched >= total) state = 'done';
     else if (watched > 0) state = 'current';
-    else if (before && fits && (has || kind !== 'season')) state = 'skipped';
-    else if (before && fits && kind === 'season' && kinds[at] === 'season') state = 'done'; // implied, total unknown
-    else if (at < 0 && kind === 'season' && season! < mySeason) state = 'done';
+    else if ((before && implied) || belowHisSeason) state = 'done'; // implied, total unknown
     else state = 'available';
     return { ...p, kind, label, season, watched, state, stored: has };
   });
@@ -186,7 +185,8 @@ export function partsSummary(views: readonly PartView[]): string {
   for (const k of ['special', 'ona', 'ova', 'movie'] as const) if (count(k)) bits.push(word(k, count(k)));
   const list = bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}` : bits[0] ?? '';
   const skipped = views.filter((v) => v.state === 'skipped');
-  const skip = skipped.length === 1 ? ` You skipped the ${skipped[0].label.toLowerCase()}.` : skipped.length > 1 ? ` You skipped ${skipped.length}.` : '';
+  const nameOf = (v: PartView) => (v.kind === 'ova' || v.kind === 'ona' ? v.label : v.label.toLowerCase()); // OVA / ONA keep their capitals
+  const skip = skipped.length === 1 ? ` You skipped the ${nameOf(skipped[0])}.` : skipped.length > 1 ? ` You skipped ${skipped.length}.` : '';
   return list ? `${list[0].toUpperCase()}${list.slice(1)}.${skip}` : '';
 }
 

@@ -7,8 +7,8 @@ import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
 import { undoBatch } from '@/lib/media-bulk';
 import type { CoverOrigin } from '@/lib/cover-medium';
-import { copyCover, coverCandidates, setCover, type CopyFailure, type CoverOption } from '@/lib/media-cover';
-import { COPY_FAILURE_TEXT } from '@/lib/cover-copy';
+import { copyCover, coverCandidates, setCover, type CoverOption } from '@/lib/media-cover';
+import { pickRefusalText } from '@/lib/cover-copy';
 import { setCoverPinned } from '@/lib/media-link';
 import { coverRowOf, pickCover } from './cover-row';
 import { SOURCE_LABEL, type MediaSource } from '@/lib/media-sources';
@@ -75,11 +75,7 @@ export default function ChangeCover({ item, onOpenChange, onChanged }: {
       if (res.ok === false) {
         toast({
           title: 'Cover not changed',
-          description: res.reason.startsWith('copy:') ? COPY_FAILURE_TEXT[res.reason.slice(5) as CopyFailure] ?? 'That cover couldn’t be copied.'
-            : res.reason === 'pinned' ? 'It’s pinned: unpin it first.'
-            : res.reason === 'changed' ? 'It changed since you opened this. Try again.'
-            : res.reason === 'rejected' ? 'That image isn’t the right kind of art for this title.'
-            : 'This title couldn’t be found.',
+          description: pickRefusalText(res.reason),
           variant: 'destructive',
         });
         return;
@@ -99,7 +95,7 @@ export default function ChangeCover({ item, onOpenChange, onChanged }: {
         ),
       });
     } catch (e) {
-      toast({ title: 'Couldn’t change the cover', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
+      toast({ title: 'Couldn’t change the cover', description: navigator.onLine === false ? 'You’re offline. Try again when you’re back.' : 'The cover couldn’t be changed. Try again.', variant: 'destructive' });
     } finally {
       setSaving(null);
     }

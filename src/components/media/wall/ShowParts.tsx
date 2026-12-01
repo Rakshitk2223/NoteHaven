@@ -67,7 +67,10 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   // His season is more than the source lists; or it can't be placed on one part (the cours-split cases).
   const ahead = pastListedSeasons(views, cursor);
   const ambiguous = at < 0;
-  const summary = ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
+  // Counted only from the COMPLETE part list, so it never changes under him ("5 seasons and an OVA" →
+  // "6 seasons and 3 OVAs" as the walk fills in): until then it says the list is still loading.
+  const summary = !complete ? 'More parts loading…'
+    : ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
   const sel = views.find((v) => v.key === selected) ?? mine;
   // "Season 2", not "Season 2 · <Show> 2": a part's name only when it says something of its own.
   const showNames = [item.title, views[0]?.title ?? ''];

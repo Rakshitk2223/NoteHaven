@@ -78,3 +78,24 @@ describe('fixInChunks with E2', () => {
     expect(r.skipped).toEqual({ 3: 'copy:not_image' });
   });
 });
+
+describe('pickRefusalText: a refused cover pick is never silent', () => {
+  it('every copy refusal has its own plain sentence', async () => {
+    const { pickRefusalText, COPY_FAILURE_TEXT } = await import('@/lib/cover-copy');
+    expect(pickRefusalText('copy:daily_cap')).toBe('Today’s cover limit is reached; try again tomorrow.');
+    expect(pickRefusalText('copy:busy')).toBe('Today’s cover limit is reached; try again tomorrow.');
+    expect(pickRefusalText('copy:not_enabled')).toBe('Cover copying isn’t turned on for this account.');
+    expect(pickRefusalText('copy:unavailable')).toMatch(/isn’t available/);
+    expect(pickRefusalText('copy:fetch_failed')).toMatch(/couldn’t be downloaded/);
+    for (const reason of Object.keys(COPY_FAILURE_TEXT)) expect(pickRefusalText(`copy:${reason}`).length).toBeGreaterThan(10);
+    expect(pickRefusalText('copy:something_new')).toBe('That cover couldn’t be copied. Try again.');
+  });
+  it('the write refusals too, and anything unknown', async () => {
+    const { pickRefusalText } = await import('@/lib/cover-copy');
+    expect(pickRefusalText('pinned')).toBe('It’s pinned: unpin it first.');
+    expect(pickRefusalText('changed')).toMatch(/changed since/);
+    expect(pickRefusalText('rejected')).toMatch(/right kind of art/);
+    expect(pickRefusalText('not-found')).toMatch(/isn’t in your library/);
+    expect(pickRefusalText(undefined)).toBe('The cover couldn’t be changed. Try again.');
+  });
+});
