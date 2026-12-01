@@ -38,6 +38,7 @@ import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
 import { latestUndoableBatch, undoBatch } from '@/lib/media-bulk';
+import { undoCategoryRename } from '@/lib/media-categories';
 import {
   DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
@@ -192,6 +193,8 @@ export default function MediaNext() {
     if (!b) return;
     try {
       const u = await undoBatch(b.batch_id);
+      // A category rename: the category's own name goes back too.
+      if (b.kind === 'category' && await undoCategoryRename(b.batch_id)) void queryClient.invalidateQueries({ queryKey: ['mediaCategories'] });
       for (const key of [WALL_KEY[0], 'mediaBulkLatest', 'mediaHistory']) void queryClient.invalidateQueries({ queryKey: [key] });
       toast({ title: 'Undone', description: `${u.restored + u.removed} put back${u.skipped ? ` · ${u.skipped} changed since, left alone` : ''}` });
     } catch (e) {

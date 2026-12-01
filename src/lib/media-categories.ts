@@ -133,5 +133,40 @@ export async function renameCategory(
     await moveTitles(titles.map((row) => ({ row: { ...row, type: name }, to: c.name }))).catch(() => undefined);
     return { ok: false, message: isMissingSchema(error) ? 'Categories need the latest database update.' : error.message };
   }
+  rememberRename(moved.batchId, { id: c.id, from: c.name, to: name });
   return { ok: true, moved };
+}
+
+// ---------------------------------------------------------------------------
+// Undoing a rename: the titles (the journal) AND the category's own name
+// ---------------------------------------------------------------------------
+
+const RENAMES_KEY = 'notehaven.mediaCategoryRenames:v1';
+type RenameRecord = { id: number; from: string; to: string };
+
+function readRenames(): Record<string, RenameRecord> {
+  try { const v = JSON.parse(localStorage.getItem(RENAMES_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+function rememberRename(batchId: string, r: RenameRecord) {
+  if (!batchId) return;
+  try { localStorage.setItem(RENAMES_KEY, JSON.stringify({ ...readRenames(), [batchId]: r })); } catch { /* the titles' Undo still works */ }
+}
+
+/**
+ * After a category batch's titles were put back ("Undo last bulk change", or
+ * the rename toast): rename the category back too, guarded on the name it got.
+ * True when a name was restored; false when this batch wasn't a rename.
+ */
+export async function undoCategoryRename(batchId: string): Promise<boolean> {
+  const all = readRenames();
+  const r = all[batchId];
+  if (!r) return false;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.user) return false;
+  const { data, error } = await supabase.from('media_categories').update({ name: r.from } as never)
+    .eq('id', r.id).eq('user_id', session.user.id).eq('name', r.to).select('id');
+  if (error) return false;
+  delete all[batchId];
+  try { localStorage.setItem(RENAMES_KEY, JSON.stringify(all)); } catch { /* ignore */ }
+  return (data ?? []).length > 0;
 }

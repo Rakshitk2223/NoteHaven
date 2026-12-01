@@ -17,7 +17,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
-import { createCategory, deleteCategory, nameProblem, renameCategory, type MediaCategory } from '@/lib/media-categories';
+import { createCategory, deleteCategory, nameProblem, renameCategory, undoCategoryRename, type MediaCategory } from '@/lib/media-categories';
+import { undoBatch } from '@/lib/media-bulk';
+import { ToastAction } from '@/components/ui/toast';
 import type { TypeFamily, TypeKind } from '@/lib/media-types';
 import type { MediaItem } from '@/components/media/types';
 import { CATEGORIES_KEY, WALL_KEY } from '@/hooks/media/useWallLibrary';
@@ -82,7 +84,20 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated }
         const r = await renameCategory(editing, name, inIt, ownNames);
         if (r.ok === false) { toast({ title: 'Couldn’t rename it', description: r.message, variant: 'destructive' }); return; }
         refresh();
-        toast({ title: `Renamed to ${name.trim()}`, description: r.moved.moved ? `${r.moved.moved} titles moved. Undo last bulk change puts them back.` : undefined });
+        const batchId = r.moved.batchId;
+        toast({
+          title: `Renamed to ${name.trim()}`,
+          description: r.moved.moved ? `${r.moved.moved} title${r.moved.moved === 1 ? '' : 's'} moved with it.` : undefined,
+          action: batchId ? (
+            <ToastAction altText="Undo" onClick={() => {
+              void (async () => {
+                if (r.moved.moved) await undoBatch(batchId).catch(() => null);
+                await undoCategoryRename(batchId);
+                refresh();
+              })();
+            }}>Undo</ToastAction>
+          ) : undefined,
+        });
         onClose();
       }
     } finally {

@@ -294,3 +294,21 @@ describe('linkExisting ("Can’t update · tap to link")', () => {
     await settle();
   });
 });
+
+describe('a single link has its own Undo', () => {
+  it('linkExisting reports linked; undoLink runs the link’s own undo (cover included) and clears the job', async () => {
+    const undo = vi.fn(async () => true);
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: { description: 'd' }, undo });
+    expect(await m.linkExisting(77, '[audit] Mine', cand())).toEqual({ linked: true });
+    expect(m.canUndoLink(77)).toBe(true);
+    expect(await m.undoLink(77)).toBe(true);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(m.canUndoLink(77)).toBe(false);
+    expect(await m.undoLink(77)).toBe(false); // nothing left to undo
+  });
+  it('a failed link reports not linked (it shows on the poster with Retry)', async () => {
+    linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
+    expect(await m.linkExisting(78, '[audit] Mine', cand())).toEqual({ linked: false });
+    expect(m.getLinkJob(78)).toMatchObject({ state: 'failed' });
+  });
+});

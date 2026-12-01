@@ -102,16 +102,27 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const value = reading ? item.current_chapter ?? 0 : item.current_episode ?? 0;
   const season = item.current_season || 1;
 
-  const setStatus = async (status: string) => {
+  /** His status, guarded on the one he saw (compare-and-swap), with an Undo that is guarded the same way. */
+  const writeStatus = async (from: string, to: string): Promise<boolean> => {
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.user) return;
-    const prev = item.status;
-    qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status } : i)));
-    const { error } = await supabase.from('media_tracker').update({ status }).eq('id', item.id).eq('user_id', session.user.id);
-    if (error) {
-      qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: prev } : i)));
-      toast({ title: 'Couldn’t change the status', description: error.message, variant: 'destructive' });
+    if (!session?.user) return false;
+    qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: to } : i)));
+    const { data, error } = await supabase.from('media_tracker').update({ status: to }).eq('id', item.id).eq('user_id', session.user.id).eq('status', from).select('id');
+    if (error || !data?.length) {
+      qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: from } : i)));
+      void qc.invalidateQueries({ queryKey: WALL_KEY });
+      toast({ title: 'Couldn’t change the status', description: error?.message ?? 'It changed since.', variant: 'destructive' });
+      return false;
     }
+    return true;
+  };
+  const setStatus = async (status: string) => {
+    const prev = item.status;
+    if (status === prev || !(await writeStatus(prev, status))) return;
+    toast({
+      title: `${prev} → ${status}`, description: item.title,
+      action: <ToastAction altText="Undo" onClick={() => { void writeStatus(status, prev); }}>Undo</ToastAction>,
+    });
   };
 
   const parts = show.data?.parts ?? [];

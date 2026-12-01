@@ -111,13 +111,44 @@ const failureText = (reason: MediaLinkFailure, message?: string): string =>
  * seasons are in media_source_meta. Before migration 31 it quietly does nothing
  * (the title still links, with today's behaviour). Returns a message on failure.
  */
+/** Undo for the last link of each title made here (a single link has its own Undo). */
+const linkUndos = new Map<number, () => Promise<boolean>>();
+let structureUndo: (() => Promise<boolean>) | null = null;
+
 async function linkStructure(id: number, s: StructureLink | null | undefined): Promise<string | null> {
+  structureUndo = null;
   if (!s) return null;
   const r = await setStructure(id, s);
   if (r.ok === false) return r.reason === 'needs-migration' || r.reason === 'not-found' ? null : 'Couldn’t save the season list.';
+  structureUndo = r.undo;
   const d = await fetchSourceDetail(s.source, s.source_id, 'Series').catch(() => null);
   return d ? null : 'Couldn’t fetch the season list.';
 }
+
+/** Remember how to take this link off again: the structure first, then the link fields (cover included). */
+function keepUndo(id: number, linkUndo: () => Promise<boolean>) {
+  const st = structureUndo;
+  linkUndos.set(id, async () => {
+    if (st) await st().catch(() => false);
+    return linkUndo();
+  });
+}
+
+/**
+ * Take a link made here off again: link fields back to what they were (source,
+ * link status, cover and its pin), the structure link removed. False when
+ * there's nothing to undo or it changed since.
+ */
+export async function undoLink(id: number): Promise<boolean> {
+  const u = linkUndos.get(id);
+  if (!u) return false;
+  linkUndos.delete(id);
+  const ok = await u().catch(() => false);
+  setJob(id, null);
+  return ok;
+}
+
+export const canUndoLink = (id: number): boolean => linkUndos.has(id);
 
 async function runLink(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false) {
   const base = { id, title, candidate, ...(existing ? { existing: true } : {}) };
@@ -143,6 +174,7 @@ async function runLink(id: number, title: string, candidate: AddableCandidate, m
         return;
       }
       const shape = await linkStructure(id, candidate.structure);
+      keepUndo(id, r.undo);
       if (!r.detail || shape) {
         // Linked (id, cover from the search result) but a source didn't answer.
         setJob(id, { ...base, state: 'no-details', message: shape ?? 'Couldn’t fetch details.', at: Date.now() });
@@ -172,10 +204,12 @@ export function retryLink(id: number): Promise<void> {
  * progress are never touched (user-owned), and the cover follows the normal
  * rules (a pinned or good cover stays). The update pass then keeps it current.
  */
-export function linkExisting(id: number, title: string, candidate: AddableCandidate): Promise<void> {
+export async function linkExisting(id: number, title: string, candidate: AddableCandidate): Promise<{ linked: boolean }> {
   const j = getLinkJob(id);
-  if (j?.state === 'linking') return Promise.resolve();
-  return runLink(id, title, candidate, 'link', true);
+  if (j?.state === 'linking') return { linked: false };
+  await runLink(id, title, candidate, 'link', true);
+  const after = getLinkJob(id);
+  return { linked: canUndoLink(id) && (!after || after.state !== 'failed') };
 }
 
 /** Keep the title as it is (unlinked, or linked without details) and stop showing the job. */
@@ -285,4 +319,4 @@ export async function removeAdded(id: number): Promise<boolean> {
 }
 
 /** Tests only. */
-export function resetLinkJobs(): void { jobs = null; snapshot = new Map(); subs.clear(); linkedSubs.clear(); }
+export function resetLinkJobs(): void { jobs = null; snapshot = new Map(); subs.clear(); linkedSubs.clear(); linkUndos.clear(); }

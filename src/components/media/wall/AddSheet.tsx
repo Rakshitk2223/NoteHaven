@@ -48,7 +48,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
   const scoped = target ? searchScopeOf(target) : 'all';
   const searchable = scoped !== null;
   const box = useAddSearch(library, scoped ?? 'all');
-  const { addPicked, addBare, undo, linkTo } = useAddEntry();
+  const { addPicked, addBare, undo, linkTo, unlink } = useAddEntry();
   const [openParts, setOpenParts] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
@@ -67,6 +67,21 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
     return c.category ?? target ?? undefined;
   };
 
+  /** Link one of his titles; when it lands, say so with Undo (or point at the poster's Retry). */
+  const linkAndTell = (id: number, title: string, c: AddCandidate) => {
+    toast({ title: 'Linking…', description: `${title} → ${c.title}` });
+    void linkTo(id, title, c).then(({ linked }) => {
+      if (linked) {
+        toast({
+          title: 'Linked', description: `${title} updates from now on.`,
+          action: <ToastAction altText="Undo" onClick={() => { void unlink(id).then((ok) => { if (!ok) toast({ title: 'Couldn’t undo', description: 'It changed since.', variant: 'destructive' }); }); }}>Undo</ToastAction>,
+        });
+      } else {
+        toast({ title: 'Couldn’t link', description: `${title}: it shows on its poster with Retry.`, variant: 'destructive' });
+      }
+    });
+  };
+
   const pick = async (c: AddCandidate) => {
     if (c.inLibraryId != null) { onOpenTitle(c.inLibraryId); return; }
     const key = `${c.source}:${c.source_id}`;
@@ -75,14 +90,12 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
       // A same-named title of his that isn't linked: link THAT one, never add a duplicate.
       const mine = !linkItem && c.linkToId != null ? library.find((r) => r.id === c.linkToId) : null;
       if (mine) {
-        void linkTo(mine.id, mine.title, c);
-        toast({ title: 'Linking yours', description: `${mine.title} → ${c.title}. It updates from now on.` });
+        linkAndTell(mine.id, mine.title, c);
         onClose();
         return;
       }
       if (linkItem) {
-        void linkTo(linkItem.id, linkItem.title, c);
-        toast({ title: 'Linking', description: `${linkItem.title} → ${c.title}. It updates from now on.` });
+        linkAndTell(linkItem.id, linkItem.title, c);
         onClose();
         return;
       }

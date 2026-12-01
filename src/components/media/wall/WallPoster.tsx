@@ -3,7 +3,8 @@
 // "Can't update · Tap to link" marker, and − / +1. On a phone the buttons sit
 // under the poster (44px targets); from lg they appear over it on hover or focus.
 import { memo } from 'react';
-import { Link2, Minus, Play } from 'lucide-react';
+import { Link2, Loader2, Minus, Play, RotateCcw } from 'lucide-react';
+import { useLinkJob } from '@/hooks/media/useAddFlow';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import type { MediaItem } from '@/components/media/types';
@@ -30,6 +31,8 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
   const label = posterLabel(item);
   const bar = barPercent(item);
   const mode = posterControls(item, size === 'row' ? 'row' : 'wall');
+  // A link in flight or one that failed shows on the poster, never silently.
+  const job = useLinkJob(item.id);
   const atZero = ((item.current_chapter ?? 0) === 0 && (item.current_episode ?? 0) === 0);
 
   const controls = mode?.kind === 'start' ? (
@@ -67,7 +70,23 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
         {signal === 'returned' && (
           <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-accent-2 px-2 py-1 text-[10px] font-bold text-background">{growthLabel(item)}</span>
         )}
-        {canLink && (
+        {job && (
+          job.state === 'linking' ? (
+            <span className="absolute left-1.5 top-1.5 flex items-center gap-1.5 rounded-[9px] bg-background/85 px-2 py-1 text-[10px] font-semibold text-foreground">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Linking…
+            </span>
+          ) : (
+            <button type="button" onClick={() => void job.retry()} aria-label={`${job.state === 'failed' ? 'Couldn’t link' : 'No details yet for'} ${item.title}. Retry.`}
+              className="absolute left-1.5 top-1.5 flex items-center gap-1.5 rounded-[9px] border border-destructive/60 bg-background/90 py-1 pl-[7px] pr-[9px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <RotateCcw className="h-[13px] w-[13px] text-destructive" aria-hidden="true" />
+              <span aria-hidden="true" className="flex flex-col text-[10px] leading-tight">
+                <span className="font-bold text-destructive">{job.state === 'failed' ? 'Couldn’t link ' : 'No details yet '}</span>
+                <span className="font-medium text-destructive/85">Retry</span>
+              </span>
+            </button>
+          )
+        )}
+        {canLink && !job && (
           <button type="button" onClick={() => onLink(item)} aria-label={`Can’t update ${item.title}. Tap to link it.`}
             className="absolute left-1.5 top-1.5 flex items-center gap-1.5 rounded-[9px] border border-warning/70 bg-background/85 py-1 pl-[7px] pr-[9px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Link2 className="h-[13px] w-[13px] text-warning" aria-hidden="true" />
