@@ -201,3 +201,29 @@ describe('applyLinks (Approve for Link your library)', () => {
     expect(decided).toEqual([]);
   });
 });
+
+describe('a show proposal (anime via find): link and structure together', () => {
+  it('sets the structure right after the link, in the same journal entry; Undo takes both off', async () => {
+    tracker.set(5, base(5, { type: 'Anime', structure_source: null, structure_id: null }));
+    const structure = vi.fn(async (id: number, s: { source: string; source_id: string }) => {
+      tracker.set(id, { ...tracker.get(id)!, structure_source: s.source, structure_id: s.source_id });
+      return { ok: true as const, undo: async () => true };
+    });
+    const show = { source: 'anilist', source_id: '503', title: 'Show', cover: null, structure: { source: 'tmdb', source_id: '9000' } } as never;
+    const r = await applyLinks([{ mediaId: 5, candidate: show, expect: { title: '[audit] 5', type: 'Anime' }, keepCover: true }], { link: fakeLink as never, structure: structure as never });
+    expect(r.linked).toBe(1);
+    expect(structure).toHaveBeenCalledWith(5, { source: 'tmdb', source_id: '9000' });
+    expect(journal[0]).toMatchObject({ before: { structure_source: null, structure_id: null }, after: { structure_source: 'tmdb', structure_id: '9000', source_id: '7' } });
+    await undoBatch(r.batchId);
+    expect(tracker.get(5)).toMatchObject({ structure_source: null, structure_id: null, link_status: 'unlinked' });
+  });
+  it('a structure that can\'t be set (before migration 31) still links, without it', async () => {
+    tracker.set(6, base(6, { type: 'Anime' }));
+    const show = { source: 'anilist', source_id: '503', title: 'Show', cover: null, structure: { source: 'tmdb', source_id: '9000' } } as never;
+    const r = await applyLinks([{ mediaId: 6, candidate: show, expect: { title: '[audit] 6', type: 'Anime' } }], {
+      link: fakeLink as never, structure: (async () => ({ ok: false, reason: 'needs-migration' })) as never,
+    });
+    expect(r.linked).toBe(1);
+    expect(Object.keys(journal[0].after as Row)).not.toContain('structure_source');
+  });
+});

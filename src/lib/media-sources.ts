@@ -494,3 +494,20 @@ export const findSearch: TypelessSearchAdapter = {
 
 /** The adapter the add box uses: one find call, falling back to the per-family fan-out. */
 export const typelessSearch: TypelessSearchAdapter = findSearch;
+
+/** A find candidate as Link your library keeps it: a show row plus the part it links to. */
+export type ShowCandidate = Candidate & ShowExtras & { part_key?: string; part_title?: string };
+
+/**
+ * Anime for Link your library: ONE find call (family anime), so a show comes
+ * back as one row with its seasons attached instead of a row per AniList
+ * season. Null when find isn't there or the call failed: the caller searches
+ * the old way.
+ */
+export async function searchAnimeShows(q: string, opts: { limit?: number; signal?: AbortSignal } = {}): Promise<SearchResult | null> {
+  let out: LegOutcome | null = null;
+  await findSearch.search(q, ['anime'], { limit: opts.limit ?? 5, signal: opts.signal, onLeg: (_leg, o) => { out = o; } });
+  const o = out as LegOutcome | null;
+  if (!o || o.ok === false || findMissing) return null;
+  return { candidates: o.candidates.map((c) => ({ ...c, fit: typeFit(c, 'Anime') })), sources: o.sources };
+}

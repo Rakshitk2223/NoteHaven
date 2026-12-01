@@ -321,3 +321,44 @@ describe('createResolver', () => {
     }
   });
 });
+
+// ---- anime via find: one row per show, linked to the part that matches his season --------
+describe('anime titles propose the SHOW, linked to his season\'s part', () => {
+  const part = (id: string, order: number, title: string, format = 'TV') => ({ key: `anilist:${id}`, order, source: 'anilist', source_id: id, title, year: 2020 + order, episodes: 12, format, status: 'finished', cover: `art-${id}`, url: null });
+  // Seasons with their own names: a title search for the show's name only matches season 1's entry.
+  const show = cand('[audit] Sky Academy', {
+    source: 'anilist', source_id: '501', format: 'TV', medium: 'anime', country: 'JP', episodes: 12,
+    parts: [part('501', 1, '[audit] Sky Academy'), part('502', 2, '[audit] Second Year: Wind Trials'), part('509', 3, '[audit] Festival Night', 'SPECIAL'), part('503', 4, '[audit] The Sunken Archive')],
+    structure: { source: 'tmdb', source_id: '9000' },
+  } as Partial<Candidate>);
+
+  it('one find call per anime; the proposal links season 3\'s entry and keeps the show\'s name and structure', async () => {
+    const r = row('[audit] Sky Academy', { type: 'Anime' as TrackerType, current_chapter: null, current_episode: 5, current_season: 3 });
+    const comic = row('[audit] A Comic');
+    const shows: string[] = [];
+    const batched: string[][] = [];
+    const h = harness([r, comic], {
+      searchShows: async (q) => { shows.push(q); return ok([show], [{ source: 'anilist', state: 'ok', count: 1 }]); },
+      searchBatch: async (items) => { batched.push(items.map((i) => i.q)); return items.map(() => ok([cand('[audit] A Comic')])); },
+    });
+    await h.resolver.start();
+    expect(shows).toEqual(['[audit] Sky Academy']);
+    expect(batched).toEqual([['[audit] A Comic']]); // anime never rides the batch
+    const p = h.saved.find((x) => x.media_id === r.id)!;
+    expect(p.candidates[0]).toMatchObject({
+      title: '[audit] Sky Academy', source: 'anilist', source_id: '503', cover: 'art-503',
+      part_key: 'anilist:503', part_title: '[audit] The Sunken Archive', structure: { source: 'tmdb', source_id: '9000' },
+    });
+  });
+
+  it('no find on this edge: the anime title is searched the old way', async () => {
+    const r = row('[audit] Sky Academy', { type: 'Anime' as TrackerType, current_episode: 1, current_season: 1 });
+    const searched: string[] = [];
+    const h = harness([r], {
+      searchShows: async () => null,
+      search: async (q) => { searched.push(q); return ok([cand('[audit] Sky Academy', { medium: 'anime', format: 'TV' })]); },
+    });
+    await h.resolver.start();
+    expect(searched).toEqual(['[audit] Sky Academy']);
+  });
+});

@@ -28,9 +28,10 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { pickLink, sameWork } from '@/lib/media-match';
-import { isReadingType, isSearchable } from '@/lib/media-types';
+import { familyOf, isReadingType, isSearchable } from '@/lib/media-types';
 import { sourcesYielding } from '@/lib/source-yield';
-import { searchSources, searchSourcesBatch, typeFit, type Candidate, type SearchResult, type TrackerType } from '@/lib/media-sources';
+import { searchAnimeShows, searchSources, searchSourcesBatch, typeFit, type Candidate, type SearchResult, type TrackerType } from '@/lib/media-sources';
+import { showToPart } from '@/lib/media-match';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -48,6 +49,8 @@ export interface ResolveRow {
   type: TrackerType;
   current_chapter: number | null;
   current_episode: number | null;
+  /** His season: an anime show is linked to the part that matches it. */
+  current_season?: number | null;
   link_status: string | null;
   updated_at: string | null;
   last_activity_at: string | null;
@@ -115,6 +118,8 @@ export interface ResolverDeps {
   search: (q: string, type: TrackerType, opts: { limit: number; signal?: AbortSignal }) => Promise<SearchResult>;
   /** Many titles in one call (results line up with items), or null = not available: search one by one. */
   searchBatch?: (items: Array<{ q: string; type: TrackerType }>, opts: { limit: number }) => Promise<SearchResult[] | null>;
+  /** Anime: one find call (one row per show, seasons attached), or null = not available: the old search. */
+  searchShows?: (q: string, opts: { limit: number }) => Promise<SearchResult | null>;
   loadRows: () => Promise<ResolveRow[]>;
   loadProposals: () => Promise<ProposalRow[]>;
   /** media_ids that have a Tachimanga import-map entry (they go later in the queue). */
@@ -245,10 +250,11 @@ async function sessionUserId(): Promise<string> {
 const defaultDeps: ResolverDeps = {
   search: (q, type, opts) => searchSources(q, type, opts),
   searchBatch: (items, opts) => searchSourcesBatch(items, opts),
+  searchShows: (q, opts) => searchAnimeShows(q, opts),
   loadRows: async () => {
     const uid = await sessionUserId();
     return fetchAllRows<ResolveRow>(() => supabase.from('media_tracker')
-      .select('id, title, type, current_chapter, current_episode, link_status, updated_at, last_activity_at')
+      .select('id, title, type, current_chapter, current_episode, current_season, link_status, updated_at, last_activity_at')
       .eq('user_id', uid).order('id') as never);
   },
   loadProposals: async () => {
@@ -315,8 +321,11 @@ export function createResolver(
   opts: { paceMs?: number; backoffMs?: number; pollMs?: number; handoffMs?: number } = {},
 ): Resolver {
   const d: ResolverDeps = { ...defaultDeps, ...overrides };
+  /** An anime title, when find is available: searched as a show. */
+  const isShowRow = (r: ResolveRow) => !!d.searchShows && familyOf(r.type) === 'anime';
   // A test (or caller) that brings its own single search and no batch search gets single calls only.
   if (overrides.search && !overrides.searchBatch) d.searchBatch = undefined;
+  if (overrides.search && !overrides.searchShows) d.searchShows = undefined;
   const paceMs = opts.paceMs ?? RESOLVE_PACE_MS;
   const backoffMs = opts.backoffMs ?? RATE_LIMIT_BACKOFF_MS;
   const pollMs = opts.pollMs ?? 2000;
@@ -413,7 +422,10 @@ export function createResolver(
       const started = d.now();
       let result: SearchResult;
       try {
-        result = await d.search(row.title.slice(0, 200), row.type, { limit: CANDIDATE_LIMIT });
+        const shows = isShowRow(row) ? await d.searchShows!(row.title.slice(0, 200), { limit: CANDIDATE_LIMIT }).catch(() => null) : null;
+        result = shows
+          ? { ...shows, candidates: shows.candidates.map((c) => showToPart(c, row.current_season ?? null)) }
+          : await d.search(row.title.slice(0, 200), row.type, { limit: CANDIDATE_LIMIT });
       } catch {
         result = { candidates: [], sources: [] };
       }
@@ -442,8 +454,16 @@ export function createResolver(
 
     let batching = !!d.searchBatch;
     for (let i = 0; i < queue.length;) {
+      // An anime title asks find on its own (one row per show); the rest batch as before.
+      if (isShowRow(queue[i])) {
+        if (!(await attempt(queue[i], false))) return;
+        i += 1;
+        continue;
+      }
       if (batching) {
-        const rows = queue.slice(i, i + RESOLVE_BATCH);
+        let n = 0;
+        while (n < RESOLVE_BATCH && i + n < queue.length && !isShowRow(queue[i + n])) n += 1;
+        const rows = queue.slice(i, i + n);
         const r = await attemptBatch(rows);
         if (r === 'stop') return;
         if (r === 'unsupported') { batching = false; continue; }

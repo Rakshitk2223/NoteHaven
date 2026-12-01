@@ -288,3 +288,30 @@ export function findInLibrary(
   }
   return undefined;
 }
+
+// ---------------------------------------------------------------------------
+// A show row → the part his title should link to (Link your library, anime)
+// ---------------------------------------------------------------------------
+
+interface PartLike { key?: string; source: string; source_id: string; title: string; format: string | null; cover: string | null }
+const SEASON_FORMATS = new Set(['TV', 'TV SHORT']);
+
+/**
+ * A show row (find, with its parts) proposed for his title: linked to the part
+ * that matches HIS season (the S-th TV part; the last one when he's past what's
+ * listed), keeping the show's name for matching and its structure link. A row
+ * with no AniList parts is returned as it is (pure).
+ */
+export function showToPart<C extends { source: string; source_id: string; cover: string | null; parts?: PartLike[] }>(c: C, season: number | null): C & { part_key?: string; part_title?: string } {
+  const tv = (c.parts ?? []).filter((p) => p.source === 'anilist' && SEASON_FORMATS.has((p.format ?? '').toUpperCase().replace(/_/g, ' ')));
+  if (!tv.length) return c;
+  const p = tv[Math.min(Math.max(1, season ?? 1), tv.length) - 1];
+  return {
+    ...c,
+    source: 'anilist',
+    source_id: p.source_id,
+    cover: p.cover ?? c.cover,
+    part_key: p.key ?? `anilist:${p.source_id}`,
+    part_title: p.title,
+  };
+}

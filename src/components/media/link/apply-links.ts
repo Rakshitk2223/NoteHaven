@@ -11,9 +11,9 @@
 // are never touched.
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
-import { linkEntry, readLinkRows, type TrackerLinkRow } from '@/lib/media-link';
+import { linkEntry, readLinkRows, setStructure, type TrackerLinkRow } from '@/lib/media-link';
 import { newBatchId, restoreEntries, writeJournal, type JournalEntry } from '@/lib/media-bulk';
-import type { Candidate } from '@/lib/media-sources';
+import type { Candidate, StructureLink } from '@/lib/media-sources';
 import { workKey } from './link-data';
 
 export interface LinkApproval {
@@ -44,6 +44,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 export interface LinkDeps {
   link: typeof linkEntry;
+  /** A show proposal's structure link (seasons and airing), set right after the link. */
+  structure?: typeof setStructure;
 }
 
 /** Works (source:source_id) already linked to one of his titles. */
@@ -57,7 +59,7 @@ type Done = { entry: JournalEntry } | 'skipped' | 'failed';
 
 export async function applyLinks(
   items: LinkApproval[],
-  deps: LinkDeps = { link: linkEntry },
+  deps: LinkDeps = { link: linkEntry, structure: setStructure },
   onProgress?: (done: number, total: number) => void,
 ): Promise<LinkOutcome> {
   const { data: { session } } = await supabase.auth.getSession();
@@ -104,6 +106,16 @@ export async function applyLinks(
       // A cover this link changed is only undone while it's still unpinned: a pin
       // set since is his decision (without this, Undo put the old cover over it).
       if ('cover_image' in a) { a.cover_pinned = false; b.cover_pinned = before.cover_pinned ?? false; }
+      // A show (anime via find): its structure link goes in with the link, in the same journal
+      // entry, so Undo takes both off. Before migration 31 it's simply left out.
+      const st = (it.candidate as Candidate & { structure?: StructureLink | null }).structure;
+      if (st && deps.structure) {
+        const r = await deps.structure(it.mediaId, st).catch(() => null);
+        if (r && r.ok) {
+          b.structure_source = null; b.structure_id = null;
+          a.structure_source = st.source; a.structure_id = st.source_id;
+        }
+      }
       if (!Object.keys(a).length) return 'skipped';
       return { entry: { media_id: it.mediaId, op: 'update', before: b, after: a } };
     } catch (e) {
