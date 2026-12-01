@@ -20,7 +20,7 @@ import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
 import { originLabel } from '@/components/media/history-labels';
-import { checkTitleOnOpen } from '@/components/media/update-pass';
+import { checkTitleOnOpen, walkPartsOnOpen } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -71,6 +71,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const show = useShowParts(isWatchable(item ?? { type: '' }) ? (item as ShowItem | null) : null);
   const [partKey, setPartKey] = useState<string | null>(null);
   useEffect(() => { setPartKey(null); }, [id]);
+  // A linked show with no stored parts, or an unfinished walk: fetch them once (the update pass, under the lock).
+  const [askedParts, setAskedParts] = useState<number | null>(null);
+  const needsWalk = !!item && isWatchable(item) && item.link_status === 'linked' && show.isSuccess
+    && (!(show.data?.parts.length) || show.data?.complete === false);
+  useEffect(() => { if (needsWalk && id != null && walkPartsOnOpen(id)) setAskedParts(id); }, [needsWalk, id]);
   const history = useQuery({
     queryKey: ['mediaHistory', 'title', id],
     enabled: id != null,
@@ -111,6 +116,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
   const parts = show.data?.parts ?? [];
   const hasParts = watching && parts.length > 0;
+  const loadingSeasons = watching && !hasParts && askedParts === item.id && checking.has(item.id);
   const shownPart = hasParts && partKey ? parts.find((p) => p.key === partKey) ?? null : null;
 
   /** "Use this poster on the wall": his cover pick (copy first, then pinned), with Undo. */
@@ -183,6 +189,12 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           <ShowParts item={item as ShowItem} parts={parts} complete={show.data!.complete} busy={busy}
             onStep={(i, d) => onStep(i, d)} onSet={onSet} onUsePoster={(u) => void applyPoster(u)}
             selected={partKey} onSelect={setPartKey} />
+        )}
+
+        {loadingSeasons && (
+          <p className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the seasons…
+          </p>
         )}
 
         {(reading || watching) && !hasParts && (

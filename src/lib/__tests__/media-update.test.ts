@@ -497,3 +497,17 @@ describe('parts_stale', () => {
     expect(p).toMatchObject({ state: 'done', done: 2 });
   });
 });
+
+describe('walkPartsSoon (a show opened without its parts)', () => {
+  it('fetches the AniList entry\'s full detail at once, even for a structured show; then stops', async () => {
+    const fetched: string[] = [];
+    const st = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '71', structure_source: 'tmdb', structure_id: '700', latest_checked_at: NOW });
+    const tv = row({ type: 'Series', status: 'Watching', source: 'tvmaze', source_id: '9', structure_source: 'tmdb', structure_id: '800', latest_checked_at: NOW });
+    const h = harness([st, tv], { fetchDetail: async (s, id) => { fetched.push(`${s}:${id}`); return detail(); } });
+    h.updater.walkPartsSoon([st.id, tv.id]);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fetched).toEqual(['anilist:71', 'tmdb:800']);
+    expect(h.writes).toEqual([]); // a parts walk writes no latest: the edge stores the parts
+    expect(h.updater.getProgress()).toMatchObject({ state: 'done', urgent: [] });
+  });
+});

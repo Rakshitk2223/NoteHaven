@@ -39,3 +39,16 @@ export function checkTitleOnOpen(item: { id: number; type: string }): void {
     try { checkOnOpen(item as Parameters<typeof checkOnOpen>[0]); } catch { /* never in his way */ }
   });
 }
+
+const partsAsked = new Set<number>();
+/**
+ * A linked show opened with no stored parts (or an incomplete walk): ask the
+ * update pass for its full detail once this session (same lock, same yields);
+ * the edge stores the parts and watchTitleChecks re-reads them. True when asked now.
+ */
+export function walkPartsOnOpen(id: number): boolean {
+  if (partsAsked.has(id)) return false;
+  partsAsked.add(id);
+  void import('@/lib/media-update').then(({ getUpdater }) => getUpdater().walkPartsSoon([id])).catch(() => undefined);
+  return true;
+}

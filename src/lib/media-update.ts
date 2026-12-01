@@ -183,6 +183,16 @@ export function checksFor(row: UpdateRow): Array<{ source: MediaSource; id: stri
   return needsFirstLook(row) ? [primary, shape] : [shape];
 }
 
+/**
+ * Where a show's parts come from: its AniList entry (the franchise walk), else
+ * its structure show (TMDB seasons), else its primary link (pure).
+ */
+export function partsChecks(row: Pick<UpdateRow, 'source' | 'source_id' | 'structure_source' | 'structure_id'>): Array<{ source: MediaSource; id: string }> {
+  if (row.source === 'anilist' && row.source_id) return [{ source: 'anilist', id: row.source_id }];
+  if (row.structure_source && row.structure_id) return [{ source: row.structure_source as MediaSource, id: row.structure_id }];
+  return row.source && row.source_id ? [{ source: row.source as MediaSource, id: row.source_id }] : [];
+}
+
 /** Linked since its last check (or never checked): its details haven't been fetched yet. */
 export const needsFirstLook = (r: Pick<UpdateRow, 'latest_checked_at' | 'linked_at'>): boolean =>
   !r.latest_checked_at || (!!r.linked_at && Date.parse(r.linked_at) > Date.parse(r.latest_checked_at));
@@ -496,6 +506,8 @@ export interface LibraryUpdater {
    * front for this tab's next pass.
    */
   checkSoon(ids: number[]): void;
+  /** A show opened without its parts (or with an incomplete walk): fetch its full detail now, so the edge stores them. */
+  walkPartsSoon(ids: number[]): void;
   cancel(): void;
   getProgress(): UpdateProgress;
   subscribe(fn: (p: UpdateProgress) => void): () => void;
@@ -508,6 +520,8 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, current: null, urgent: [], waitingFor: null, message: null };
   /** checkSoon's queue, oldest first. */
   const urgent: number[] = [];
+  /** walkPartsSoon's queue (one full detail each). */
+  const partsQueue: number[] = [];
   const subs = new Set<(p: UpdateProgress) => void>();
   const emit = (patch: Partial<UpdateProgress>) => {
     progress = { ...progress, ...patch };
@@ -569,7 +583,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   async function walkParts(row: UpdateRow): Promise<void> {
     const started = d.now();
     emit({ current: row.id });
-    for (const c of checksFor(row).filter((c) => c.source === 'anilist')) {
+    for (const c of partsChecks(row)) {
       try { await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { /* tried again next pass */ }
     }
     emit({ current: null });
@@ -625,6 +639,13 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
         await checkRow(hot);
         continue;
       }
+      if (partsQueue.length) {
+        const id = partsQueue.shift()!;
+        emit({ urgent: [...urgent, ...partsQueue] });
+        const [row] = await d.loadRowsById([id]).catch(() => [] as UpdateRow[]);
+        if (checkable(row)) await walkParts(row);
+        continue;
+      }
       // Skip a row an urgent check already covered in this pass.
       while (i < rows.length && seen.has(rows[i].id)) { i += 1; emit({ done: progress.done + 1 }); }
       if (i >= rows.length) {
@@ -648,6 +669,13 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   return {
     async run(runOpts = {}) {
       return start(!!runOpts.force, !!runOpts.wait, false);
+    },
+    walkPartsSoon(ids) {
+      let added = false;
+      for (const id of ids) if (Number.isFinite(id) && !partsQueue.includes(id)) { partsQueue.push(id); added = true; }
+      if (!added) return;
+      emit({ urgent: [...urgent, ...partsQueue] });
+      if (!running) void start(false, false, true);
     },
     checkSoon(ids) {
       let added = false;
