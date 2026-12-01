@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, agoText, categoryChips, elsewhereText, filterOnChips, matchesElsewhere, followCategory, latestBy, foldTitle, recentStrip, savedWallFilter,
+  DEFAULT_WALL_FILTER, agoText, burstResult, categoryChips, elsewhereText, holdOrder, filterOnChips, matchesElsewhere, followCategory, latestBy, foldTitle, recentStrip, savedWallFilter,
   updateTruth, wallEmptyReason, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
@@ -174,6 +174,22 @@ describe('the wall search looks at the whole library', () => {
   it('nothing to offer without a search, or on All / All', () => {
     expect(matchesElsewhere(lib, f({ category: 'Manhwa' }), 3)).toBe(0);
     expect(matchesElsewhere(lib, f({ query: 'tower' }), 3)).toBe(0);
+  });
+});
+
+describe('fast taps: nothing moves under his thumb', () => {
+  it('while held, the wall keeps its order; new titles go after; titles that left the view drop out', () => {
+    const v = [{ id: 3 }, { id: 1 }, { id: 2 }];
+    expect(holdOrder(v, null)).toBe(v);
+    // he tapped 2: recently-updated would put it first; held, it stays last
+    expect(holdOrder([{ id: 2 }, { id: 3 }, { id: 1 }], [3, 1, 2]).map((x) => x.id)).toEqual([3, 1, 2]);
+    expect(holdOrder([{ id: 9 }, { id: 3 }, { id: 2 }], [3, 1, 2]).map((x) => x.id)).toEqual([3, 2, 9]);
+  });
+  it('a burst is one change, from where it started to where it is now', () => {
+    const first = { before: { current_chapter: 12 }, after: { current_chapter: 13 }, field: 'current_chapter' };
+    const third = { before: { current_chapter: 14 }, after: { current_chapter: 15 }, field: 'current_chapter' };
+    expect(burstResult(first, third)).toEqual({ before: { current_chapter: 12 }, after: { current_chapter: 15 }, field: 'current_chapter' });
+    expect(burstResult(null, third)).toBe(third);
   });
 });
 

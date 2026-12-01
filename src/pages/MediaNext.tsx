@@ -44,7 +44,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { undoCategoryRename } from '@/lib/media-categories';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, elsewhereText, filterOnChips, followCategory, matchesElsewhere, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, elsewhereText, holdOrder, filterOnChips, followCategory, matchesElsewhere, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -82,7 +82,9 @@ function useCheckingIds(): ReadonlySet<number> {
 
 export default function MediaNext() {
   const queryClient = useQueryClient();
-  const { toast } = useToast();
+  const { toast, toasts } = useToast();
+  const toastsNow = useRef(toasts);
+  toastsNow.current = toasts;
   const tabletUp = useMediaQuery('(min-width: 768px)');
   const { items, loaded: hasLoaded, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
   // His list is on screen (fresh, or the saved copy while offline): counts are true.
@@ -165,7 +167,7 @@ export default function MediaNext() {
   const openItem = useMemo(() => (openId == null ? null : items.find((i) => i.id === openId) ?? null), [items, openId]);
   const ownSelected = categories.find((c) => c.name.toLowerCase() === filter.category.toLowerCase()) ?? null;
   const unlinked = linkRun.unlinked;
-  useEffect(() => { setShown(PAGE); }, [filter]);
+  useEffect(() => { setShown(PAGE); setHeld(null); }, [filter]);
 
   // Deep link: /media?media=<id> (Calendar, the Dashboard's Media door) opens that title.
   const [params, setParams] = useSearchParams();
@@ -186,24 +188,57 @@ export default function MediaNext() {
     return () => io.disconnect();
   }, [shown, view.length]);
 
+  // Taps on one title in a burst are ONE toast that updates ("Ch 12 → 15"), and its Undo undoes the whole burst.
+  const bursts = useRef(new Map<number, { first: ProgressResult; last: number; handle: ReturnType<typeof toast> }>());
   const toastResult = useCallback((item: MediaItem, r: ProgressResult | null) => {
-    if (!r || JSON.stringify(r.before) === JSON.stringify(r.after)) return;
-    const pos = (p: ProgressResult['before']) => positionText(r.field, p, r.rolledOver, item.status);
-    toast({
-      title: `${pos(r.before)} → ${pos(r.after)}`,
+    if (!r) return;
+    const now = Date.now();
+    const b = bursts.current.get(item.id);
+    const live = b && now - b.last < TAP_PAUSE_MS + 2000 && toastsNow.current.some((t) => t.id === b.handle.id && t.open !== false) ? b : null;
+    const merged = burstResult(live?.first ?? null, r);
+    if (JSON.stringify(merged.before) === JSON.stringify(merged.after)) {
+      // +1 then −1: back where he started, nothing to undo.
+      if (live) { live.handle.dismiss(); bursts.current.delete(item.id); }
+      return;
+    }
+    const pos = (p: ProgressResult['before']) => positionText(merged.field, p, merged.rolledOver, item.status);
+    const props = {
+      title: `${pos(merged.before)} → ${pos(merged.after)}`,
       description: item.title,
-      action: <ToastAction altText="Undo" onClick={() => { void undo(item, r); }}>Undo</ToastAction>,
-    });
+      action: <ToastAction altText="Undo" onClick={() => { bursts.current.delete(item.id); void undo(item, merged); }}>Undo</ToastAction>,
+    };
+    if (live) {
+      live.handle.update({ ...props, id: live.handle.id, open: true });
+      live.last = now;
+    } else {
+      bursts.current.set(item.id, { first: r, last: now, handle: toast(props) });
+    }
   }, [toast, undo]);
+
+  // While he taps, the wall keeps its order (a +1 would fly the title to the top under his thumb);
+  // it re-sorts after a pause, a filter change or the next load.
+  const [held, setHeld] = useState<number[] | null>(null);
+  const viewNow = useRef<MediaItem[]>([]);
+  const heldTimer = useRef<number | undefined>(undefined);
+  const holdWall = useCallback(() => {
+    setHeld((h) => h ?? viewNow.current.map((i) => i.id));
+    window.clearTimeout(heldTimer.current);
+    heldTimer.current = window.setTimeout(() => setHeld(null), TAP_PAUSE_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(heldTimer.current), []);
+  viewNow.current = view;
+  const shownView = useMemo(() => holdOrder(view, held), [view, held]);
 
   const onStep = useCallback((item: MediaItem, delta: 1 | -1, field?: ProgressField) => {
     const f = field ?? progressFieldOf(item);
     if (!f) return;
+    holdWall();
     void apply(item, f, { delta }, { bounds: boundsFor(item, null) }).then((r) => toastResult(item, r));
-  }, [apply, toastResult]);
+  }, [apply, toastResult, holdWall]);
   const onSet = useCallback((item: MediaItem, patch: Partial<ProgressPosition>) => {
+    holdWall();
     void applyPatch(item, patch).then((r) => toastResult(item, r));
-  }, [applyPatch, toastResult]);
+  }, [applyPatch, toastResult, holdWall]);
   const onStart = useCallback((item: MediaItem) => {
     const s = item.last_known_latest_season;
     if (s) onSet(item, { current_season: s, current_episode: 1 });
@@ -424,7 +459,7 @@ export default function MediaNext() {
                 </p>
               )}
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
-                {view.slice(0, shown).map((item: WallRow) => (
+                {shownView.slice(0, shown).map((item: WallRow) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
                     canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
                     onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} />

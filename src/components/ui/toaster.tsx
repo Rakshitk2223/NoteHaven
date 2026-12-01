@@ -15,7 +15,8 @@ export function Toaster() {
     <ToastProvider>
       {toasts.map(function ({ id, title, description, action, ...props }) {
         return (
-          <Toast key={id} {...props}>
+          // Escape belongs to the sheet under the toast (keep-open.ts closes it), not to the toast.
+          <Toast key={id} {...props} onEscapeKeyDown={(e) => e.preventDefault()}>
             <div className="grid gap-1">
               {title && <ToastTitle>{title}</ToastTitle>}
               {description && (

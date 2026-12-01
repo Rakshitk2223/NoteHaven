@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, Link2, Minus, Play, Plus, RefreshCw, Upload } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { keepOpenOnToast } from './keep-open';
+import { closeOnEscapeOverToasts, keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
@@ -83,6 +83,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const [walkFailed, setWalkFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   useEffect(() => { setEditing(false); }, [id]);
+  // Escape still closes the sheet while an Undo toast is up.
+  useEffect(() => (id == null ? undefined : closeOnEscapeOverToasts(onClose)), [id, onClose]);
   useEffect(() => { setWalkFailed(false); return id == null ? undefined : watchWalkFailed(id, setWalkFailed); }, [id]);
   const retryWalk = () => { if (id == null) return; setWalkFailed(false); setAskedParts(id); retryPartsWalk(id); };
   const history = useQuery({

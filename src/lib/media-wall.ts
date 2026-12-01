@@ -316,3 +316,28 @@ export function latestBy(i: { type: string; reader_latest_chapter?: number | nul
   if (reader != null && (source == null || reader > source)) return 'the import';
   return source != null ? 'the source' : null;
 }
+
+// ---------------------------------------------------------------------------
+// Fast taps: nothing moves under his thumb
+// ---------------------------------------------------------------------------
+
+/**
+ * While he's tapping, the wall keeps the order it had when he started (a +1
+ * makes a title "recently updated", which would fly it to the top): titles in
+ * the held order first, then anything new in the view's own order. The page
+ * re-sorts on the next load or after a pause.
+ */
+export function holdOrder<T extends { id: number }>(view: readonly T[], held: readonly number[] | null): T[] {
+  if (!held) return view as T[];
+  const at = new Map(held.map((id, i) => [id, i]));
+  const kept = view.filter((v) => at.has(v.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  return [...kept, ...view.filter((v) => !at.has(v.id))];
+}
+
+/** A burst of taps on one title is ONE change: from where the burst started to where it is now (Undo undoes all of it). */
+export function burstResult<R extends { before: unknown }>(first: R | null, latest: R): R {
+  return first ? { ...latest, before: first.before } : latest;
+}
+
+/** How long after his last tap the wall may re-sort, and a burst's toast keeps growing. */
+export const TAP_PAUSE_MS = 4000;
