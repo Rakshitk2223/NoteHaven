@@ -6,7 +6,7 @@ import { Check, ChevronRight, MonitorPlay } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
-import { numLabel } from '@/components/media/progress-view';
+import { progressText } from '@/components/media/wall/wall-view';
 import { progressFieldOf, type MediaItem } from '@/components/media/types';
 import type { StripEntry } from '@/lib/media-wall';
 import type { ProgressResult } from '@/hooks/media/useProgressMutation';
@@ -19,12 +19,12 @@ const unit = (i: MediaItem, n: number) => (isChapters(i) ? `Ch ${n}` : `Episode 
 /** What the small poster says: "Ch 19 · 2 new", "New season", or just where he is. */
 function miniLabel({ item, reason }: StripEntry<MediaItem>, short = false): string {
   const behind = behindOf(item);
-  if (behind && behind > 0) return short ? `${behind} new` : `${numLabel(item)} · ${behind} new`;
+  if (behind && behind > 0) return short || !progressText(item) ? `${behind} new` : `${progressText(item)} · ${behind} new`;
   if (reason === 'returned') {
     if (isChapters(item)) return 'New chapters';
     return (item.last_known_latest_season ?? 0) > (item.current_season ?? 0) ? 'New season' : 'New episodes';
   }
-  return numLabel(item);
+  return progressText(item);
 }
 
 function heroLine(item: MediaItem): string {
@@ -32,7 +32,9 @@ function heroLine(item: MediaItem): string {
   if (!field) return item.type;
   const latest = caughtUpTarget(item);
   if (isChapters(item)) return `You’re on ${item.current_chapter ?? 0}${latest ? ` · ${latest} is out` : ''}`;
-  return `You’re on ${numLabel(item)}${latest ? ` · E${latest} is out` : ''}`;
+  const where = progressText(item);
+  if (!where) return latest ? `E${latest} is out` : item.type;
+  return `You’re on ${where}${latest ? ` · E${latest} is out` : ''}`;
 }
 
 /** A stored cover, or a letter tile when there's none or it won't load. */

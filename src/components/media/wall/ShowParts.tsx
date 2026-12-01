@@ -30,6 +30,7 @@ import {
 import type { ProgressPosition } from '@/lib/media-progress';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import type { ShowItem } from '@/hooks/media/useShowParts';
+import { isPlanTo } from './wall-view';
 
 const ASKED_KEY = 'notehaven.mediaRelinkAsked:v1';
 const asked = (id: number): boolean => { try { return (JSON.parse(localStorage.getItem(ASKED_KEY) ?? '[]') as number[]).includes(id); } catch { return false; } };
@@ -160,7 +161,14 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
       )}
 
       <div className="flex flex-col gap-1">
-        <h3 className="text-xl font-bold text-foreground">{mine ? `${mine.label} · ${episodeLine(mine, ep)}` : `Season ${item.current_season ?? 1} · ${episodeLine(null, ep)}`}</h3>
+        <h3 className="text-xl font-bold text-foreground">
+          {/* Never more than his data says: a season with no episode reads "Season 6" (Plan-to: "· not started"). */}
+          {(() => {
+            const head = mine ? mine.label : `Season ${item.current_season ?? 1}`;
+            if (ep > 0) return `${head} · ${episodeLine(mine, ep)}`;
+            return isPlanTo(item.status) ? `${head} · not started` : head;
+          })()}
+        </h3>
         {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
         {ahead && <p className="text-sm text-muted-foreground">The source doesn’t list this season yet. You added it, so nothing is blocked.</p>}
         {ambiguous && views.length > 0 && <p className="text-sm font-medium text-foreground">Pick the part you’re on</p>}
@@ -171,7 +179,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
           <Minus className="h-5 w-5" />
         </button>
         <span className={cn(stepBtn, 'border-border-strong bg-secondary text-foreground')}>
-          {mine && mine.kind !== 'season' ? mine.label : `S${item.current_season ?? 1}`} · {ep > 0 ? `E${ep}` : 'not started'}
+          {mine && mine.kind !== 'season' ? mine.label : `S${item.current_season ?? 1}`}{ep > 0 ? ` · E${ep}` : isPlanTo(item.status) ? ' · not started' : ''}
         </span>
         {atEnd && next ? (
           <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" disabled={busy || !!working} onClick={() => void moveTo(next, 1)}>

@@ -41,6 +41,8 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
     if (running || !queue.length || !gate.check()) return;
     setRunning(true);
     setResult(null);
+    // The counter starts at this run's own size ("0 of 5" for Try 5 first), not the whole library.
+    setProgress({ total: limit ? Math.min(limit, queue.length) : queue.length, done: 0, moved: 0, skipped: 0 });
     stop.current = false;
     holdReload('media-cover-move', true);
     try {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, suspectLink } from '@/components/media/wall/wall-view';
+import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -91,9 +91,10 @@ describe('growthLabel (a comic never says season)', () => {
 
 describe('Not started', () => {
   it('never E0 / Ch 0', () => {
-    expect(posterLabel(item({ current_chapter: 0 })).main).toBe('Not started');
-    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 1 })).main).toBe('Not started');
-    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 2 })).main).toBe('Season 2 · not started');
+    expect(posterLabel(item({ status: 'Plan to Read', current_chapter: 0 })).main).toBe('Not started');
+    expect(posterLabel(item({ current_chapter: 0 })).main).toBe(''); // Reading, nothing logged: no claim
+    expect(posterLabel(item({ type: 'Anime', status: 'Plan to Watch', current_episode: 0, current_season: 1 })).main).toBe('Not started');
+    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 2 })).main).toBe('Season 2');
   });
 });
 
@@ -110,13 +111,49 @@ describe('suspectLink (73 against a source that lists 13)', () => {
 describe('positionText (toasts never say E0)', () => {
   const pos = (s: number | null, e: number | null, c: number | null = null) => ({ current_season: s, current_episode: e, current_chapter: c });
   it('episode 0 is not started; other positions as before', () => {
-    expect(positionText('current_episode', pos(2, 0), true)).toBe('Season 2 · not started');
-    expect(positionText('current_episode', pos(1, 0), false)).toBe('Not started');
+    expect(positionText('current_episode', pos(2, 0), true)).toBe('Season 2');
+    expect(positionText('current_episode', pos(2, 0), true, 'Plan to Watch')).toBe('Season 2 · not started');
+    expect(positionText('current_episode', pos(1, 0), false, 'Plan to Watch')).toBe('Not started');
     expect(positionText('current_episode', pos(2, 4), false)).toBe('S2 · E4');
     expect(positionText('current_episode', pos(1, 4), false)).toBe('E4');
     expect(positionText('current_episode', pos(1, 4), true)).toBe('S1 · E4');
-    expect(positionText('current_chapter', pos(null, null, 0), false)).toBe('Not started');
+    expect(positionText('current_chapter', pos(null, null, 0), false, 'Plan to Read')).toBe('Not started');
+    expect(positionText('current_chapter', pos(null, null, 0), false, 'Reading')).toBe('Nothing logged');
     expect(positionText('current_chapter', pos(null, null, 12), false)).toBe('Ch 12');
     expect(positionText('current_season', pos(3, 0), false)).toBe('Season 3');
+  });
+});
+
+describe('progressText: never more than his data says', () => {
+  const show = (status: string, current_season: number | null, current_episode: number | null) => progressText({ type: 'Series', status, current_season, current_episode, current_chapter: null } as never);
+  const comic = (status: string, current_chapter: number | null) => progressText({ type: 'Manhwa', status, current_chapter, current_season: null, current_episode: null } as never);
+  const cases: Array<[string, string, string, string]> = [
+    // status,          season only,               nothing,        season + episode
+    ['Watching',       'Season 6',                '',             'S6 · E3'],
+    ['Completed',      'Season 6',                'Completed',    'S6 · E3'],
+    ['On Hold',        'Season 6',                'On hold',      'S6 · E3'],
+    ['Dropped',        'Season 6',                'Dropped',      'S6 · E3'],
+    ['Plan to Watch',  'Season 6 · not started',  'Not started',  'S6 · E3'],
+  ];
+  for (const [status, seasonOnly, nothing, both] of cases) {
+    it(`${status}: season only / nothing / season + episode`, () => {
+      expect(show(status, 6, 0)).toBe(seasonOnly);
+      expect(show(status, 6, null)).toBe(seasonOnly);
+      expect(show(status, null, null)).toBe(nothing);
+      expect(show(status, 6, 3)).toBe(both);
+    });
+  }
+  it('season 1 with an episode reads E5; season 1 alone reads Season 1 (Plan-to: Not started)', () => {
+    expect(show('Watching', 1, 5)).toBe('E5');
+    expect(show('Watching', 1, 0)).toBe('Season 1');
+    expect(show('Plan to Watch', 1, 0)).toBe('Not started');
+  });
+  it('comics: a chapter, or his status when none', () => {
+    expect(comic('Reading', 134)).toBe('Ch 134');
+    expect(comic('Reading', 0)).toBe('');
+    expect(comic('Completed', null)).toBe('Completed');
+    expect(comic('On Hold', 0)).toBe('On hold');
+    expect(comic('Dropped', null)).toBe('Dropped');
+    expect(comic('Plan to Read', 0)).toBe('Not started');
   });
 });

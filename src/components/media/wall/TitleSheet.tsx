@@ -25,7 +25,7 @@ import { checkTitleOnOpen, walkPartsOnOpen } from '@/components/media/update-pas
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, heroActions, posterLabel, suspectLink } from './wall-view';
+import { barPercent, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { failedText } from '@/hooks/media/progress-runner';
 import { ShowParts } from './ShowParts';
@@ -232,7 +232,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
         {(reading || watching) && !hasParts && (
           <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center justify-between text-sm">
-              <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : value === 0 ? `Season ${season} · not started` : `Season ${season} · Episode`}</span>
+              <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : value === 0 ? (isPlanTo(item.status) ? `Season ${season} · not started` : `Season ${season}`) : `Season ${season} · Episode`}</span>
               {label.extra && (
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-2">
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent-2" />

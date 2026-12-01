@@ -27,20 +27,46 @@ export function newSeasonOf(item: MediaItem): number | null {
   return latest != null && latest > mine ? latest : null;
 }
 
-/** Nothing logged yet: "Not started", never "E0" / "Ch 0". */
-const notStarted = (item: MediaItem) =>
-  (isReadable(item) && (item.current_chapter ?? 0) === 0)
-  || (isWatchable(item) && (item.current_episode ?? 0) === 0 && (item.current_season ?? 1) <= 1);
+const PLAN_TO = new Set(['Plan to Watch', 'Plan to Read']);
+export const isPlanTo = (status: string | null | undefined): boolean => PLAN_TO.has(status ?? '');
+
+/** With nothing logged, the label follows his status; only a Plan-to title reads "Not started". */
+function statusWord(status: string | null | undefined): string {
+  if (isPlanTo(status)) return 'Not started';
+  if (status === 'Completed') return 'Completed';
+  if (status === 'On Hold') return 'On hold';
+  if (status === 'Dropped') return 'Dropped';
+  return ''; // Watching / Reading with nothing logged: no progress text at all
+}
+
+type ProgressFields = Pick<MediaItem, 'type' | 'status' | 'current_season' | 'current_episode' | 'current_chapter'>;
+
+/**
+ * Where he is, never more than his data says (pure). Many entries were kept the
+ * sticky-note way: a season with no episode, or nothing on a finished show.
+ *   chapter / episode logged     → "Ch 134", "S4 · E20", "E5"
+ *   a season, no episode         → "Season 6" (Plan-to: "Season 6 · not started")
+ *   nothing logged               → his status: Completed / On hold / Dropped / "" (Watching, Reading);
+ *                                  only a Plan-to title reads "Not started"
+ */
+export function progressText(i: ProgressFields): string {
+  if (isReadable(i)) return (i.current_chapter ?? 0) > 0 ? `Ch ${i.current_chapter}` : statusWord(i.status);
+  if (isWatchable(i)) {
+    const ep = i.current_episode ?? 0;
+    const season = i.current_season ?? null;
+    if (ep > 0) return season && season > 1 ? `S${season} · E${ep}` : `E${ep}`;
+    if (season != null && season >= 1) return isPlanTo(i.status) ? (season > 1 ? `Season ${season} · not started` : 'Not started') : `Season ${season}`;
+    return statusWord(i.status);
+  }
+  return statusWord(i.status);
+}
 
 export function posterLabel(item: MediaItem): PosterLabel {
   const season = newSeasonOf(item);
   if (item.status === 'Completed') {
     return { main: 'Completed', extra: season ? `S${season} out` : extraFor(item) };
   }
-  const main = notStarted(item) ? 'Not started'
-    // A later season he hasn't started: "Season 2 · not started", never "S2 · E0".
-    : isWatchable(item) && (item.current_episode ?? 0) === 0 ? `Season ${item.current_season ?? 1} · not started`
-    : numLabel(item);
+  const main = progressText(item);
   if (season) return { main: main || 'Not started', extra: `S${season} out` };
   return { main, extra: extraFor(item) };
 }
@@ -140,18 +166,18 @@ export function suspectLink(item: MediaItem): boolean {
 }
 
 /**
- * A position in a toast ("Ch 12 → Ch 13", "S2 · E4 → S2 · E5"): episode 0 reads
- * "Not started" / "Season 2 · not started", never "E0" (pure).
+ * A position in a toast ("Ch 12 → Ch 13", "S2 · E4 → S2 · E5"), by the same rule
+ * as progressText: never "E0", and never more than the data says (pure).
  */
 export function positionText(
   field: 'current_chapter' | 'current_episode' | 'current_season',
   p: { current_season: number | null; current_episode: number | null; current_chapter: number | null },
   showSeason: boolean,
+  status?: string | null,
 ): string {
-  if (field === 'current_chapter') return (p.current_chapter ?? 0) > 0 ? `Ch ${p.current_chapter}` : 'Not started';
-  const season = p.current_season ?? 1;
-  if (field === 'current_season') return `Season ${season}`;
-  const ep = p.current_episode ?? 0;
-  if (ep <= 0) return season > 1 ? `Season ${season} · not started` : 'Not started';
-  return `${season > 1 || showSeason ? `S${season} · ` : ''}E${ep}`;
+  if (field === 'current_season') return `Season ${p.current_season ?? 1}`;
+  const type = field === 'current_chapter' ? 'Manga' : 'Series';
+  const text = progressText({ type, status: status ?? 'Watching', ...p } as ProgressFields);
+  if (field === 'current_episode' && showSeason && (p.current_episode ?? 0) > 0 && (p.current_season ?? 1) <= 1) return `S${p.current_season ?? 1} · E${p.current_episode}`;
+  return text || 'Nothing logged';
 }

@@ -170,7 +170,7 @@ export default function MediaNext() {
 
   const toastResult = useCallback((item: MediaItem, r: ProgressResult | null) => {
     if (!r || JSON.stringify(r.before) === JSON.stringify(r.after)) return;
-    const pos = (p: ProgressResult['before']) => positionText(r.field, p, r.rolledOver);
+    const pos = (p: ProgressResult['before']) => positionText(r.field, p, r.rolledOver, item.status);
     toast({
       title: `${pos(r.before)} → ${pos(r.after)}`,
       description: item.title,
