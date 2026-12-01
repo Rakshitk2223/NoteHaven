@@ -167,7 +167,7 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated }
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              {inIt.length ? `${inIt.length} title${inIt.length === 1 ? '' : 's'} move with the new name (undoable).` : 'No titles in it yet.'}
+              {inIt.length ? (inIt.length === 1 ? '1 title moves with the new name (undoable).' : `${inIt.length} titles move with the new name (undoable).`) : 'No titles in it yet.'}
             </p>
           )}
 
