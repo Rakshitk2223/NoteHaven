@@ -203,16 +203,13 @@ const Dashboard = () => {
       // batch and leave every widget blank. Each widget now degrades alone.
       // Everything runs in one wave — stats/tags/renewals/ledger used to be
       // awaited one after another, adding four sequential round trips.
+      // Only what the Launcher shows. The folded widgets' own data (media list,
+      // prompts, pinned, stats, tags) loads when "More" opens: fetchWidgetExtras.
       const [
         tasksResult,
         notesResult,
-        mediaResult,
-        promptsResult,
-        pinnedResult,
         countdownResult,
         birthdaysResult,
-        statsResult,
-        tagsResult,
         renewalsResult,
         ledgerResult,
         dueTasksResult,
@@ -220,13 +217,8 @@ const Dashboard = () => {
       ] = await Promise.allSettled([
         fetchPendingTasks(userId),
         fetchRecentNotes(userId),
-        fetchWatchingMedia(userId),
-        fetchFavoritePrompts(userId),
-        fetchPinnedItems(userId),
         fetchCountdowns(userId),
         fetchBirthdays(userId),
-        fetchStats(userId),
-        fetchUserTags(),
         getUpcomingRenewals(30),
         fetchLedgerSummary(),
         fetchDueTasks(userId),
@@ -252,13 +244,8 @@ const Dashboard = () => {
       setTasks(tasksData);
       setDueTasks(dueTasksData);
       setNotes(value(notesResult, 'notes', [] as Note[]));
-      setMedia(value(mediaResult, 'media', [] as MediaItem[]));
-      setPrompts(value(promptsResult, 'prompts', [] as Prompt[]));
-      setPinnedItems(value(pinnedResult, 'pinned items', [] as PinnedItem[]));
       setCountdowns(countdownsData);
       setBirthdays(birthdaysData);
-      setStats(value(statsResult, 'stats', { prompts: 0, media: 0, tasks: 0, completedTasks: 0, notes: 0 }));
-      setTags(value(tagsResult, 'tags', [] as Tag[]));
       setRenewals(renewalsData);
       setLedgerData(ledgerResult.status === 'fulfilled' ? ledgerResult.value : null);
 
@@ -268,10 +255,9 @@ const Dashboard = () => {
 
       // Only shout if the whole page is useless; individual gaps are logged above.
       const failures = [
-        tasksResult, notesResult, mediaResult, promptsResult, pinnedResult,
-        countdownResult, birthdaysResult, statsResult
+        tasksResult, notesResult, countdownResult, birthdaysResult, dueTasksResult
       ].filter((r) => r.status === 'rejected');
-      if (failures.length === 8) {
+      if (failures.length === 5) {
         throw failures[0].status === 'rejected' ? failures[0].reason : new Error('Load failed');
       }
     } catch (error) {
@@ -290,6 +276,46 @@ const Dashboard = () => {
   useEffect(() => {
     fetchDashboardData();
   }, [fetchDashboardData]);
+
+  // The folded widgets' data: fetched once, the first time "More" opens.
+  const [extrasLoading, setExtrasLoading] = useState(false);
+  const extrasLoadedRef = useRef(false);
+  const fetchWidgetExtras = useCallback(async () => {
+    if (extrasLoadedRef.current) return;
+    extrasLoadedRef.current = true;
+    setExtrasLoading(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const userId = session?.user?.id;
+      if (!userId) throw new Error('User not authenticated');
+      const [mediaResult, promptsResult, pinnedResult, statsResult, tagsResult] = await Promise.allSettled([
+        fetchWatchingMedia(userId),
+        fetchFavoritePrompts(userId),
+        fetchPinnedItems(userId),
+        fetchStats(userId),
+        fetchUserTags()
+      ]);
+      const value = <T,>(r: PromiseSettledResult<T>, label: string, fallback: T): T => {
+        if (r.status === 'fulfilled') return r.value;
+        console.error(`Dashboard: failed to load ${label}`, r.reason);
+        return fallback;
+      };
+      setMedia(value(mediaResult, 'media', [] as MediaItem[]));
+      setPrompts(value(promptsResult, 'prompts', [] as Prompt[]));
+      setPinnedItems(value(pinnedResult, 'pinned items', [] as PinnedItem[]));
+      setStats(value(statsResult, 'stats', { prompts: 0, media: 0, tasks: 0, completedTasks: 0, notes: 0 }));
+      setTags(value(tagsResult, 'tags', [] as Tag[]));
+    } catch (error) {
+      extrasLoadedRef.current = false; // let the next open try again
+      console.error('Dashboard: failed to load widget extras', error);
+    } finally {
+      setExtrasLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (moreOpen) void fetchWidgetExtras();
+  }, [moreOpen, fetchWidgetExtras]);
 
   useEffect(() => {
     const initWidgets = async () => {
@@ -712,7 +738,7 @@ const Dashboard = () => {
   const renderWidget = (widget: DashboardWidget) => {
     const commonProps = {
       widget,
-      isLoading: loading
+      isLoading: loading || extrasLoading
     };
 
     switch (widget.type) {
@@ -970,7 +996,8 @@ const Dashboard = () => {
       <div className="space-y-4 lg:space-y-5">
         <JumpBar />
         <MediaDoor />
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-5">
+        {/* minmax(0,…) tracks: a long command must truncate, never widen the page. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-5">
           <PinnedCommands />
           <NotesDoor note={notes[0]} loading={loading} />
         </div>

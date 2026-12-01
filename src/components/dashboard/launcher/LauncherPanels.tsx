@@ -7,7 +7,13 @@ import { Check, ChevronRight, Copy, FileText, Library, PenLine, Plus, Search, ty
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
-import { usePinnedCommands } from './useLauncherData';
+import { useLauncherCommands, type LauncherCommandsKind } from './useLauncherData';
+
+const KIND_LABEL: Record<LauncherCommandsKind, string> = {
+  pinned: 'commands you pinned',
+  favourite: 'your favourite commands',
+  recent: 'recent commands',
+};
 
 export function JumpBar() {
   return (
@@ -28,7 +34,8 @@ const panel = 'rounded-2xl bg-secondary/55 p-4 lg:p-6';
 export function PinnedCommands() {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { data, isLoading, isError } = usePinnedCommands();
+  const { data: result, isLoading, isError } = useLauncherCommands();
+  const data = result?.items;
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
   const copy = async (id: number, label: string, command: string) => {
@@ -47,7 +54,7 @@ export function PinnedCommands() {
       <header className="mb-3 flex items-center gap-2 px-1">
         <Library className="h-4 w-4 text-muted-foreground" aria-hidden />
         <h3 className="text-sm font-bold text-foreground lg:text-[15px]">Library</h3>
-        <span className="hidden flex-1 text-sm text-muted-foreground sm:inline">· commands you pinned</span>
+        <span className="flex-1 truncate text-sm text-muted-foreground">· {KIND_LABEL[result?.kind ?? 'pinned']}</span>
         <button
           type="button"
           onClick={() => navigate('/library?tab=commands')}
@@ -61,9 +68,10 @@ export function PinnedCommands() {
         <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="loading-shimmer h-14 rounded-xl" />)}</div>
       ) : isError || !data?.length ? (
         <div className="rounded-xl bg-background/35 p-4 text-sm text-muted-foreground">
-          {isError ? 'Commands didn’t load.' : 'Pin a command in Library and it shows up here, one tap to copy.'}
+          {isError ? 'Commands didn’t load.' : 'No commands yet. Add one in Library and it shows up here, one tap to copy.'}
         </div>
       ) : (
+        <>
         <ul className="space-y-2">
           {data.map((c) => (
             <li key={c.id} className="flex min-h-16 items-center gap-3 rounded-xl bg-background/35 py-2 pl-4 pr-2 lg:min-h-14">
@@ -83,6 +91,10 @@ export function PinnedCommands() {
             </li>
           ))}
         </ul>
+        {result?.kind !== 'pinned' && (
+          <p className="mt-2.5 px-1 text-xs text-muted-foreground/80">Pin a command in Library to keep it here.</p>
+        )}
+        </>
       )}
     </section>
   );
