@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, PencilLine, Plus, RotateCcw, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { ToastAction } from '@/components/ui/toast';
@@ -141,7 +142,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
+      <DialogContent {...keepOpenOnToast}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">{heading}</DialogTitle>
         <DialogDescription className="sr-only">
           {linkItem ? 'Pick the work this title is, so it updates by itself.' : 'Search the sources, or save it as typed.'}

@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, Link2, Minus, Play, Plus, RefreshCw, Upload } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
@@ -148,7 +149,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
+      <DialogContent {...keepOpenOnToast}>
         <div className="flex gap-4 pr-10">
           <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl ring-1 ring-border sm:w-28">
             <CoverArt src={shownPart?.cover ?? item.cover_image} title={item.title} initials={1} letterClassName="text-4xl" />

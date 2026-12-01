@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, ImageDown, Loader2, Square } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { holdReload } from '@/lib/app-update';
 import { coverMoveQueue, runCoverMove, type CoverMoveOutcome, type CoverMoveProgress, type CoverMoveRow } from '@/lib/cover-move';
@@ -70,7 +71,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !running) onClose(); }}>
-      <DialogContent>
+      <DialogContent {...keepOpenOnToast}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">Move covers to my storage</DialogTitle>
         <DialogDescription>
           {queue.length

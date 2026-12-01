@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Loader2, MoveRight } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/components/ui/use-toast';
@@ -80,7 +81,7 @@ export function MoveSheet({ library, onClose }: { library: MediaItem[]; onClose:
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent>
+      <DialogContent {...keepOpenOnToast}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">Suggested moves</DialogTitle>
         <DialogDescription>From what each title’s source says, never its name. Only linked titles. Nothing moves until you tick it; “Leave as is” stops asking.</DialogDescription>
         {facts.isLoading ? (

@@ -7,6 +7,7 @@
 import { useRef } from 'react';
 import { Check, FileUp, Loader2, Lock, Undo2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
@@ -30,7 +31,7 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
-      <DialogContent>
+      <DialogContent {...keepOpenOnToast}>
         {p.kind === 'idle' || p.kind === 'error' || p.kind === 'parsing' ? (
           <>
             <DialogTitle className="pr-12 text-xl font-bold text-foreground">Reader import</DialogTitle>

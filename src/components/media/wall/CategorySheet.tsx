@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -121,7 +122,7 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated }
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent>
+      <DialogContent {...keepOpenOnToast}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">{editing ? `Edit ${editing.name}` : 'New category'}</DialogTitle>
         <DialogDescription className="sr-only">Name it, say how it counts, and where its details come from.</DialogDescription>
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (!problem && name.trim()) void save(); }}>
