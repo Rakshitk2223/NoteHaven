@@ -385,3 +385,12 @@ describe('mergeWorks (comics: one row per work)', () => {
     expect(out.map((x) => [x.source_id, x.inLibraryId])).toEqual([['al', 9], ['md', undefined]]);
   });
 });
+
+describe('close matches in the add box', () => {
+  it('a close match keeps its flag through to the result (the sheet lists it apart)', () => {
+    const h = harness();
+    h.s.setQuery('nrauto'); h.flush();
+    h.leg('anime').answer(ok([{ ...cand({ source: 'anilist', source_id: '20', title: 'Naruto', medium: 'anime', format: 'TV' }), close: true } as never], [['anilist', 'ok']]));
+    expect(h.s.getState().results[0]).toMatchObject({ title: 'Naruto', close: true });
+  });
+});

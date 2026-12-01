@@ -105,6 +105,12 @@ describe('fromFind', () => {
     // no TMDB twin: parts, no structure
     expect(fromFind({ ...row, also: undefined })).not.toHaveProperty('structure');
   });
+  it('a close match from the relaxed search becomes close: true (match is the resolver\'s score)', () => {
+    const out = fromFind(fc({ source: 'anilist', source_id: '9', title: '[audit] Nrauto', leg: 'anime', medium: 'anime', match: 'close' }));
+    expect(out).toMatchObject({ close: true });
+    expect(out).not.toHaveProperty('match');
+    expect(fromFind(fc({ source: 'anilist', source_id: '9', leg: 'anime', medium: 'anime' }))).not.toHaveProperty('close');
+  });
   it('a TMDB anime show with no parts is a plain TMDB pick (no structure needed)', () => {
     expect(fromFind(fc({ source: 'tmdb', source_id: '5', medium: 'anime', leg: 'anime' }))).toMatchObject({ source: 'tmdb', source_id: '5' });
     expect(fromFind(fc({ source: 'tmdb', source_id: '5', medium: 'anime', leg: 'anime' }))).not.toHaveProperty('structure');

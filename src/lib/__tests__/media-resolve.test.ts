@@ -362,3 +362,13 @@ describe('anime titles propose the SHOW, linked to his season\'s part', () => {
     expect(searched).toEqual(['[audit] Sky Academy']);
   });
 });
+
+describe('close matches (the edge\'s relaxed search)', () => {
+  it('a confident-looking close match is never auto: it waits for his pick', () => {
+    const r = row('[audit] Lightning Cat');
+    const exact = classify(r, ok([cand('[audit] Lightning Cat')]));
+    expect(exact.band).toBe('auto');
+    const close = classify(r, ok([{ ...cand('[audit] Lightning Cat'), close: true } as Candidate]));
+    expect(close.band).toBe('review');
+  });
+});

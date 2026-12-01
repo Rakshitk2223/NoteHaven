@@ -134,7 +134,9 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
 
   const failed = box.lanes.filter((l) => l.status === 'busy' || l.status === 'down' || l.status === 'timeout');
   const searching = box.phase === 'searching';
-  const results = useMemo(() => box.groups.filter((g) => g.results.length), [box.groups]);
+  // Close matches (the edge's relaxed search: a typo, a half-remembered title) go last, under their own heading.
+  const results = useMemo(() => box.groups.filter((g) => g.results.length)
+    .map((g) => ({ ...g, results: [...g.results.filter((c) => !c.close), ...g.results.filter((c) => c.close)] })), [box.groups]);
   const heading = linkItem ? `Link ${linkItem.title}` : target ? `Add to ${target}` : 'Add a title';
 
   return (
@@ -182,11 +184,13 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
               {results.map((g) => (
                 <section key={g.family} aria-label={GROUP_LABEL[g.family]} className="flex flex-col gap-2">
                   {(results.length > 1 || !narrowed) && <h3 className="text-xs font-semibold uppercase tracking-wide text-faint">{GROUP_LABEL[g.family]}</h3>}
-                  {g.results.map((c) => {
+                  {g.results.map((c, idx) => {
                     const key = `${c.source}:${c.source_id}`;
                     const partsOpen = openParts === key;
+                    const firstClose = !!c.close && !g.results[idx - 1]?.close;
                     return (
                       <div key={key} className="flex flex-col gap-2">
+                        {firstClose && <p className="mt-1 text-xs font-medium text-muted-foreground">Close matches for what you typed</p>}
                         <div className={cn('flex items-center gap-3 rounded-xl p-2', c.inLibraryId != null && 'border border-primary/40 bg-primary/10')}>
                           <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-card">
                             <CoverArt src={c.cover} title={c.title} initials={1} letterClassName="text-lg" lazy />

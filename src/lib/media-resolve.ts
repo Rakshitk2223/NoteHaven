@@ -155,7 +155,10 @@ export function classify(
   result: SearchResult,
 ): { band: Exclude<ProposalBand, 'duplicate'>; candidates: ProposalCandidate[] } {
   const withFit = result.candidates.map((c) => ({ ...c, fit: typeFit(c, row.type) }));
-  const { band, ranked } = pickLink({ title: row.title, type: row.type, progress: progressOf(row) }, withFit);
+  const picked = pickLink({ title: row.title, type: row.type, progress: progressOf(row) }, withFit);
+  const { ranked } = picked;
+  // A close match (the edge's relaxed search: a typo, a half-remembered title) is never certain: he picks.
+  const band = picked.band === 'auto' && (ranked[0] as { close?: boolean } | undefined)?.close ? 'review' : picked.band;
   const distinct: ProposalCandidate[] = [];
   for (const c of ranked) {
     if (distinct.length === 3) break;

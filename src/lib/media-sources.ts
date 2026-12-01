@@ -311,6 +311,8 @@ export interface ShowExtras {
   seasons?: number;
   /** A collapsed show's parts (seasons, specials, films), for "N parts inside". */
   parts?: FindPart[];
+  /** A close match from the edge's relaxed search: shown apart, never linked or proposed as certain. */
+  close?: boolean;
 }
 
 export interface TypelessSearchAdapter {
@@ -376,7 +378,10 @@ export type FindCandidate = Omit<Candidate, 'fit'> & {
   parts_total?: number | null;
   /** The same show listed by another source, merged into this row. */
   also?: Array<{ source: MediaSource; source_id: string }>;
+  /** 'close': from the edge's relaxed second search (a typo, a half-remembered title): never an exact match. */
+  match?: 'close';
 };
+/** On the client a close match is `close: true` (`match` is the resolver's numeric score). */
 type FindSource = { source: MediaSource; state: SourceState; count: number; reason?: string; retry_after?: number };
 type FindBody = {
   action?: string; cached?: boolean; retry_after?: number;
@@ -391,7 +396,8 @@ type FindBody = {
  * link will actually save: the first season's cover, else the show's poster.
  */
 export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras {
-  const { leg: _leg, kind: _kind, parts, parts_seen: _seen, parts_total: _total, also, ...base } = c;
+  const { leg: _leg, kind: _kind, parts, parts_seen: _seen, parts_total: _total, also, match, ...rest } = c;
+  const base = match === 'close' ? { ...rest, close: true } : rest;
   const first = parts?.find((p) => p.source === 'anilist') ?? parts?.[0];
   if (!first || !parts?.length) return base;
   if (c.source !== 'tmdb') {
