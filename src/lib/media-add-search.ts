@@ -481,3 +481,21 @@ export function linkModeRows(groups: readonly ResultGroup[], linkType: string): 
     .filter((g) => g.results.length);
   return { best: best ? plain(best) : null, groups: rest };
 }
+
+const SCOPE_WORDS: Record<SearchFamily, string> = { comic: 'comics', anime: 'anime', screen: 'TV and films' };
+
+/**
+ * The Add sheet's one line under its heading: where a pick lands, what's being
+ * searched, and the one switch ("Search every kind" / "Only anime"). `own` is
+ * the category's own scope (searchScopeOf), null when nothing searches it.
+ */
+export function addScopeLine(target: string | null, scope: SearchScope, own: SearchScope | null):
+  { adds: string; searching: string; switchTo: SearchScope | null; switchLabel: string | null } {
+  if (!target) return { adds: 'Adds to the category each result shows', searching: 'Searching every kind', switchTo: null, switchLabel: null };
+  if (!own) return { adds: `Adds to ${target}`, searching: 'Nothing to search for this category: saved as you type it', switchTo: null, switchLabel: null };
+  if (own === 'all') return { adds: `Adds to ${target}`, searching: 'Searching every kind', switchTo: null, switchLabel: null };
+  if (scope === 'all') {
+    return { adds: `Adds to ${target} when it fits, else where the result says`, searching: 'Searching every kind', switchTo: own, switchLabel: `Only ${SCOPE_WORDS[own]}` };
+  }
+  return { adds: `Adds to ${target}`, searching: `Searching ${SCOPE_WORDS[scope as SearchFamily] ?? 'every kind'} only`, switchTo: 'all', switchLabel: 'Search every kind' };
+}

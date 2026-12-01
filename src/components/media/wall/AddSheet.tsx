@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
 import { landingCategory, searchScopeOf } from '@/lib/media-types';
-import { enterAction, linkModeRows, orderResults, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
+import { addScopeLine, enterAction, linkModeRows, orderResults, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, showFacts } from '@/lib/show-parts';
 import type { MediaItem } from '@/components/media/types';
@@ -206,9 +206,24 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent {...keepOpenOnToast}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">{heading}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {linkItem ? 'Pick the work this title is, so it updates by itself.' : 'Search the sources, or save it as typed.'}
-        </DialogDescription>
+        {linkItem ? (
+          <DialogDescription className="sr-only">Pick the work this title is, so it updates by itself.</DialogDescription>
+        ) : (() => {
+          // Where a pick lands and what's searched, in words, with the one switch.
+          const line = addScopeLine(target, box.scope, target ? searchScopeOf(target) : null);
+          return (
+            <DialogDescription asChild>
+              <div className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                <span className="font-semibold text-foreground">{line.adds}</span>
+                <span aria-hidden="true">·</span>
+                <span>{line.searching}</span>
+                {line.switchTo && (
+                  <Button type="button" variant="link" className="h-10 px-1 text-sm" onClick={() => box.setScope(line.switchTo!)}>{line.switchLabel}</Button>
+                )}
+              </div>
+            </DialogDescription>
+          );
+        })()}
 
         <form onSubmit={(e) => {
           e.preventDefault();
@@ -223,9 +238,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
             aria-label="Title" autoComplete="off" spellCheck={false} enterKeyHint="search"
             className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none" />
-          {searchable && (
-            <ScopePill scope={box.scope} target={target} onChange={(s: SearchScope) => box.setScope(s)} />
-          )}
+
         </form>
 
         <div className="flex max-h-[60dvh] flex-col gap-3 overflow-y-auto">
@@ -296,16 +309,4 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   );
 }
 
-function ScopePill({ scope, target, onChange }: { scope: SearchScope; target: string | null; onChange: (s: SearchScope) => void }) {
-  const own = target ? searchScopeOf(target) : null;
-  const label = scope === 'all' ? 'All kinds' : target && own === scope ? target : GROUP_LABEL[scope];
-  const next: SearchScope = scope === 'all' ? (own && own !== 'all' ? own : 'all') : 'all';
-  if (next === scope) return <span className="shrink-0 rounded-lg border border-border bg-secondary px-2.5 py-1.5 text-xs font-semibold text-foreground">{label}</span>;
-  return (
-    <button type="button" onClick={() => onChange(next)} aria-label={`Searching ${label}. Switch to ${next === 'all' ? 'all kinds' : target}`}
-      className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border bg-secondary px-2.5 text-xs font-semibold text-foreground">
-      {label} <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-    </button>
-  );
-}
 
