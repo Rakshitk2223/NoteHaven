@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, categoryChips, foldTitle, recentStrip, wallView, type WallFilter, type WallItem,
+  DEFAULT_WALL_FILTER, agoText, categoryChips, foldTitle, recentStrip, updateTruth, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
 afterEach(() => setCustomTypes([]));
@@ -121,5 +121,49 @@ describe('speed', () => {
     const t = performance.now();
     for (const q of ['t', 'ti', 'tit', 'titl', 'title', 'title n', 'title nu', 'title 14']) wallView(lib, f({ query: q }));
     expect(performance.now() - t).toBeLessThan(250);
+  });
+});
+
+describe('a finished title that came back', () => {
+  it('is "returned" (Start S4), leads the strip with the new ones, and needs to be behind', () => {
+    const back = item('[audit] Returning Show', { type: 'Series', status: 'Completed', latest_changed_at: day(2) });
+    const fresh = item('[audit] Fresh', { latest_changed_at: day(1) });
+    const parked = item('[audit] On Hold', { status: 'On Hold', latest_changed_at: day(1) });
+    const old = item('[audit] Came Back Long Ago', { status: 'Completed', latest_changed_at: day(30) });
+    const strip = recentStrip([old, parked, back, fresh], { now: NOW });
+    expect(strip.filter((s) => s.reason !== 'recent').map((s) => [s.item.title, s.reason])).toEqual([
+      ['[audit] Fresh', 'new'], ['[audit] Returning Show', 'returned'],
+    ]);
+    expect(wallSignal(back, { now: NOW })).toBe('returned');
+    expect(wallSignal(back, { now: NOW, behindOf: () => 0 })).toBeNull();
+    expect(wallSignal(parked, { now: NOW })).toBeNull();
+    expect(wallSignal(old, { now: NOW })).toBeNull();
+  });
+  it('nothing grew and nothing touched: an empty strip (no empty row)', () => {
+    // never touched, nothing new: not "recent" either, so the page renders no row at all
+    expect(recentStrip([item('[audit] Quiet', { updated_at: null, created_at: day(400) })], { now: NOW })).toEqual([]);
+    expect(recentStrip([], { now: NOW })).toEqual([]);
+  });
+});
+
+describe('updateTruth (item 5)', () => {
+  const linked = { link_status: 'linked' };
+  it('says plainly why a title does or does not update', () => {
+    setCustomTypes([{ name: 'Novel', kind: 'chapters', family: 'novel' }]);
+    expect(updateTruth(item('[audit] N', { type: 'Novel' }), { now: NOW })).toMatchObject({ kind: 'by-name', canLink: false });
+    expect(updateTruth(item('[audit] U'), { now: NOW })).toMatchObject({ kind: 'unlinked', text: 'Can’t update · tap to link', canLink: true });
+    expect(updateTruth(item('[audit] P', linked), { now: NOW })).toMatchObject({ kind: 'pending', text: 'Not checked yet' });
+    expect(updateTruth(item('[audit] D', { ...linked, status: 'Dropped', latest_checked_at: day(1) }), { now: NOW }).kind).toBe('dropped');
+    expect(updateTruth(item('[audit] M', { ...linked, type: 'Movie', status: 'Completed' }), { now: NOW }).kind).toBe('one-shot');
+    const c = item('[audit] C', { ...linked, latest_checked_at: new Date(NOW - 3 * 3600_000).toISOString() });
+    expect(updateTruth(c, { now: NOW })).toMatchObject({ kind: 'checked', text: 'Checked 3 h ago' });
+    expect(updateTruth(c, { now: NOW, checking: new Set([c.id]) })).toMatchObject({ kind: 'checking', text: 'Checking the source now' });
+  });
+  it('agoText', () => {
+    expect(agoText(NOW - 20_000, NOW)).toBe('just now');
+    expect(agoText(NOW - 12 * 60_000, NOW)).toBe('12 min ago');
+    expect(agoText(NOW - 30 * 3600_000, NOW)).toBe('yesterday');
+    expect(agoText(NOW - 9 * 86400_000, NOW)).toBe('9 d ago');
+    expect(agoText(NOW + 5000, NOW)).toBe('just now');
   });
 });

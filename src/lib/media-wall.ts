@@ -9,7 +9,7 @@
 //
 // "N behind" needs source meta the page holds, so it comes in through ctx.
 
-import { typeNames } from '@/lib/media-types';
+import { isReadingType, isSearchable, isWatchingType, typeNames } from '@/lib/media-types';
 
 /** The fields the wall reads (MediaItem fits). */
 export interface WallItem {
@@ -21,6 +21,9 @@ export interface WallItem {
   updated_at?: string | null;
   last_activity_at?: string | null;
   latest_changed_at?: string | null;
+  /** For updateTruth (item 5). */
+  link_status?: string | null;
+  latest_checked_at?: string | null;
 }
 
 export type WallStatus = 'all' | 'active' | 'planned' | 'completed' | 'on-hold' | 'dropped';
@@ -127,20 +130,37 @@ export function wallView<T extends WallItem>(items: readonly T[], f: WallFilter,
 export const RECENT_STRIP_MAX = 12;
 export const NEW_WINDOW_MS = 7 * 24 * 3600_000;
 
-export interface StripEntry<T> { item: T; reason: 'new' | 'recent' }
+/**
+ * new       he follows it (Reading / Watching) and new chapters / episodes are out
+ * returned  he finished it and it came back (a new season, new chapters): "Start S4"
+ * recent    he touched it lately
+ */
+export type StripReason = 'new' | 'returned' | 'recent';
+export interface StripEntry<T> { item: T; reason: StripReason }
+
+/** "Grew in the last week" for one title: what the poster's marker and the strip both read. */
+export function wallSignal(i: WallItem, ctx: WallContext = {}): 'new' | 'returned' | null {
+  const now = ctx.now ?? Date.now();
+  if (ms(i.latest_changed_at) <= now - NEW_WINDOW_MS) return null;
+  if ((ctx.behindOf?.(i) ?? 1) <= 0) return null;
+  if (STATUS_SET.active.has(i.status)) return 'new';
+  if (i.status === 'Completed') return 'returned';
+  return null;
+}
 
 /**
- * The strip on top of the wall. First: titles he follows (Reading / Watching)
- * whose latest grew in the last week and that he's behind on, newest first.
- * Then the titles he touched most recently. No title twice; parked and planned
- * titles only get in by his own recent activity.
+ * The strip on top of the wall ("New for you"). First: what grew in the last
+ * week that he follows or had finished (a returning show), newest first. Then
+ * the titles he touched most recently. No title twice; parked and planned
+ * titles only get in by his own recent activity. Empty when nothing is real:
+ * the page then renders no row at all.
  */
 export function recentStrip<T extends WallItem>(items: readonly T[], ctx: WallContext = {}, max = RECENT_STRIP_MAX): StripEntry<T>[] {
   const now = ctx.now ?? Date.now();
+  const signal = new Map<number, 'new' | 'returned'>();
+  for (const i of items) { const s = wallSignal(i, { ...ctx, now }); if (s) signal.set(i.id, s); }
   const fresh = items
-    .filter((i) => STATUS_SET.active.has(i.status)
-      && ms(i.latest_changed_at) > now - NEW_WINDOW_MS
-      && (ctx.behindOf?.(i) ?? 1) > 0)
+    .filter((i) => signal.has(i.id))
     .sort((a, b) => ms(b.latest_changed_at) - ms(a.latest_changed_at) || byTitle(a, b))
     .slice(0, max);
   const seen = new Set(fresh.map((i) => i.id));
@@ -149,7 +169,7 @@ export function recentStrip<T extends WallItem>(items: readonly T[], ctx: WallCo
     .sort((a, b) => ms(b.last_activity_at ?? b.updated_at) - ms(a.last_activity_at ?? a.updated_at) || byTitle(a, b))
     .slice(0, Math.max(0, max - fresh.length));
   return [
-    ...fresh.map((item) => ({ item, reason: 'new' as const })),
+    ...fresh.map((item) => ({ item, reason: signal.get(item.id)! })),
     ...touched.map((item) => ({ item, reason: 'recent' as const })),
   ];
 }
@@ -178,4 +198,51 @@ export function categoryChips(items: readonly WallItem[], custom: readonly strin
   }
   for (const [k, c] of counts) if (!used.has(k)) out.push(c);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Item 5: the truth about one title's updates, in his words
+// ---------------------------------------------------------------------------
+
+/**
+ * by-name    a novel / other category: added by name, nothing to check
+ * unlinked   can't update until he links it (one tap opens the link flow)
+ * dropped    linked, but Dropped titles aren't checked
+ * one-shot   linked, nothing to count (a film)
+ * checking   being checked right now (log-ahead, opened stale)
+ * pending    linked, never checked yet
+ * checked    last checked `at`
+ */
+export type UpdateTruthKind = 'by-name' | 'unlinked' | 'dropped' | 'one-shot' | 'checking' | 'pending' | 'checked';
+
+export interface UpdateTruth {
+  kind: UpdateTruthKind;
+  /** One short line for the poster or the detail ("Checked 3 h ago"). */
+  text: string;
+  /** Show the "tap to link" action. */
+  canLink: boolean;
+  at?: number;
+}
+
+/** "just now", "12 min ago", "3 h ago", "yesterday", "9 d ago". */
+export function agoText(at: number, now: number): string {
+  const m = Math.max(0, Math.floor((now - at) / 60_000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ago`;
+  if (h < 48) return 'yesterday';
+  return `${Math.floor(h / 24)} d ago`;
+}
+
+export function updateTruth(i: WallItem, ctx: { now?: number; checking?: ReadonlySet<number> } = {}): UpdateTruth {
+  const now = ctx.now ?? Date.now();
+  if (!isSearchable(i.type)) return { kind: 'by-name', text: 'Added by name · doesn’t update', canLink: false };
+  if (i.link_status !== 'linked') return { kind: 'unlinked', text: 'Can’t update · tap to link', canLink: true };
+  if (ctx.checking?.has(i.id)) return { kind: 'checking', text: 'Checking the source now', canLink: false };
+  if (!isReadingType(i.type) && !isWatchingType(i.type)) return { kind: 'one-shot', text: 'Linked', canLink: false };
+  if (i.status === 'Dropped') return { kind: 'dropped', text: 'Not checked while dropped', canLink: false };
+  const at = ms(i.latest_checked_at);
+  if (!at) return { kind: 'pending', text: 'Not checked yet', canLink: false };
+  return { kind: 'checked', text: `Checked ${agoText(at, now)}`, canLink: false, at };
 }
