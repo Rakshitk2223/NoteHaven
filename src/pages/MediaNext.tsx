@@ -32,6 +32,7 @@ import { WallHero } from '@/components/media/wall/WallHero';
 import { heroActions, positionText } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
+import { useStatusSetter } from '@/hooks/media/useStatusSetter';
 import { AddSheet } from '@/components/media/wall/AddSheet';
 import { CategorySheet } from '@/components/media/wall/CategorySheet';
 import { ImportSheet } from '@/components/media/wall/ImportSheet';
@@ -247,6 +248,9 @@ export default function MediaNext() {
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
   const onEdit = useCallback((item: MediaItem) => setEditPos({ id: item.id, afterAdd: false }), []);
+  // A film's one button on its poster: Watched (Completed, with Undo).
+  const statusSetter = useStatusSetter();
+  const onWatched = useCallback((item: MediaItem) => { void statusSetter.set(item, 'Completed'); }, [statusSetter]);
   const editItem = useMemo(() => (editPos ? items.find((i) => i.id === editPos.id) ?? null : null), [editPos, items]);
   const editMode = editItem ? (progressFieldOf(editItem) === 'current_chapter' ? 'chapter' : progressFieldOf(editItem) ? 'episode' : null) : null;
 
@@ -376,7 +380,7 @@ export default function MediaNext() {
               {newRow.map(({ item }) => (
                 <WallPoster key={item.id} item={item} size="row" busy={updatingIds.has(item.id)}
                   canLink={updateTruth(item).canLink} signal={wallSignal(item, ctx)}
-                  onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} />
+                  onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
               ))}
             </div>
           </section>
@@ -463,7 +467,7 @@ export default function MediaNext() {
                 {shownView.slice(0, shown).map((item: WallRow) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
                     canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
-                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} />
+                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
                 ))}
               </div>
               {shown < view.length && <div ref={sentinel} aria-hidden="true" className="h-px" />}

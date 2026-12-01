@@ -30,7 +30,7 @@ import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } fr
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
+import { barPercent, canMarkWatched, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
@@ -353,7 +353,12 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </div>
         )}
 
-        {hasParts || partsPending ? null : actions.startSeason ? (
+        {canMarkWatched(item) ? (
+          // A film: one button. Completed, with Undo (the status toast).
+          <Button type="button" variant="gradient" className="h-12 w-full text-base" onClick={() => setStatus('Completed')}>
+            <Check className="h-4 w-4" aria-hidden="true" /> Watched
+          </Button>
+        ) : hasParts || partsPending ? null : actions.startSeason ? (
           <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch)}>
             <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
           </Button>

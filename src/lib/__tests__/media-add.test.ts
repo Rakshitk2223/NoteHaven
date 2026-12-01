@@ -81,7 +81,9 @@ describe('buildInsert', () => {
       current_chapter: 12, current_episode: null, current_season: null,
     });
     expect(m.buildInsert('u', { title: 'F', type: 'Anime', progress: 3 })).toMatchObject({ status: 'Watching', current_episode: 3, current_season: 1, current_chapter: null });
-    expect(m.buildInsert('u', { title: 'F', type: 'Movie' })).toMatchObject({ status: 'Watching', current_episode: null, current_season: null });
+    // a film goes on the list to watch
+    expect(m.buildInsert('u', { title: 'F', type: 'Movie' })).toMatchObject({ status: 'Plan to Watch', current_episode: null, current_season: null });
+    expect(m.buildInsert('u', { title: 'F', type: 'Movie', status: 'Completed' })).toMatchObject({ status: 'Completed' });
     expect(m.buildInsert('u', { title: 'F', type: 'Manga', status: 'Completed', platform: null })).toMatchObject({ status: 'Completed', platform: null });
     expect(m.buildInsert('u', { title: 'F', type: 'Manga' })).not.toHaveProperty('cover_image');
   });

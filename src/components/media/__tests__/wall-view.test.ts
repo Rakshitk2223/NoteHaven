@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, suspectLink } from '@/components/media/wall/wall-view';
+import { barPercent, canMarkWatched, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -84,7 +84,8 @@ describe('posterControls (Completed titles have no stepper on the wall)', () => 
   it('wall: − / +1 for what he follows; nothing on a Completed title', () => {
     expect(posterControls(item({ current_chapter: 3 }), 'wall')).toEqual({ kind: 'steps' });
     expect(posterControls(item({ status: 'Completed', current_chapter: 30, last_known_latest_chapter: 32 }), 'wall')).toBeNull();
-    expect(posterControls(item({ type: 'Movie', status: 'Watching' }), 'wall')).toBeNull();
+    // a film has no stepper: its one button is Watched (see below)
+    expect(posterControls(item({ type: 'Movie', status: 'Watching' }), 'wall')).toEqual({ kind: 'watched' });
   });
   it('New for you: a returning show starts its new season; a comic that grew gets +1 · Ch N', () => {
     expect(posterControls(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }), 'row'))
@@ -167,5 +168,19 @@ describe('progressText: never more than his data says', () => {
     expect(comic('On Hold', 0)).toBe('On hold');
     expect(comic('Dropped', null)).toBe('Dropped');
     expect(comic('Plan to Read', 0)).toBe('Not started');
+  });
+});
+
+describe('a film: one button, Watched', () => {
+  it('not watched yet → Watched on the wall and in New for you; never a stepper; nothing once watched', () => {
+    for (const status of ['Plan to Watch', 'Watching', 'On Hold']) {
+      const f = item({ type: 'Movie', status });
+      expect(canMarkWatched(f)).toBe(true);
+      expect(posterControls(f, 'wall')).toEqual({ kind: 'watched' });
+      expect(posterControls(f, 'row')).toEqual({ kind: 'watched' });
+    }
+    expect(posterControls(item({ type: 'Movie', status: 'Completed' }), 'wall')).toBeNull();
+    expect(canMarkWatched(item({ type: 'Movie', status: 'Dropped' }))).toBe(false);
+    expect(canMarkWatched(item({ type: 'Series', status: 'Watching' }))).toBe(false);
   });
 });

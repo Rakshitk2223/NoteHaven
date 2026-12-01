@@ -3,7 +3,7 @@
 // "Can't update · Tap to link" marker, and − / +1. On a phone the buttons sit
 // under the poster (44px targets); from lg they appear over it on hover or focus.
 import { memo } from 'react';
-import { Link2, Loader2, Minus, Play, RotateCcw } from 'lucide-react';
+import { Check, Link2, Loader2, Minus, Play, RotateCcw } from 'lucide-react';
 import { useLinkJob } from '@/hooks/media/useAddFlow';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
@@ -21,6 +21,8 @@ export interface WallPosterProps {
   onStart: (item: MediaItem) => void;
   onLink: (item: MediaItem) => void;
   onOpen: (item: MediaItem) => void;
+  /** A film's one button: mark it watched (Completed, with Undo). */
+  onWatched?: (item: MediaItem) => void;
   /** Tap the position: type where he is (a chapter, or a season and episode). */
   onEdit?: (item: MediaItem) => void;
   /** Wider posters in the New for you row. */
@@ -29,7 +31,7 @@ export interface WallPosterProps {
 
 const stepBtn = 'grid h-11 flex-1 place-items-center rounded-[10px] border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
-function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, onOpen, onEdit, size = 'wall' }: WallPosterProps) {
+function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, onOpen, onWatched, onEdit, size = 'wall' }: WallPosterProps) {
   const label = posterLabel(item);
   const bar = barPercent(item);
   const mode = posterControls(item, size === 'row' ? 'row' : 'wall');
@@ -37,7 +39,12 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
   const job = useLinkJob(item.id);
   const atZero = ((item.current_chapter ?? 0) === 0 && (item.current_episode ?? 0) === 0);
 
-  const controls = mode?.kind === 'start' ? (
+  const controls = mode?.kind === 'watched' ? (onWatched ? (
+    <button type="button" disabled={busy} onClick={() => onWatched(item)} aria-label={`Mark ${item.title} watched`}
+      className={cn(stepBtn, 'flex items-center justify-center gap-1.5 border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
+      <Check className="h-4 w-4" aria-hidden="true" /> Watched
+    </button>
+  ) : null) : mode?.kind === 'start' ? (
     <button type="button" disabled={busy} onClick={() => onStart(item)}
       className={cn(stepBtn, 'flex items-center justify-center gap-1.5 border-accent-2/55 bg-accent-2/15 text-accent-2 hover:bg-accent-2/25')}>
       <Play className="h-3.5 w-3.5" aria-hidden="true" />

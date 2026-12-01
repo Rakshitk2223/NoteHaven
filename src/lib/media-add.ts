@@ -279,7 +279,7 @@ export interface AddInput {
   title: string;
   /** The category; a picked result's inferred one unless he changed it. */
   type: string;
-  /** Default: the first status for the type (Reading / Watching). */
+  /** Default: the first status for the type (Reading / Watching); a one-shot (film) is Plan to Watch. */
   status?: string;
   /** Chapter (reading) or episode (watching) he's on. */
   progress?: number | null;
@@ -303,7 +303,8 @@ export function buildInsert(userId: string, input: AddInput): TablesInsert<'medi
     user_id: userId,
     title: input.title.trim().replace(/\s+/g, ' '),
     type: input.type,
-    status: input.status ?? statusOptionsFor(isReadingType(input.type), false)[0],
+    // A film (one-shot category) goes on the list to watch; marking it watched is one tap ("Watched").
+    status: input.status ?? (kind === 'one-shot' ? 'Plan to Watch' : statusOptionsFor(isReadingType(input.type), false)[0]),
     current_chapter: kind === 'chapters' ? progress : null,
     current_episode: kind === 'episodes' ? progress : null,
     current_season: kind === 'episodes' ? 1 : null,

@@ -11,6 +11,11 @@
 import type { ProgressPosition } from '@/lib/media-progress';
 import { behindCount, latestOf, numLabel } from '@/components/media/progress-view';
 import { type MediaItem, isReadable, isWatchable } from '@/components/media/types';
+import { kindOf } from '@/lib/media-types';
+
+/** A film (any one-shot category) not marked watched yet: its one action is "Watched" (sets Completed, Undo). */
+export const canMarkWatched = (item: Pick<MediaItem, 'type' | 'status'>): boolean =>
+  kindOf(item.type) === 'one-shot' && item.status !== 'Completed' && item.status !== 'Dropped';
 
 export interface PosterLabel {
   /** Where he is: "Ch 134", "S4 · E20", "Completed". */
@@ -141,8 +146,10 @@ export function growthLabel(item: MediaItem): string {
  *   row ("New for you") / hero: a Completed show that came back → "Start S4";
  *   a Completed comic that grew → "+1 · Ch N"; otherwise − / +1 (pure).
  */
-export type PosterControls = { kind: 'steps' } | { kind: 'start'; label: string } | { kind: 'plus'; label: string } | null;
+export type PosterControls = { kind: 'steps' } | { kind: 'start'; label: string } | { kind: 'plus'; label: string } | { kind: 'watched' } | null;
 export function posterControls(item: MediaItem, where: 'wall' | 'row'): PosterControls {
+  // A film: one button, "Watched"; nothing once it's watched. Never a stepper.
+  if (kindOf(item.type) === 'one-shot') return canMarkWatched(item) ? { kind: 'watched' } : null;
   const a = heroActions(item);
   if (!a.plus && !a.startSeason) return null;
   if (item.status === 'Completed') {
