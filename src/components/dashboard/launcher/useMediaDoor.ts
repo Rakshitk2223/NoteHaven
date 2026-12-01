@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { recentStrip, type StripEntry } from '@/lib/media-wall';
+import { readSuspectIds } from '@/lib/link-keep';
 import type { ProgressChange } from '@/lib/media-progress';
 import { behindCount, boundsFor, latestOf } from '@/components/media/progress-view';
 import { progressFieldOf, type MediaItem } from '@/components/media/types';
@@ -66,7 +67,12 @@ export function useMediaDoor() {
   const { apply, undo } = useProgressMutation({ setEditingItem, setUpdatingIds: setBusyIds });
 
   const entries: StripEntry<MediaItem>[] = useMemo(
-    () => (query.data ? recentStrip(query.data, { behindOf: (i) => behindOf(i as MediaItem) }, DOOR_MAX) : []),
+    // A link the Media wall judged probably wrong stays out of the door until he says Keep there.
+    () => {
+      if (!query.data) return [];
+      const suspects = readSuspectIds();
+      return recentStrip(query.data.filter((i) => !suspects.has(i.id)), { behindOf: (i) => behindOf(i as MediaItem) }, DOOR_MAX);
+    },
     [query.data],
   );
   const newCount = entries.filter((e) => e.reason !== 'recent').length;

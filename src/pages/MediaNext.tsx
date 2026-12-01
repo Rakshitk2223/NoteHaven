@@ -43,6 +43,10 @@ import { latestUndoableBatch, undoBatch, undoPrompt } from '@/lib/media-bulk';
 import { format } from 'date-fns';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { undoCategoryRename } from '@/lib/media-categories';
+import { useLinkSuspects } from '@/hooks/media/useLinkSuspects';
+import { CheckLinksSheet } from '@/components/media/wall/CheckLinksSheet';
+import { linkSuspect } from '@/lib/link-suspect';
+import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
   DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, elsewhereText, holdOrder, filterOnChips, followCategory, matchesElsewhere, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
@@ -105,6 +109,9 @@ export default function MediaNext() {
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
+  // "Check my links": suspects stay out of the hero / New for you until he says Keep.
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [unlinkRow, setUnlinkRow] = useState<MediaItem | null>(null);
   const [linkPicks, setLinkPicks] = useState<Map<number, number>>(() => new Map());
   const checking = useCheckingIds();
   const linkRun = useLinkRun(true);
@@ -125,16 +132,19 @@ export default function MediaNext() {
   const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000 });
 
   const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
-  const strip = useMemo(() => recentStrip(items, ctx), [items, ctx]);
+  const linkCheck = useLinkSuspects(items, loaded && categoriesLoaded);
+  const strip = useMemo(() => recentStrip(items.filter((i) => !linkCheck.suspects.has(i.id)), ctx), [items, ctx, linkCheck.suspects]);
   // The hero is chosen ONCE per page load: it never jumps while he's looking (the
   // update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
   const [heroPick, setHeroPick] = useState<{ id: number; reason: 'new' | 'returned' | 'recent' } | null>(null);
   useEffect(() => {
-    if (heroPick || !strip.length) return;
+    // Chosen once the links are judged (a probably-wrong link is never the hero); re-chosen if its pick turns out suspect.
+    if (!linkCheck.ready || !strip.length) return;
+    if (heroPick && !linkCheck.suspects.has(heroPick.id)) return;
     const following = (i: MediaItem) => statusMatches(i.status, 'active') && !!progressFieldOf(i);
     const s = strip.find((x) => x.reason !== 'recent') ?? strip.find((x) => following(x.item));
     if (s) setHeroPick({ id: s.item.id, reason: s.reason });
-  }, [strip, heroPick]);
+  }, [strip, heroPick, linkCheck.ready, linkCheck.suspects]);
   const hero = useMemo(() => {
     const item = heroPick ? items.find((i) => i.id === heroPick.id) : undefined;
     return item && heroPick ? { item, reason: heroPick.reason } : null;
@@ -328,6 +338,7 @@ export default function MediaNext() {
         {linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state) && (
           <DropdownMenuItem onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` · ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · pause</DropdownMenuItem>
         )}
+        <DropdownMenuItem onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
@@ -507,6 +518,35 @@ export default function MediaNext() {
           onRenamed={(from, to) => setFilter((f) => followCategory(f, from, to))}
           onDeleted={(name) => setFilter((f) => followCategory(f, name, null))} />
       )}
+      {checkOpen && (
+        <CheckLinksSheet open={checkOpen} onOpenChange={setCheckOpen} rows={items} sourceMeta={linkCheck.meta} judge={linkSuspect}
+          isKept={linkCheck.isKept} onKeep={linkCheck.keep}
+          onFindRight={(row) => { setCheckOpen(false); onLink(row); }}
+          onUnlink={(row) => setUnlinkRow(row)} />
+      )}
+      <AlertDialog open={!!unlinkRow} onOpenChange={(o) => { if (!o) setUnlinkRow(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{(() => { const n = unlinkRow?.source ? linkCheck.meta.get(`${unlinkRow.source}:${unlinkRow.source_id}`)?.title : null; return n ? `Remove the link to ${n}?` : 'Remove this link?'; })()}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {unlinkRow?.title} stays as you named it, with your progress and cover. It stops updating, and the latest and “new” count from the linked work are cleared. You can undo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              const row = unlinkRow!;
+              setUnlinkRow(null);
+              void unlinkEntry(row.id).then((res) => {
+                for (const k of [WALL_KEY[0], 'mediaItems', 'dashboardMediaDoor']) void queryClient.invalidateQueries({ queryKey: [k] });
+                if (res.ok === false) { toast({ title: 'Couldn’t remove the link', description: 'Nothing changed. Try again.', variant: 'destructive' }); return; }
+                toast({ title: 'Link removed', description: `${row.title} stays as it is and no longer updates.`,
+                  action: <ToastAction altText="Undo" onClick={() => { void res.undo().then(() => { void queryClient.invalidateQueries({ queryKey: [WALL_KEY[0]] }); }); }}>Undo</ToastAction> });
+              });
+            }}>Remove link</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {autoOpen && (
         <Suspense fallback={null}><AutoMatched open={autoOpen} onOpenChange={setAutoOpen} run={linkRun} phone={!tabletUp} /></Suspense>
       )}
