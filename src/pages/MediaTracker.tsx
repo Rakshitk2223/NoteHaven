@@ -86,7 +86,7 @@ import { resultsOffScreen } from '@/components/media/view-switch';
 import { holdReload } from '@/lib/app-update';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { SOURCE_META_SLIM, detectMediaV2Schema, linkEntry, readSourceMeta, readSourceMetaBatch, setCoverPinned, type MediaV2Schema } from '@/lib/media-link';
-import { buildMetaIndex, detailToMeta, linkedMeta, plausibleMeta } from '@/components/media/source-meta';
+import { buildMetaIndex, detailToMeta, linkedMeta, plausibleMeta, structureOf, withStructure } from '@/components/media/source-meta';
 import { coverVerdict } from '@/lib/cover-medium';
 import { isUsableCover } from '@/lib/cover-medium';
 import { cleanResumeUrl, isShelved, progressFieldOf, statusOptionsFor, type MediaFormData } from '@/components/media/types';
@@ -796,18 +796,36 @@ const MediaTracker = () => {
   // Linked titles: the source's own metadata (media_source_meta, a slim select),
   // merged over legacy in metaById below. Keyed on the link, so a Fix match refetches.
   const [sourceMetaMap, setSourceMetaMap] = useState<Map<number, MediaMeta>>(() => new Map());
+  // Migration 31: titles whose seasons come from a show link (null = not fetched / not cached yet).
+  const [structureMetaMap, setStructureMetaMap] = useState<Map<number, MediaMeta | null>>(() => new Map());
   // A linked title with no stored cover shows its source's own art (judged), never a by-title guess.
   const [sourceCoverMap, setSourceCoverMap] = useState<Map<number, string>>(() => new Map());
   const sourceMetaAttemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!v2Schema.sourceLinks) return;
     const todo = new Map<string, { id: number; type: string; noCover: boolean; source: MediaSource; source_id: string }>();
+    const shapes = new Map<string, { id: number; source: MediaSource; source_id: string }>();
     for (const i of [...mediaItems, ...railItems]) {
       if (i.link_status !== 'linked' || !i.source || !i.source_id) continue;
+      const st = structureOf(i);
+      if (st) {
+        const sk = `${i.id}:${st.source}:${st.source_id}`;
+        if (!sourceMetaAttemptedRef.current.has(sk)) { sourceMetaAttemptedRef.current.add(sk); shapes.set(sk, { id: i.id, source: st.source, source_id: st.source_id }); }
+      }
       const key = `${i.id}:${i.source}:${i.source_id}`;
       if (sourceMetaAttemptedRef.current.has(key)) continue;
       sourceMetaAttemptedRef.current.add(key);
       todo.set(key, { id: i.id, type: i.type, noCover: wantsNoCover(i), source: i.source as MediaSource, source_id: i.source_id });
+    }
+    if (shapes.size) {
+      const list = [...shapes.values()];
+      readSourceMetaBatch(list.map(({ source, source_id }) => ({ source, source_id })), SOURCE_META_SLIM)
+        .then((details) => {
+          const got = new Map<number, MediaMeta | null>();
+          for (const w of list) { const d = details.get(`${w.source}:${w.source_id}`); got.set(w.id, d ? detailToMeta(d) : null); }
+          setStructureMetaMap((prev) => new Map([...prev, ...got]));
+        })
+        .catch((err) => console.error('Show structure load error:', err));
     }
     if (todo.size === 0) return;
     const wanted = [...todo.values()];
@@ -830,8 +848,8 @@ const MediaTracker = () => {
   }, [mediaItems, railItems, v2Schema.sourceLinks]);
   /** THE meta for any title (metaFor): source wins for linked rows, legacy fills blanks. */
   const metaById = useMemo(
-    () => buildMetaIndex(metadataMap, sourceMetaMap, [...mediaItems, ...railItems]),
-    [metadataMap, sourceMetaMap, mediaItems, railItems],
+    () => buildMetaIndex(metadataMap, sourceMetaMap, [...mediaItems, ...railItems], structureMetaMap),
+    [metadataMap, sourceMetaMap, mediaItems, railItems, structureMetaMap],
   );
   /** What each cover slot shows: the resolved cover, else (linked rows) the source's judged art. */
   const displayCovers = useMemo(() => {
@@ -2179,8 +2197,11 @@ const MediaTracker = () => {
     if (!editingItem) return null;
     const base = metaById.get(editingItem.id) ?? null;
     // The full source detail over the index's entry; the same plausibility check after.
-    return plausibleMeta(editingItem, sourceDetail ? linkedMeta(base, detailToMeta(sourceDetail)) : base);
-  }, [editingItem, metaById, sourceDetail]);
+    const linked = sourceDetail ? linkedMeta(base, detailToMeta(sourceDetail)) : base;
+    // A show link decides seasons and episodes, whatever the primary's full detail says.
+    const shaped = structureOf(editingItem) ? withStructure(linked, structureMetaMap.get(editingItem.id) ?? null) : linked;
+    return plausibleMeta(editingItem, shaped);
+  }, [editingItem, metaById, sourceDetail, structureMetaMap]);
 
   // Mac pane: ← / → walk the titles in on-screen order (not across pages you haven't loaded).
   const paneOpen = detailLayout === 'pane' && detailsOpen && !!editingItem;

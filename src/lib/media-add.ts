@@ -16,10 +16,18 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { TablesInsert } from '@/integrations/supabase/types';
 import { holdReload } from '@/lib/app-update';
-import { linkEntry, refreshLinked, type MediaLinkFailure } from '@/lib/media-link';
-import type { Candidate } from '@/lib/media-sources';
+import { linkEntry, refreshLinked, setStructure, type MediaLinkFailure, type StructureLink } from '@/lib/media-link';
+import { fetchSourceDetail, type Candidate } from '@/lib/media-sources';
 import { isKnownType, kindOf, isReadingType, typeNames } from '@/lib/media-types';
 import { statusOptionsFor } from '@/components/media/types';
+
+/**
+ * A search result that may stand for a whole SHOW: the entry that gives the art
+ * and description (AniList's season 1, say) plus the show its seasons and airing
+ * come from (migration 31). The edge's collapsed-show shape is backend's; this
+ * is the one field the add flow needs from it.
+ */
+export type AddableCandidate = Candidate & { structure?: StructureLink | null };
 
 // ---------------------------------------------------------------------------
 // Link jobs
@@ -36,7 +44,7 @@ export type LinkJobState =
 export interface LinkJob {
   id: number;
   title: string;
-  candidate: Candidate;
+  candidate: AddableCandidate;
   state: LinkJobState;
   /** Plain words for the row, when not linking. */
   message?: string;
@@ -96,7 +104,20 @@ const failureText = (reason: MediaLinkFailure, message?: string): string =>
     : reason === 'source-unavailable' ? 'Couldn’t fetch details.'
       : message ? `Couldn’t link: ${message}` : 'Couldn’t link.';
 
-async function runLink(id: number, title: string, candidate: Candidate, mode: 'link' | 'details') {
+/**
+ * The show-structure half of a link: save it, then fetch the show once so its
+ * seasons are in media_source_meta. Before migration 31 it quietly does nothing
+ * (the title still links, with today's behaviour). Returns a message on failure.
+ */
+async function linkStructure(id: number, s: StructureLink | null | undefined): Promise<string | null> {
+  if (!s) return null;
+  const r = await setStructure(id, s);
+  if (r.ok === false) return r.reason === 'needs-migration' || r.reason === 'not-found' ? null : 'Couldn’t save the season list.';
+  const d = await fetchSourceDetail(s.source, s.source_id, 'Series').catch(() => null);
+  return d ? null : 'Couldn’t fetch the season list.';
+}
+
+async function runLink(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details') {
   setJob(id, { id, title, candidate, state: 'linking', at: Date.now() });
   const hold = `media-add-link-${id}`;
   holdReload(hold, true);
@@ -109,6 +130,8 @@ async function runLink(id: number, title: string, candidate: Candidate, mode: 'l
         setJob(id, { id, title, candidate, state: 'no-details', message: failureText(r.reason, r.message), at: Date.now() });
         return;
       }
+      const shape = await linkStructure(id, candidate.structure);
+      if (shape) { setJob(id, { id, title, candidate, state: 'no-details', message: shape, at: Date.now() }); return; }
     } else {
       const r = await linkEntry(id, candidate, { isNew: true });
       if (r.ok === false) {
@@ -116,9 +139,10 @@ async function runLink(id: number, title: string, candidate: Candidate, mode: 'l
         setJob(id, { id, title, candidate, state: 'failed', message: failureText(r.reason, r.message), at: Date.now() });
         return;
       }
-      if (!r.detail) {
-        // Linked (id, cover from the search result) but the source didn't answer.
-        setJob(id, { id, title, candidate, state: 'no-details', message: 'Couldn’t fetch details.', at: Date.now() });
+      const shape = await linkStructure(id, candidate.structure);
+      if (!r.detail || shape) {
+        // Linked (id, cover from the search result) but a source didn't answer.
+        setJob(id, { id, title, candidate, state: 'no-details', message: shape ?? 'Couldn’t fetch details.', at: Date.now() });
         for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
         return;
       }
@@ -173,8 +197,8 @@ export interface AddInput {
   status?: string;
   /** Chapter (reading) or episode (watching) he's on. */
   progress?: number | null;
-  /** The search result he tapped; null/undefined = save as typed (unlinked). */
-  candidate?: Candidate | null;
+  /** The search result he tapped (a collapsed show carries its structure); null/undefined = save as typed. */
+  candidate?: AddableCandidate | null;
   platform?: string | null;
   resume_url?: string | null;
 }

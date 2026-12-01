@@ -74,3 +74,59 @@ describe('Hand Jumper fix: linked counts from the source only; implausible total
     expect(latestOf(anime)).toBe(8);
   });
 });
+
+// ---- one show, many seasons (migration 31) ------------------------------------
+import { seasonsHint, structureOf, withStructure } from '../source-meta';
+
+describe('structure link', () => {
+  const season1 = meta({ description: 'the art entry', episodes: 12, total_seasons: null, seasons: null, status: 'completed', rating: 8 });
+  const show = meta({
+    description: 'a TV listing', episodes: 36, total_seasons: 3, status: 'ongoing',
+    seasons: [1, 2, 3].map((n) => ({ season_number: n, episode_count: 12, air_date: null, name: `S${n}` })),
+  });
+
+  it('structureOf: both columns, a show source, a watch type; absent columns are just "none"', () => {
+    expect(structureOf({ type: 'Anime', structure_source: 'tmdb', structure_id: '42' })).toEqual({ source: 'tmdb', source_id: '42' });
+    expect(structureOf({ type: 'Anime' })).toBeNull();
+    expect(structureOf({ type: 'Anime', structure_source: 'tmdb', structure_id: null })).toBeNull();
+    expect(structureOf({ type: 'Anime', structure_source: 'anilist', structure_id: '1' })).toBeNull();
+    expect(structureOf({ type: 'Manhwa', structure_source: 'tmdb', structure_id: '1' })).toBeNull();
+  });
+
+  it('seasons, episodes and airing from the show; art, description and score from the primary', () => {
+    const m = withStructure(season1, show);
+    expect(m).toMatchObject({ description: 'the art entry', rating: 8, episodes: 36, total_seasons: 3, status: 'ongoing' });
+    expect(m.seasons).toHaveLength(3);
+  });
+
+  it('a show not fetched yet makes those unknown, never season 1\'s numbers', () => {
+    expect(withStructure(season1, null)).toMatchObject({ description: 'the art entry', episodes: null, total_seasons: null, seasons: null, status: null });
+  });
+
+  it('buildMetaIndex: structured titles take the show; others stay exactly as before', () => {
+    const idx = buildMetaIndex(new Map(), new Map([[1, season1], [2, season1]]), [], new Map([[1, show]]));
+    expect(idx.get(1)).toMatchObject({ episodes: 36, total_seasons: 3, description: 'the art entry' });
+    expect(idx.get(2)).toMatchObject({ episodes: 12, total_seasons: null });
+  });
+
+  it('never corrects his numbers: a show that can\'t hold his season / episode makes totals unknown', () => {
+    const idx = buildMetaIndex(new Map(), new Map([[1, season1]]), [{ id: 1, type: 'Anime', current_season: 5, current_episode: 3 }], new Map([[1, show]]));
+    expect(idx.get(1)!.total_seasons).toBeNull();
+    const idx2 = buildMetaIndex(new Map(), new Map([[1, season1]]), [{ id: 1, type: 'Anime', current_season: 2, current_episode: 20 }], new Map([[1, show]]));
+    expect(idx2.get(1)!.seasons).toBeNull();
+    expect(idx2.get(1)!.total_seasons).toBe(3);
+  });
+
+  it('seasonsHint: past the linked entry → a suggestion; otherwise none', () => {
+    const row = { type: 'Anime', link_status: 'linked', source: 'anilist', current_season: 1, current_episode: 5 };
+    expect(seasonsHint(row, season1)).toBeNull();
+    expect(seasonsHint({ ...row, current_season: 2, current_episode: 1 }, season1)).toBe('past-season');
+    expect(seasonsHint({ ...row, current_episode: 13 }, season1)).toBe('past-episodes');
+    expect(seasonsHint({ ...row, current_episode: 13 }, meta({ episodes: null }))).toBeNull();
+    expect(seasonsHint({ ...row, current_season: 2, structure_source: 'tmdb', structure_id: '9' }, season1)).toBeNull();
+    expect(seasonsHint({ ...row, current_season: 2, source: 'tmdb' }, season1)).toBeNull();
+    expect(seasonsHint({ ...row, current_season: 2, link_status: 'unlinked' }, season1)).toBeNull();
+    expect(seasonsHint({ ...row, type: 'Manhwa', current_season: 2 }, season1)).toBeNull();
+    expect(seasonsHint({ ...row, current_season: 2 }, meta({ total_seasons: 3 }))).toBeNull();
+  });
+});

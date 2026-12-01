@@ -21,6 +21,11 @@
 //   · Bookkeeping columns only (never a user-owned field), each write guarded on
 //     the values it read, so a concurrent pass can't double-stamp. Not
 //     journaled: this isn't a bulk USER change.
+//   · One show, many seasons (migration 31): a watch title with a structure link
+//     (structure_source / structure_id: a TMDB or TVmaze show) is checked against
+//     THAT, not its primary link, for latest aired and next airing. That also
+//     takes those anime off AniList's budget. Its first look after linking still
+//     fetches the primary once (art, description), then the structure.
 //   · Paced (2.5 s start to start) and single-flight across tabs and devices,
 //     sharing one Web Lock with the "Link your library" resolver, so the two
 //     never hit the sources at the same time.
@@ -32,6 +37,7 @@ import { fetchAllRows } from '@/lib/fetch-all';
 import { dateToYMD } from '@/lib/date-utils';
 import { fetchSourceDetail, type MediaSource, type SourceDetail, type TrackerType } from '@/lib/media-sources';
 import { behindCount, latestOf } from '@/components/media/progress-view';
+import { structureOf, type StructureFields } from '@/components/media/source-meta';
 import type { MediaItem } from '@/components/media/types';
 import type { MediaMeta } from '@/lib/media-metadata';
 import { SOURCE_TRAFFIC_LOCK, onTakeOver } from '@/lib/media-resolve';
@@ -42,8 +48,8 @@ import { sourcesYielding } from '@/lib/source-yield';
 // Types
 // ---------------------------------------------------------------------------
 
-/** The media_tracker columns the pass reads. */
-export interface UpdateRow {
+/** The media_tracker columns the pass reads (structure_*: migration 31, may be absent). */
+export interface UpdateRow extends StructureFields {
   id: number;
   type: string;
   status: string | null;
@@ -128,6 +134,19 @@ const IN_PROGRESS: ReadonlySet<string> = new Set(['Watching', 'Reading']);
 // ---------------------------------------------------------------------------
 // Pure parts (Vitest-covered)
 // ---------------------------------------------------------------------------
+
+/**
+ * What one check of this row asks, in order. The LAST answer is what the plan
+ * reads; earlier ones only fill media_source_meta (the primary's first look on a
+ * structured title).
+ */
+export function checksFor(row: UpdateRow): Array<{ source: MediaSource; id: string }> {
+  const primary = { source: row.source as MediaSource, id: row.source_id! };
+  const st = structureOf(row);
+  if (!st) return [primary];
+  const shape = { source: st.source as MediaSource, id: st.source_id };
+  return needsFirstLook(row) ? [primary, shape] : [shape];
+}
 
 /** Linked since its last check (or never checked): its details haven't been fetched yet. */
 export const needsFirstLook = (r: Pick<UpdateRow, 'latest_checked_at' | 'linked_at'>): boolean =>
@@ -298,9 +317,17 @@ async function sessionUserId(): Promise<string> {
 const defaultDeps: UpdateDeps = {
   loadRows: async () => {
     const uid = await sessionUserId();
-    return fetchAllRows<UpdateRow>(() => supabase.from('media_tracker')
-      .select('id, type, status, link_status, source, source_id, last_known_latest_chapter, last_known_latest_season, last_known_latest_episode, latest_checked_at, release_date, linked_at')
-      .eq('user_id', uid).eq('link_status', 'linked').order('id') as never);
+    const base = 'id, type, status, link_status, source, source_id, last_known_latest_chapter, last_known_latest_season, last_known_latest_episode, latest_checked_at, release_date, linked_at';
+    const load = (cols: string) => fetchAllRows<UpdateRow>(() => supabase.from('media_tracker')
+      .select(cols).eq('user_id', uid).eq('link_status', 'linked').order('id') as never);
+    try {
+      return await load(`${base}, structure_source, structure_id`);
+    } catch (e) {
+      // Migration 31 not pasted yet: no structure columns, today's behaviour.
+      const code = (e as { code?: string } | null)?.code;
+      if (code === '42703' || code === 'PGRST204') return load(base);
+      throw e;
+    }
   },
   fetchDetail: (source, id, type) => fetchSourceDetail(source, id, type) as Promise<UpdateDetail | null>,
   writeRow: async (id, patch, expected) => {
@@ -374,7 +401,9 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
       if (progress.state !== 'running') emit({ state: 'running', waitingFor: null });
       const started = d.now();
       let detail: UpdateDetail | null = null;
-      try { detail = await d.fetchDetail(row.source as MediaSource, row.source_id!, row.type as TrackerType); } catch { detail = null; }
+      for (const c of checksFor(row)) {
+        try { detail = await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { detail = null; }
+      }
       if (!detail) {
         emit({ done: progress.done + 1, failed: progress.failed + 1 }); // left as it was; tried again next pass
       } else {

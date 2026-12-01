@@ -447,3 +447,56 @@ export async function readSourceMetaBatch(
   }));
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// One show, many seasons (migration 31): the structure link
+// ---------------------------------------------------------------------------
+
+export interface StructureLink { source: 'tmdb' | 'tvmaze'; source_id: string }
+
+const STRUCTURE_COLS = 'structure_source, structure_id, last_known_latest_season, last_known_latest_episode, latest_checked_at';
+type StructureRow = {
+  structure_source: string | null; structure_id: string | null;
+  last_known_latest_season: number | null; last_known_latest_episode: number | null; latest_checked_at: string | null;
+};
+
+/**
+ * Set (or clear, with null) the show a title takes its seasons and airing from.
+ * Never touches the primary link, art, description or any user field. A new
+ * structure resets the aired-latest bookkeeping (another show's numbers don't
+ * carry over; the next check is a baseline, not "new") and asks the update pass
+ * for a first look. Guarded on the structure it read; Undo restores all five.
+ * Before migration 31: { ok: false, reason: 'needs-migration' }, nothing written.
+ */
+export async function setStructure(trackerId: number, link: StructureLink | null): Promise<LinkOutcome> {
+  const { data, error } = await supabase.from('media_tracker').select(STRUCTURE_COLS as never).eq('id', trackerId).maybeSingle();
+  if (error) return { ok: false, reason: isMissing(error) ? 'needs-migration' : 'error', message: error.message };
+  if (!data) return { ok: false, reason: 'not-found' };
+  const before = data as unknown as StructureRow;
+  if ((before.structure_source ?? null) === (link?.source ?? null) && (before.structure_id ?? null) === (link?.source_id ?? null)) {
+    return { ok: true, undo: async () => true };
+  }
+  const patch: StructureRow = {
+    structure_source: link?.source ?? null,
+    structure_id: link?.source_id ?? null,
+    last_known_latest_season: null,
+    last_known_latest_episode: null,
+    latest_checked_at: null,
+  };
+  const guard = (q: unknown, row: StructureRow) => {
+    let g = q as { eq: (c: string, v: unknown) => typeof g; is: (c: string, v: null) => typeof g; select: (c: string) => PromiseLike<{ data: unknown[] | null; error: unknown }> };
+    g = row.structure_source == null ? g.is('structure_source', null) : g.eq('structure_source', row.structure_source);
+    g = row.structure_id == null ? g.is('structure_id', null) : g.eq('structure_id', row.structure_id);
+    return g.select('id');
+  };
+  const res = await guard(supabase.from('media_tracker').update(patch as never).eq('id', trackerId), before);
+  if (res.error) return { ok: false, reason: isMissing(res.error) ? 'needs-migration' : 'error', message: (res.error as { message?: string }).message };
+  if (!res.data?.length) return { ok: false, reason: 'changed' };
+  return {
+    ok: true,
+    undo: async () => {
+      const back = await guard(supabase.from('media_tracker').update(before as never).eq('id', trackerId), patch);
+      return !back.error && !!back.data?.length;
+    },
+  };
+}

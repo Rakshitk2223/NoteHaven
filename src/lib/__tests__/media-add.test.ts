@@ -37,10 +37,14 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: fake }));
 
 const linkEntry = vi.fn();
 const refreshLinked = vi.fn();
+const setStructure = vi.fn();
 vi.mock('@/lib/media-link', () => ({
   linkEntry: (...a: unknown[]) => linkEntry(...a),
   refreshLinked: (...a: unknown[]) => refreshLinked(...a),
+  setStructure: (...a: unknown[]) => setStructure(...a),
 }));
+const fetchSourceDetail = vi.fn();
+vi.mock('@/lib/media-sources', () => ({ fetchSourceDetail: (...a: unknown[]) => fetchSourceDetail(...a) }));
 const reloadHolds = new Set<string>();
 vi.mock('@/lib/app-update', () => ({ holdReload: (k: string, on: boolean) => { if (on) reloadHolds.add(k); else reloadHolds.delete(k); } }));
 
@@ -66,7 +70,7 @@ function deferred<T>() { let resolve!: (v: T) => void; const p = new Promise<T>(
 beforeEach(() => {
   db.rows = []; db.nextId = 100; db.insertError = null;
   store.clear(); reloadHolds.clear();
-  linkEntry.mockReset(); refreshLinked.mockReset();
+  linkEntry.mockReset(); refreshLinked.mockReset(); setStructure.mockReset(); fetchSourceDetail.mockReset();
   m.resetLinkJobs();
 });
 
@@ -216,5 +220,54 @@ describe('jobs across a reload', () => {
     await m.addEntry({ title: 'A', type: 'Manhwa', candidate: cand() });
     await settle();
     expect(seen).toEqual([1, 0]);
+  });
+});
+
+describe('a collapsed show: art link and season structure in one add', () => {
+  const show = () => ({ ...cand({ medium: 'anime', format: 'TV', country: 'JP' }), structure: { source: 'tmdb' as const, source_id: '900' } });
+
+  it('links the art entry, then sets the show and fetches its seasons once', async () => {
+    linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
+    setStructure.mockResolvedValue({ ok: true, undo: async () => true });
+    fetchSourceDetail.mockResolvedValue({ seasons: [] });
+    await m.addEntry({ title: 'Show', type: 'Anime', candidate: show() });
+    await settle();
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true });
+    expect(setStructure).toHaveBeenCalledWith(100, { source: 'tmdb', source_id: '900' });
+    expect(fetchSourceDetail).toHaveBeenCalledWith('tmdb', '900', 'Series');
+    expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('before migration 31 the structure is skipped quietly; the title still links', async () => {
+    linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
+    setStructure.mockResolvedValue({ ok: false, reason: 'needs-migration' });
+    await m.addEntry({ title: 'Show', type: 'Anime', candidate: show() });
+    await settle();
+    expect(fetchSourceDetail).not.toHaveBeenCalled();
+    expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('a structure that won\'t save or fetch shows on the title, and retry does it again', async () => {
+    linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
+    setStructure.mockResolvedValueOnce({ ok: false, reason: 'error' });
+    await m.addEntry({ title: 'Show', type: 'Anime', candidate: show() });
+    await settle();
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'no-details', message: 'Couldn’t save the season list.' });
+    refreshLinked.mockResolvedValue({ ok: true, detail: {}, latestGrew: false, latestChanged: false, undo: async () => true });
+    setStructure.mockResolvedValueOnce({ ok: true, undo: async () => true });
+    fetchSourceDetail.mockResolvedValueOnce(null);
+    await m.retryLink(100);
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'no-details', message: 'Couldn’t fetch the season list.' });
+    setStructure.mockResolvedValueOnce({ ok: true, undo: async () => true });
+    fetchSourceDetail.mockResolvedValueOnce({ seasons: [] });
+    await m.retryLink(100);
+    expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('a plain candidate never touches the structure', async () => {
+    linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
+    await m.addEntry({ title: 'S', type: 'Manhwa', candidate: cand() });
+    await settle();
+    expect(setStructure).not.toHaveBeenCalled();
   });
 });

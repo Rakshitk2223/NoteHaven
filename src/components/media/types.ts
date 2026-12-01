@@ -35,6 +35,9 @@ export interface MediaItem {
   last_known_latest_episode?: number | null;
   platform?: string | null;
   resume_url?: string | null;
+  // Migration 31: the show this title takes its seasons and airing from (both or neither).
+  structure_source?: string | null;
+  structure_id?: string | null;
 }
 
 /** Shape of every ['mediaItems', …] infinite-query cache entry. */

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} })); // the pass gets injected deps only
 
 const {
-  dueForUpdate, latestAired, nextReleaseDate, planUpdate, groupUpdates, createUpdater, UPDATE_MAX_AGE_MS,
+  checksFor, dueForUpdate, latestAired, nextReleaseDate, planUpdate, groupUpdates, createUpdater, UPDATE_MAX_AGE_MS,
 } = await import('../media-update');
 type UpdateRow = import('../media-update').UpdateRow;
 type UpdateDetail = import('../media-update').UpdateDetail;
@@ -150,6 +150,22 @@ function harness(rows: UpdateRow[], over: Partial<UpdateDeps> = {}) {
   return { updater: createUpdater(deps, { paceMs: 2500, pollMs: 2000 }), writes, fetched, sleeps };
 }
 
+describe('checksFor', () => {
+  it('primary only without a structure; the show with one; a reading title ignores it', () => {
+    expect(checksFor(row({ source: 'anilist', source_id: '1' }))).toEqual([{ source: 'anilist', id: '1' }]);
+    const anime = row({ type: 'Anime', source: 'anilist', source_id: '1', structure_source: 'tvmaze', structure_id: '5', latest_checked_at: '2026-01-01T00:00:00Z' });
+    expect(checksFor(anime)).toEqual([{ source: 'tvmaze', id: '5' }]);
+    expect(checksFor({ ...anime, latest_checked_at: null })).toEqual([{ source: 'anilist', id: '1' }, { source: 'tvmaze', id: '5' }]);
+    expect(checksFor(row({ type: 'Manhwa', source: 'anilist', source_id: '1', structure_source: 'tmdb', structure_id: '5', latest_checked_at: '2026-01-01T00:00:00Z' }))).toEqual([{ source: 'anilist', id: '1' }]);
+  });
+  it('a TMDB show answer moves an anime\'s latest aired (AniList never could)', () => {
+    const r = row({ type: 'Anime', status: 'Watching', source: 'anilist', structure_source: 'tmdb', structure_id: '9', last_known_latest_season: 1, last_known_latest_episode: 12 });
+    const p = planUpdate(r, detail({ source: 'tmdb' as never, last_aired: { season: 2, episode: 3, air_date: '2026-11-20' } }), NOW);
+    expect(p.patch).toMatchObject({ last_known_latest_season: 2, last_known_latest_episode: 3 });
+    expect(p.grew).toBe(true);
+  });
+});
+
 describe('createUpdater', () => {
   it('checks only due rows, by id, paced; counts grows', async () => {
     const due = row({ source_id: '11', last_known_latest_chapter: 120 });
@@ -198,6 +214,18 @@ describe('createUpdater', () => {
     await h.updater.run();
     expect(seen).toContain('waiting:search');
     expect(h.fetched).toHaveLength(2);
+  });
+
+  it('a structured title is checked against its show, not its primary (first look: both, primary first)', async () => {
+    const seen: string[] = [];
+    const st = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '77', structure_source: 'tmdb', structure_id: '900', latest_checked_at: '2026-01-01T00:00:00Z' });
+    const h = harness([st], { fetchDetail: async (s, id) => { seen.push(`${s}:${id}`); return detail({ source: s as never }); } });
+    await h.updater.run();
+    expect(seen).toEqual(['tmdb:900']);
+    const fresh = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '77', structure_source: 'tmdb', structure_id: '900', latest_checked_at: null });
+    seen.length = 0;
+    await harness([fresh], { fetchDetail: async (s, id) => { seen.push(`${s}:${id}`); return detail({ source: s as never }); } }).updater.run();
+    expect(seen).toEqual(['anilist:77', 'tmdb:900']);
   });
 
   it('a load failure fails plainly', async () => {
