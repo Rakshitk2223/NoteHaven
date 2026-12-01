@@ -31,19 +31,26 @@ describe('partViews (the cursor rule)', () => {
       ['ONA', 6, 'done'], ['Season 4', 20, 'current'], ['Movie', 0, 'upcoming'],
     ]);
     expect(v[4].stored).toBe(true);
-    // a special he never logged, before his season: the watch order decides → Finished
-    expect(partViews(SHOW, { current_season: 4, current_episode: 20 }, null)[2]).toMatchObject({ label: 'Special', state: 'done', watched: 1 });
+    // a special he never logged, before his season: never implied either way → "Not watched yet"
+    expect(partViews(SHOW, { current_season: 4, current_episode: 20 }, null)[2]).toMatchObject({ label: 'Special', state: 'unmarked', watched: 0 });
   });
-  it('Skipped → Watched → Automatic: an earlier part ends Finished, a later part ends Available', () => {
+  it('Automatic on an earlier SEASON ends Finished; on an earlier special "Not watched yet"; after him Available', () => {
     const c = { current_season: 3, current_episode: 2 };
-    const earlier = SHOW[2].key; // the Special, before Season 3
-    const later = SHOW[4].key;   // the ONA, after Season 3
-    expect(partViews(SHOW, c, { [earlier]: 0 })[2].state).toBe('skipped');
-    expect(partViews(SHOW, c, { [earlier]: 1 })[2].state).toBe('done');
-    expect(partViews(SHOW, c, {})[2].state).toBe('done'); // Automatic: key cleared, the watch order decides
+    const earlierSeason = SHOW[1].key; // Season 2, before Season 3
+    const earlierSpecial = SHOW[2].key; // the Special, before Season 3
+    const later = SHOW[4].key; // the ONA, after Season 3
+    expect(partViews(SHOW, c, { [earlierSeason]: 0 })[1].state).toBe('skipped');
+    expect(partViews(SHOW, c, { [earlierSeason]: 12 })[1].state).toBe('done');
+    expect(partViews(SHOW, c, {})[1].state).toBe('done'); // Automatic: the watch order decides
+    expect(partViews(SHOW, c, { [earlierSpecial]: 0 })[2].state).toBe('skipped');
+    expect(partViews(SHOW, c, { [earlierSpecial]: 1 })[2].state).toBe('done');
+    expect(partViews(SHOW, c, {})[2].state).toBe('unmarked'); // never implied, never auto-Skipped
     expect(partViews(SHOW, c, { [later]: 0 })[4].state).toBe('skipped');
-    expect(partViews(SHOW, c, { [later]: 6 })[4].state).toBe('done');
     expect(partViews(SHOW, c, {})[4].state).toBe('available');
+  });
+  it('the summary claims only what is stored or implied', () => {
+    expect(partsSummary(partViews(SHOW, { current_season: 4, current_episode: 20 }, { [SHOW[4].key]: 6 })))
+      .toBe('4 seasons, a special, an ONA and a movie. You haven’t marked the special.');
   });
   it('a stored 0 on a season before his = skipped, it stays unwatched', () => {
     const v = partViews(SHOW, { current_season: 3, current_episode: 2 }, { [SHOW[1].key]: 0 });
@@ -75,7 +82,7 @@ describe('partsSummary / aheadOfParts', () => {
     expect(partsSummary(v)).toBe('4 seasons, a special, an ONA and a movie. You skipped the special.');
     // OVA / ONA keep their capitals
     const skippedOna = partViews(SHOW, { current_season: 4, current_episode: 20 }, { [SHOW[4].key]: 0 });
-    expect(partsSummary(skippedOna)).toMatch(/You skipped the ONA\.$/);
+    expect(partsSummary(skippedOna)).toMatch(/You skipped the ONA\. You haven’t marked the special\.$/);
   });
   it('ahead of the listed seasons: Add season', () => {
     const v = partViews(SHOW, { current_season: 5, current_episode: 1 }, null);
@@ -219,7 +226,7 @@ describe('an entry linked to an OVA / special / film', () => {
     ]);
     expect(episodeLine(cursorPart(v, c), 0)).toBe('not started');
   });
-  it('two episodes into the OVA: the OVA is his, and the season before it reads Finished (real progress)', () => {
+  it('two episodes into the OVA: the OVA is his, and the SEASON before it reads Finished (real progress)', () => {
     const c = { current_season: 1, current_episode: 2, linkedKey: WITH_OVA[1].key };
     const v = partViews(WITH_OVA, c, null);
     expect(cursorPart(v, c)?.label).toBe('OVA');

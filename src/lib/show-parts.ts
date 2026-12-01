@@ -10,8 +10,10 @@
 // His part is the one his title is LINKED to (backend: AniList splits cours, so
 // counting seasons lands 18 of 72 shows on the wrong part), else the S-th
 // season (a TMDB-structured show). Without a stored key: a SEASON before his
-// part — any kind — is implied done ("Automatic": the watch order decides); a
-// stored 0 is "Skipped"; his part is at his episode; nothing after him is implied. If his episode is more than his
+// part that counts as a SEASON is implied done ("Automatic": the watch order
+// decides); an extra before him (special, OVA, film, an ONA beside TV seasons)
+// reads "Not watched yet", never implied (his words: a skipped special "remains
+// unwatched"); a stored number always wins (0 = Skipped); nothing after him is implied. If his episode is more than his
 // part has, it doesn't fit: show "Ep E" and imply nothing at all.
 // A stored 0 on a part before his = "skipped": it stays unwatched.
 
@@ -58,8 +60,10 @@ export type PartState =
   | 'done'
   /** The part he's in, or one he's partway through. */
   | 'current'
-  /** Before his season, and he said 0 (or a special he never logged). */
+  /** He said 0 for it (a stored 0). */
   | 'skipped'
+  /** An extra (special, OVA, film, an ONA beside TV seasons) before his part he hasn't marked: never implied. */
+  | 'unmarked'
   /** Out, not started. */
   | 'available'
   /** Not released yet. */
@@ -135,8 +139,9 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
   const fits = at >= 0 && (sorted[at].episodes == null || myEp <= sorted[at].episodes!);
   let n = 0;
 
-  // "Automatic" = the watch order decides: every part before his (any kind) reads Finished,
+  // "Automatic" = the watch order decides, for SEASONS only: a season before his part reads Finished
   // when his part is a season or he has real progress in it (a not-started OVA entry implies nothing).
+  // Extras before him (specials, OVAs, films, ONAs beside TV seasons) are never implied: "Not watched yet".
   const implied = at >= 0 && fits && (kinds[at] === 'season' || myEp > 0);
   return sorted.map((p, i) => {
     const kind = kinds[i];
@@ -150,7 +155,7 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     let watched: number;
     if (has) watched = Math.max(0, Math.floor(stored![p.key]));
     else if (isCursor) watched = myEp;
-    else if ((before && implied) || belowHisSeason) watched = total ?? 0;
+    else if ((before && implied && kind === 'season') || belowHisSeason) watched = total ?? 0;
     else watched = 0;
 
     let state: PartState;
@@ -159,7 +164,8 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
     else if (has && watched === 0) state = 'skipped'; // he said so
     else if (total != null && total > 0 && watched >= total) state = 'done';
     else if (watched > 0) state = 'current';
-    else if ((before && implied) || belowHisSeason) state = 'done'; // implied, total unknown
+    else if ((before && implied && kind === 'season') || belowHisSeason) state = 'done'; // implied, total unknown
+    else if (before && kind !== 'season') state = 'unmarked'; // an extra he hasn't marked: never assumed either way
     else state = 'available';
     return { ...p, kind, label, season, watched, state, stored: has };
   });
@@ -187,7 +193,10 @@ export function partsSummary(views: readonly PartView[]): string {
   const skipped = views.filter((v) => v.state === 'skipped');
   const nameOf = (v: PartView) => (v.kind === 'ova' || v.kind === 'ona' ? v.label : v.label.toLowerCase()); // OVA / ONA keep their capitals
   const skip = skipped.length === 1 ? ` You skipped the ${nameOf(skipped[0])}.` : skipped.length > 1 ? ` You skipped ${skipped.length}.` : '';
-  return list ? `${list[0].toUpperCase()}${list.slice(1)}.${skip}` : '';
+  // Only what's stored or implied is claimed: an unmarked extra is named as unmarked, never as watched or skipped.
+  const unmarked = views.filter((v) => v.state === 'unmarked');
+  const open = unmarked.length === 1 ? ` You haven’t marked the ${nameOf(unmarked[0])}.` : unmarked.length > 1 ? ` You haven’t marked ${unmarked.length} extras.` : '';
+  return list ? `${list[0].toUpperCase()}${list.slice(1)}.${skip}${open}` : '';
 }
 
 /** "3 more seasons are already out: 34 episodes after this one." for a show he's early in (pure). */

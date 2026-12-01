@@ -267,6 +267,7 @@ function PartBadge({ v, mine }: { v: PartView; mine: boolean }) {
   }
   if (v.state === 'done') return <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-success"><Check className="h-4 w-4" aria-hidden="true" /> Finished</span>;
   if (v.state === 'skipped') return <span className="shrink-0 text-xs font-semibold text-muted-foreground">Skipped</span>;
+  if (v.state === 'unmarked') return <span className="shrink-0 text-xs text-muted-foreground">Not watched yet</span>;
   if (v.state === 'upcoming') return <span className="shrink-0 text-xs font-semibold text-muted-foreground">Not yet</span>;
   return <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Circle className="h-3.5 w-3.5" aria-hidden="true" /> Available</span>;
 }
