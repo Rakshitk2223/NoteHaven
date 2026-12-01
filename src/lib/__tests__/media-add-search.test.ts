@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAddSearch, matchLibrary, type LibraryEntry } from '@/lib/media-add-search';
+import { createAddSearch, matchLibrary, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, TypelessSearchAdapter } from '@/lib/media-sources';
 import { setCustomTypes } from '@/lib/media-types';
 
@@ -12,7 +12,7 @@ const SOURCES: Record<SearchLeg, MediaSource[]> = {
 };
 type Call = { q: string; leg: SearchLeg; signal: AbortSignal; answer: (o: LegOutcome) => void };
 
-function harness(opts: { library?: LibraryEntry[] } = {}) {
+function harness(opts: { library?: LibraryEntry[]; scope?: SearchScope } = {}) {
   const calls: Call[] = [];
   const timers: Array<{ fn: () => void; cancelled: boolean }> = [];
   let holds = 0;
@@ -28,6 +28,7 @@ function harness(opts: { library?: LibraryEntry[] } = {}) {
   const s = createAddSearch({
     adapter,
     defaultCategory: () => 'Manhwa',
+    scope: opts.scope,
     schedule: (fn) => { const t = { fn, cancelled: false }; timers.push(t); return () => { t.cancelled = true; }; },
     holdSources: () => { holds += 1; let done = false; return () => { if (!done) { done = true; holds -= 1; } }; },
   });
@@ -265,6 +266,30 @@ describe('createAddSearch', () => {
     h.s.setQuery('frieren'); h.flush();
     expect(h.calls.filter((c) => c.q === 'frieren')).toHaveLength(4);
     expect(seen.at(-1)).toBe('searching');
+  });
+
+  it('scoped to a family it asks only that family; one tap widens and re-asks', () => {
+    const h = harness({ scope: 'screen' });
+    h.s.setQuery('solo'); h.flush();
+    expect(h.calls.map((c) => c.leg).sort()).toEqual(['film', 'tv']);
+    expect(h.s.getState().lanes.map((l) => l.id)).toEqual(['tv:tmdb', 'tv:tvmaze', 'film:tmdb']);
+    expect(h.s.getState().groups.map((g) => g.family)).toEqual(['screen']);
+    const old = h.leg('tv');
+    h.s.setScope('all');
+    expect(old.signal.aborted).toBe(true);
+    expect(h.s.getState()).toMatchObject({ scope: 'all', phase: 'searching', results: [] });
+    h.flush();
+    expect(h.calls.filter((c) => !c.signal.aborted).map((c) => c.leg).sort()).toEqual(['anime', 'comic', 'film', 'tv']);
+  });
+
+  it('groups results by kind in a fixed order: comics, anime, then TV and film together', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.leg('film').answer(ok([cand({ source: 'tmdb', source_id: 'f', medium: 'screen', format: 'Movie' })], [['tmdb', 'ok']]));
+    h.leg('comic').answer(ok([cand({ source_id: 'c' })], [['anilist', 'ok'], ['mangaupdates', 'empty'], ['mangadex', 'empty']]));
+    h.leg('tv').answer(ok([cand({ source: 'tvmaze', source_id: 't', medium: 'screen', format: 'TV' })], [['tmdb', 'empty'], ['tvmaze', 'ok']]));
+    const g = h.s.getState().groups;
+    expect(g.map((x) => [x.family, x.results.map((r) => r.source_id)])).toEqual([['comic', ['c']], ['anime', []], ['screen', ['t', 'f']]]);
   });
 
   it('the bare row collapses spaces and follows the default category', () => {

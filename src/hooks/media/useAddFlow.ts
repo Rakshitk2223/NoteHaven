@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { createAddSearch, type AddCandidate, type AddSearch, type LibraryEntry } from '@/lib/media-add-search';
+import { createAddSearch, type AddCandidate, type AddSearch, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
 import { typelessSearch } from '@/lib/media-sources';
 import {
   addEntry, dismissLink, getLinkJob, lastCategory, linkJobs, onLinked, removeAdded, retryLink, saveBare,
@@ -18,21 +18,25 @@ import {
 /** Every cache that lists his titles. */
 const LIST_KEYS = ['mediaItems', 'groupCounts', 'mediaRails', 'mediaTitleIndex'] as const;
 
-export function useAddSearch<T extends LibraryEntry>(library: readonly T[]) {
+/** `scope`: the family of the category he's standing in ('all' when none); setScope('all') widens. */
+export function useAddSearch<T extends LibraryEntry>(library: readonly T[], scope: SearchScope = 'all') {
   const ref = useRef<AddSearch<T> | null>(null);
-  ref.current ??= createAddSearch<T>({ adapter: typelessSearch, defaultCategory: lastCategory });
+  ref.current ??= createAddSearch<T>({ adapter: typelessSearch, defaultCategory: lastCategory, scope });
   const box = ref.current;
   const state = useSyncExternalStore(
     useCallback((fn: () => void) => box.subscribe(fn), [box]),
     () => box.getState(),
   );
   useEffect(() => { box.setLibrary(library); }, [box, library]);
+  // Moving to another category re-scopes the box.
+  useEffect(() => { box.setScope(scope); }, [box, scope]);
   // Closing the sheet (unmount) stops the calls and lets the update pass carry on.
   useEffect(() => () => box.dispose(), [box]);
   return {
     ...state,
     setQuery: box.setQuery,
     retry: box.retry,
+    setScope: box.setScope,
     /** Empty the box (after a save). */
     clear: useCallback(() => box.setQuery(''), [box]),
   };

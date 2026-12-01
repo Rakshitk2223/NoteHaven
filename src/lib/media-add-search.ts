@@ -15,7 +15,7 @@
 
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
-import { inferType } from '@/lib/media-types';
+import { inferType, type TypeFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { holdSourcesForSearch } from '@/lib/source-yield';
@@ -24,6 +24,20 @@ export const MIN_CHARS = 2;
 export const SEARCH_DEBOUNCE_MS = 400;
 export const LIBRARY_HITS_MAX = 6;
 const ALL_LEGS: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film'];
+
+/** Where the box searches: the family of the category he's standing in, or everything (one tap). */
+export type SearchScope = 'all' | TypeFamily;
+const LEGS_OF: Record<SearchScope, readonly SearchLeg[]> = {
+  all: ALL_LEGS,
+  comic: ['comic'],
+  anime: ['anime'],
+  screen: ['tv', 'film'],
+};
+const FAMILY_OF_LEG: Record<SearchLeg, TypeFamily> = { comic: 'comic', anime: 'anime', tv: 'screen', film: 'screen' };
+const GROUP_ORDER: readonly TypeFamily[] = ['comic', 'anime', 'screen'];
+
+/** The source results grouped by kind, for labelled sections ("Comics", "Anime", "TV & film"). */
+export interface ResultGroup { family: TypeFamily; results: AddCandidate[] }
 
 /** What a lane (one source within one leg) is doing, in his words. */
 export type LaneStatus =
@@ -76,6 +90,9 @@ export interface AddSearchState<T extends LibraryEntry = LibraryEntry> {
   /** Empty unless sources were asked for this query. */
   lanes: LaneState[];
   results: AddCandidate[];
+  /** `results` by kind, in a fixed order; only kinds the scope asked, empty ones included while searching. */
+  groups: ResultGroup[];
+  scope: SearchScope;
   /** "Save as typed — Enter": the trimmed title and the category it would get. */
   bare: { title: string; category: string } | null;
   /** Some lane failed in a way retry() can help with. */
@@ -86,6 +103,8 @@ export interface AddSearchDeps {
   adapter: TypelessSearchAdapter;
   /** The category a bare save gets (his last one). */
   defaultCategory: () => string;
+  /** Initial scope. Default 'all'. */
+  scope?: SearchScope;
   debounceMs?: number;
   minChars?: number;
   limit?: number;
@@ -99,6 +118,8 @@ export interface AddSearch<T extends LibraryEntry = LibraryEntry> {
   setQuery(q: string): void;
   /** His library (refresh when it changes); re-filters the current query. */
   setLibrary(rows: readonly T[]): void;
+  /** Narrow to a family or widen to everything; re-asks for the current query. */
+  setScope(scope: SearchScope): void;
   /** Re-ask only the legs with a failed lane; what worked stays. */
   retry(): void;
   /** Stop everything, let go of the sources and empty the box (it closed). Usable again after. */
@@ -167,7 +188,11 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
 
   let library: readonly T[] = [];
   let findInLibrary = libraryIndex([]);
-  let state: AddSearchState<T> = { query: '', phase: 'idle', library: [], lanes: [], results: [], bare: null, canRetry: false };
+  let state: AddSearchState<T> = { query: '', phase: 'idle', library: [], lanes: [], results: [], groups: [], scope: deps.scope ?? 'all', bare: null, canRetry: false };
+  const legsNow = () => LEGS_OF[state.scope];
+  const groupsOf = (legs: readonly SearchLeg[]): ResultGroup[] => GROUP_ORDER
+    .filter((f) => legs.some((l) => FAMILY_OF_LEG[l] === f))
+    .map((family) => ({ family, results: legs.filter((l) => FAMILY_OF_LEG[l] === family).flatMap((l) => byLeg.get(l) ?? []) }));
   /** Candidates per leg for the current query (results = these, in leg order). */
   let byLeg = new Map<SearchLeg, AddCandidate[]>();
   let gen = 0;
@@ -186,11 +211,12 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
   const abortAll = () => { for (const c of inflight.values()) c.abort(); inflight.clear(); };
 
   const derived = (lanes: LaneState[]) => {
-    const results = ALL_LEGS.flatMap((l) => byLeg.get(l) ?? []);
+    const results = legsNow().flatMap((l) => byLeg.get(l) ?? []);
     const answered = lanes.length > 0 && lanes.every((l) => l.status !== 'searching');
     return {
       lanes,
       results,
+      groups: groupsOf(legsNow()),
       phase: lanes.length === 0 ? state.phase : answered ? 'settled' as const : 'searching' as const,
       canRetry: answered && lanes.some((l) => isFailed(l.status)),
     };
@@ -281,25 +307,38 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
     return title ? { title, category: deps.defaultCategory() } : null;
   };
 
+  /** A new query (or scope): clear, abort, and ask again after the pause. */
+  const restart = (q: string, force = false) => {
+    if (!force && q === state.query) return;
+    gen += 1;
+    cancelDebounce?.(); cancelDebounce = null;
+    abortAll();
+    byLeg = new Map();
+    const trimmed = q.trim();
+    const base = { query: q, library: matchLibrary(library, trimmed), results: [], groups: [], bare: bareFor(q), canRetry: false };
+    if (!trimmed) { letGo(); emit({ ...base, phase: 'idle', lanes: [] }); return; }
+    if (trimmed.length < minChars) { letGo(); emit({ ...base, phase: 'short', lanes: [] }); return; }
+    // Typing counts: the background passes wait from the first keystroke, not after the pause.
+    hold();
+    const legs = legsNow();
+    emit({ ...base, phase: 'searching', lanes: lanesFor(legs), groups: groupsOf(legs) });
+    const myGen = gen;
+    cancelDebounce = schedule(() => { cancelDebounce = null; if (myGen === gen) run(trimmed, legs, myGen, false); }, debounceMs);
+  };
+
   return {
     getState: () => state,
     subscribe(fn) { subs.add(fn); fn(state); return () => { subs.delete(fn); }; },
 
     setQuery(q) {
       if (q === state.query) return;
-      gen += 1;
-      cancelDebounce?.(); cancelDebounce = null;
-      abortAll();
-      byLeg = new Map();
-      const trimmed = q.trim();
-      const base = { query: q, library: matchLibrary(library, trimmed), results: [], bare: bareFor(q), canRetry: false };
-      if (!trimmed) { letGo(); emit({ ...base, phase: 'idle', lanes: [] }); return; }
-      if (trimmed.length < minChars) { letGo(); emit({ ...base, phase: 'short', lanes: [] }); return; }
-      // Typing counts: the background passes wait from the first keystroke, not after the pause.
-      hold();
-      emit({ ...base, phase: 'searching', lanes: lanesFor(ALL_LEGS) });
-      const myGen = gen;
-      cancelDebounce = schedule(() => { cancelDebounce = null; if (myGen === gen) run(trimmed, ALL_LEGS, myGen, false); }, debounceMs);
+      restart(q);
+    },
+
+    setScope(scope) {
+      if (scope === state.scope) return;
+      state = { ...state, scope };
+      restart(state.query, true);
     },
 
     setLibrary(rows) {
@@ -311,12 +350,12 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
         return id !== undefined ? { ...rest, inLibraryId: id } : rest;
       });
       byLeg = new Map([...byLeg].map(([leg, list]) => [leg, reindex(list)]));
-      emit({ library: matchLibrary(rows, state.query.trim()), results: ALL_LEGS.flatMap((l) => byLeg.get(l) ?? []) });
+      emit({ library: matchLibrary(rows, state.query.trim()), results: legsNow().flatMap((l) => byLeg.get(l) ?? []), groups: state.lanes.length ? groupsOf(legsNow()) : [] });
     },
 
     retry() {
       if (!state.canRetry) return;
-      const legs = ALL_LEGS.filter((leg) => state.lanes.some((l) => l.leg === leg && isFailed(l.status)));
+      const legs = legsNow().filter((leg) => state.lanes.some((l) => l.leg === leg && isFailed(l.status)));
       if (!legs.length) return;
       const lanes = state.lanes.map((l) => (legs.includes(l.leg) && isFailed(l.status)
         ? { id: l.id, leg: l.leg, source: l.source, status: 'searching' as const, count: 0 }
@@ -332,7 +371,7 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
       letGo();
       byLeg = new Map();
       // Subscribers stay: React StrictMode runs cleanup then setup again on the same controller.
-      emit({ query: '', phase: 'idle', library: [], lanes: [], results: [], bare: null, canRetry: false });
+      emit({ query: '', phase: 'idle', library: [], lanes: [], results: [], groups: [], bare: null, canRetry: false });
     },
   };
 }
