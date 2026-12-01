@@ -33,14 +33,21 @@ export interface ShowPart {
 
 export type PartKind = 'season' | 'special' | 'ona' | 'ova' | 'movie';
 
-/** What a part is, by its format (TV seasons count as seasons; nothing else does). */
-export function partKind(p: Pick<ShowPart, 'format' | 'key'>): PartKind {
+type KindInput = Pick<ShowPart, 'format' | 'key'> & { episodes?: number | null };
+
+/**
+ * What a part is, by its format (TV seasons count as seasons; nothing else does).
+ * A part with no format and a single episode is a special: a special never takes
+ * a season number (a half-built walk once called one "Season 2").
+ */
+export function partKind(p: KindInput): PartKind {
   if (p.key === 'tmdb:s0') return 'special';
   const f = (p.format ?? '').toUpperCase().replace(/[\s_]+/g, ' ').trim();
   if (f === 'MOVIE' || f === 'FILM') return 'movie';
   if (f === 'ONA') return 'ona';
   if (f === 'OVA') return 'ova';
   if (f === 'SPECIAL' || f === 'TV SPECIAL' || f === 'MUSIC') return 'special';
+  if (!f && p.episodes === 1) return 'special';
   return 'season';
 }
 
@@ -48,9 +55,10 @@ export function partKind(p: Pick<ShowPart, 'format' | 'key'>): PartKind {
  * Every part's kind, in the show's context: a show with no TV parts at all (a
  * Chinese animation released online, all ONAs) has its ONAs as its seasons (pure).
  */
-export function kindsOf(parts: readonly Pick<ShowPart, 'format' | 'key'>[]): PartKind[] {
+export function kindsOf(parts: readonly KindInput[]): PartKind[] {
   const k = parts.map(partKind);
-  return k.includes('season') ? k : k.map((x) => (x === 'ona' ? 'season' : x));
+  // A one-episode ONA is that show's special, never one of its seasons.
+  return k.includes('season') ? k : k.map((x, i) => (x === 'ona' && parts[i].episodes !== 1 ? 'season' : x));
 }
 
 const KIND_LABEL: Record<Exclude<PartKind, 'season'>, string> = { special: 'Special', ona: 'ONA', ova: 'OVA', movie: 'Movie' };

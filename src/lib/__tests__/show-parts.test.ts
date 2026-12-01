@@ -193,6 +193,26 @@ describe('a show released online (all ONAs) has its ONAs as its seasons', () => 
   });
 });
 
+describe('a special never takes a season number', () => {
+  it('a one-episode ONA among online seasons stays an extra: Season 2 is the next real season', () => {
+    o = 0;
+    const parts = [part('ONA', '[audit] Cloud Gate 1', 26), part('ONA', '[audit] Cloud Gate Special', 1), part('ONA', '[audit] Cloud Gate 2', 26)];
+    expect(kindsOf(parts)).toEqual(['season', 'ona', 'season']);
+    const v = partViews(parts, { current_season: 2, current_episode: 3 }, null);
+    expect(v.map((x) => x.label)).toEqual(['Season 1', 'ONA', 'Season 2']);
+    expect(cursorPart(v, { current_season: 2, current_episode: 3 })?.title).toBe('[audit] Cloud Gate 2');
+  });
+
+  it('a half-built walk: a part with no format and one episode is a special, not a season', () => {
+    o = 0;
+    expect(partKind(part('', '[audit] Short', 1))).toBe('special');
+    expect(kindsOf([part('TV', '[audit] A', 12), part('', '[audit] Short', 1), part('TV', '[audit] B', 12)])).toEqual(['season', 'special', 'season']);
+    // unknown format with a real episode count (or none yet) still counts as a season
+    expect(partKind(part('', '[audit] C', 12))).toBe('season');
+    expect(partKind(part('', '[audit] D', null))).toBe('season');
+  });
+});
+
 describe('showFacts: what he is getting, never a wrong total', () => {
   o = 0;
   const S = (n: number, eps: number | null, format = 'TV') => part(format, `[audit] S${n}`, eps);
