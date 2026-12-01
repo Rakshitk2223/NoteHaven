@@ -2,6 +2,7 @@
 //   GET  ?action=search&q&type&limit   candidates from TYPE-CORRECT sources, each
 //                                      carrying its own id. Nothing is persisted.
 //   GET  ?action=find&q&legs|family[&country] every family in one call (see "Find")
+//   GET  ?action=detail_batch&items=[…][&dry=1] ≤ 50 linked titles' latest, sources mixed
 //   GET  ?action=detail&source&id&type[&dry=1] everything the source knows, by id; upserted
 //                                      into media_source_meta (service role).
 //
@@ -11,6 +12,7 @@
 
 import { hasAdultGenre, MU_EXCLUDE_GENRES } from './adult.ts';
 import { SourceDown, SourceTimeout } from './source-fetch.ts';
+import { type AniRel, franchiseEdges, isClosed, linkGroups, reachable, type RelEdge, startKey } from './parts.ts';
 
 type Json = Record<string, unknown>;
 // Upstream API payloads are untyped JSON with source-specific shapes; each
@@ -90,9 +92,18 @@ interface Detail extends Candidate {
    * client only; media_source_meta has no column for it.
    */
   last_aired: { season: number; episode: number; air_date: string | null } | null;
+  /**
+   * The show's parts in release order (anime: the AniList franchise walk;
+   * TMDB tv: its seasons, specials included). null = this source has none.
+   */
+  parts: Part[] | null;
+  /** false = more parts exist than were walked in time; the reason says why. */
+  parts_complete: boolean | null;
+  parts_pending_reason: PartsPendingReason | null;
   alt_ids: Record<string, string>;
   fetched_at: string;
 }
+type PartsPendingReason = 'budget' | 'rate_limited' | 'source_error';
 
 type SourceState = 'ok' | 'empty' | 'error' | 'rate_limited' | 'unavailable';
 /**
@@ -685,13 +696,21 @@ export async function searchBatch(d: V2Deps, items: Array<{ q: string; type: TTy
 // one TVmaze. A leg nobody asked for costs nothing. Answers that every source
 // gave are kept 10 minutes in this isolate, so a repeated query is free.
 //
-// Anime: a franchise is ONE show. AniList lists each season, cour and arc as
-// its own entry; TMDB lists the show. Each AniList TV / TV Short / ONA entry
-// whose title starts with an animated TMDB show's title (same country, not
-// older than the show) folds into that show as `parts`. Movies, OVAs and
-// specials stay separate rows, and anything unsure stays separate rather than
-// being guessed together. Every candidate carries `leg` and `kind`, beside its
-// own format, country and year, so the UI can group and label it.
+// Anime: a franchise is ONE show. AniList lists each season, cour, arc, movie
+// and special as its own entry; TMDB lists the show. Two folds, in order:
+//   1. Name: an AniList TV / TV Short / ONA entry whose title starts with an
+//      animated TMDB show's title (same country, not older) joins that show.
+//   2. Links (parts.ts): AniList's own franchise links (sequel, prequel, side
+//      story, parent, summary) carry a show's ownership to every linked entry
+//      in the page, whatever its name or format: a season with its own
+//      subtitle, a movie, an OVA, a special. Linked entries with no TMDB show
+//      become one row; TMDB shows of the SAME name split by season (one show,
+//      listed twice) merge when their parts are linked.
+// Spin-offs stay their own rows, and anything unlinked and unnamed stays
+// separate rather than being guessed together. A show row says how many parts
+// the page held (parts_seen) and a total only when the page provably saw the
+// whole franchise (parts_total; else null). Every candidate carries `leg` and
+// `kind`, beside its own format, country and year, so the UI can group it.
 
 export type Leg = 'comic' | 'anime' | 'tv' | 'film' | 'novel';
 export const LEGS: readonly Leg[] = ['comic', 'anime', 'tv', 'film', 'novel'];
@@ -717,8 +736,16 @@ const MU_NOVEL_PAGE = 25;
 /** How progress is counted: chapters | season + episode | done once. */
 type Kind = 'chapters' | 'episodes' | 'one-shot';
 
-/** One AniList entry folded into a show. */
+/**
+ * One part of a show: a season, cour, ONA, special, OVA or movie, with its own
+ * title and cover as the source gives them (cover = the source's own URL;
+ * shown as is, copied only when he picks it).
+ */
 export interface Part {
+  /** Stable across walks: 'anilist:<id>' or 'tmdb:s<n>'. Progress is keyed on it. */
+  key: string;
+  /** 1-based release order within the show. */
+  order: number;
   source: Source;
   source_id: string;
   title: string;
@@ -729,11 +756,20 @@ export interface Part {
   cover: string | null;
   url: string | null;
 }
-export interface FindCandidate extends Candidate {
+/** What a show row adds: its parts, and an honest count of them. */
+export interface ShowParts {
+  /** The AniList entries (seasons, cours, arcs, movies, specials) this show stands for, in release order. */
+  parts?: Part[];
+  /** How many parts this search page held. */
+  parts_seen?: number;
+  /** The franchise's part count, ONLY when the page provably held all of it; else null (say nothing). */
+  parts_total?: number | null;
+  /** Other rows of the same show merged into this one (a source that lists one show twice). */
+  also?: Array<{ source: Source; source_id: string }>;
+}
+export interface FindCandidate extends Candidate, ShowParts {
   leg: Leg;
   kind: Kind;
-  /** Anime only: the AniList entries (seasons, cours, arcs) this show stands for, oldest first. */
-  parts?: Part[];
 }
 
 const kindOf = (leg: Leg, c: Candidate): Kind =>
@@ -758,8 +794,10 @@ const SEASON_SUFFIX = /(^|\s)(season|seasons|part|cour|arc|hen|final|kouhen|zenp
  * Vigilantes, not to My Hero Academia.
  * Order: AniList's ranking, a show taking its first member's place; shows with
  * no members follow.
+ * `rel` (AniList's franchise links, from find's query) adds the link fold; see
+ * the section comment. Without it, only the name fold runs.
  */
-export function collapseFranchises(anilist: Candidate[], shows: Candidate[]): Array<Candidate & { parts?: Part[] }> {
+export function collapseFranchises(anilist: Candidate[], shows: Candidate[], rel?: Map<string, AniRel>): Array<Candidate & ShowParts> {
   const keyed = shows.map((s) => ({ s, keys: uniq([s.title, ...s.alt_titles]).map(normTitle).filter((k) => k.length >= 4) }));
   const ownerOf = (c: Candidate): Candidate | null => {
     if (!c.format || !SEASON_FORMATS.has(c.format)) return null;
@@ -782,26 +820,107 @@ export function collapseFranchises(anilist: Candidate[], shows: Candidate[]): Ar
     }
     return best;
   };
+  // owner: AniList id → the row it belongs to (a TMDB show, or for a linked
+  // group with no TMDB show, the group's own lead entry).
+  const owner = new Map<string, Candidate>();
+  // 1. Name fold.
+  for (const c of anilist) {
+    const show = ownerOf(c);
+    if (show) owner.set(c.source_id, show);
+  }
+  const merged = new Map<Candidate, Candidate[]>(); // kept show → shows folded into it
+  if (rel) {
+    const inPage = new Set(anilist.map((c) => c.source_id));
+    const edges = new Map<string, RelEdge[]>();
+    for (const c of anilist) {
+      const r = rel.get(c.source_id);
+      if (r) edges.set(c.source_id, r.edges.filter((e) => inPage.has(e.id)));
+    }
+    // 2. Link fold: each owned entry hands its show to its linked neighbours,
+    //    breadth-first from every owned entry at once, so the nearest show wins
+    //    and nothing already named is ever moved.
+    const queue = anilist.filter((c) => owner.has(c.source_id)).map((c) => c.source_id);
+    for (let i = 0; i < queue.length; i++) {
+      for (const e of edges.get(queue[i]) ?? []) {
+        if (owner.has(e.id)) continue;
+        owner.set(e.id, owner.get(queue[i])!);
+        queue.push(e.id);
+      }
+    }
+    // 3. Linked entries with no TMDB show (a donghua TMDB doesn't list): one
+    //    row, led by its EARLIEST season-format entry (season 1, not whichever
+    //    season AniList ranked first); the row keeps the place of its best-ranked member.
+    const byId = new Map(anilist.map((c) => [c.source_id, c]));
+    const loose = anilist.filter((c) => !owner.has(c.source_id)).map((c) => c.source_id);
+    const startOf = (id: string) => rel.get(id)?.start ?? Number.MAX_SAFE_INTEGER;
+    for (const g of linkGroups(loose, edges)) {
+      if (g.length < 2) continue;
+      const seasons = g.filter((id) => SEASON_FORMATS.has(byId.get(id)!.format ?? ''));
+      const leadId = (seasons.length ? seasons : g).reduce((a, b) => (startOf(b) < startOf(a) ? b : a));
+      const lead = byId.get(leadId)!;
+      for (const id of g) owner.set(id, lead);
+    }
+    // 4. One show listed twice by TMDB (same name, split by season): merge when
+    //    their parts are linked. The older listing stays the row.
+    const membersOf = (s: Candidate) => anilist.filter((c) => owner.get(c.source_id) === s).map((c) => c.source_id);
+    const byName = new Map<string, Candidate[]>();
+    for (const s of shows) {
+      const k = normTitle(s.title);
+      if (!byName.has(k)) byName.set(k, []);
+      byName.get(k)!.push(s);
+    }
+    for (const same of byName.values()) {
+      if (same.length < 2) continue;
+      const sorted = [...same].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
+      for (let i = 0; i < sorted.length; i++) {
+        const keep = sorted[i];
+        if (!membersOf(keep).length) continue;
+        for (let j = i + 1; j < sorted.length; j++) {
+          const other = sorted[j];
+          const mine = new Set(membersOf(keep));
+          const theirs = membersOf(other);
+          const linked = theirs.some((id) => (edges.get(id) ?? []).some((e) => mine.has(e.id)))
+            || [...mine].some((id) => (edges.get(id) ?? []).some((e) => theirs.includes(e.id)));
+          if (!theirs.length || !linked) continue;
+          for (const id of theirs) owner.set(id, keep);
+          if (!merged.has(keep)) merged.set(keep, []);
+          merged.get(keep)!.push(other);
+        }
+      }
+    }
+  }
+  const gone = new Set([...merged.values()].flat());
   const parts = new Map<Candidate, Candidate[]>();
   const out: Candidate[] = [];
   for (const c of anilist) {
-    const show = ownerOf(c);
-    if (!show) { out.push(c); continue; }
-    if (!parts.has(show)) { parts.set(show, []); out.push(show); }
-    parts.get(show)!.push(c);
+    const row = owner.get(c.source_id);
+    if (!row) { out.push(c); continue; }
+    if (!parts.has(row)) { parts.set(row, []); out.push(row); }
+    parts.get(row)!.push(c);
   }
-  for (const s of shows) if (!parts.has(s)) out.push(s);
+  for (const s of shows) if (!parts.has(s) && !gone.has(s)) out.push(s);
+  const when = (x: Candidate) => rel?.get(x.source_id)?.start ?? (x.year ? x.year * 10000 : Number.MAX_SAFE_INTEGER);
   return out.map((c) => {
     const p = parts.get(c);
     if (!p) return c;
-    const sorted = [...p].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
+    const sorted = [...p].sort((a, b) => when(a) - when(b));
+    const ids = sorted.map((x) => x.source_id);
+    // A total only when every member's links are known and stay inside this
+    // row: the page saw the whole franchise. Otherwise say nothing.
+    const allLinks = rel ? new Map(ids.map((id) => [id, rel.get(id)?.edges] as const).filter((e): e is [string, RelEdge[]] => !!e[1])) : null;
+    const total = allLinks && isClosed(ids, allLinks) ? sorted.length : null;
+    const also = merged.get(c);
     return {
       ...c,
       cover: c.cover ?? sorted.find((x) => x.cover)?.cover ?? null,
-      parts: sorted.map((x) => ({
+      parts: sorted.map((x, i) => ({
+        key: `${x.source}:${x.source_id}`, order: i + 1,
         source: x.source, source_id: x.source_id, title: x.title, year: x.year,
         episodes: x.episodes, format: x.format, status: x.status, cover: x.cover, url: x.url,
       })),
+      parts_seen: sorted.length,
+      parts_total: total,
+      ...(also ? { also: also.map((s) => ({ source: s.source, source_id: s.source_id })) } : {}),
     };
   });
 }
@@ -812,8 +931,11 @@ async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
   // One request, one alias per leg. Novels are MANGA-typed on AniList, so the
   // comic alias excludes them at the source and the novel alias asks only for them.
   const filter = { comic: 'type: MANGA, format_not_in: [NOVEL]', anime: 'type: ANIME', novel: 'type: MANGA, format_in: [NOVEL]' };
+  // The anime page also asks for each entry's franchise links and full start
+  // date (same request): the link fold and release order need them.
+  const extra = { comic: '', anime: ` startDate { year month day } ${RELATION_IDS}`, novel: '' };
   const pages = want.map((w) =>
-    `${w}: Page(perPage: $n) { media(search: $q, ${filter[w]}, isAdult: false${cc}) { ...F } }`);
+    `${w}: Page(perPage: $n) { media(search: $q, ${filter[w]}, isAdult: false${cc}) { ...F${extra[w]} } }`);
   const decl = ['$q: String', '$n: Int', ...(country ? ['$c: CountryCode'] : [])];
   const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
     method: 'POST',
@@ -825,10 +947,20 @@ async function aniListFind(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
   });
   const data = await ok(res, 'anilist') as Loose;
   if (data?.errors && !data?.data) throw new Error(`anilist: ${String(data.errors?.[0]?.message ?? 'error').slice(0, 120)}`);
-  const out: Partial<Record<'comic' | 'anime' | 'novel', Candidate[]>> = {};
+  const out: Partial<Record<'comic' | 'anime' | 'novel', Candidate[]>> & { rel?: Map<string, AniRel> } = {};
   for (const w of want) out[w] = ((data?.data?.[w]?.media || []) as Json[]).map(anilistCandidate).filter((c) => c.title);
+  if (want.includes('anime')) {
+    out.rel = new Map();
+    for (const m of (data?.data?.anime?.media || []) as Loose[]) {
+      // Only entries AniList actually answered links for; absent ≠ "has none".
+      if (m?.id != null && m?.relations) out.rel.set(String(m.id), { edges: franchiseEdges(m), start: startKey(m.startDate) });
+    }
+  }
   return out;
 }
+
+/** Each entry's links, as ids only: enough to fold and to know where a franchise goes on. */
+const RELATION_IDS = 'relations { edges { relationType(version: 2) node { id type } } }';
 
 async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
   const key = d.env('TMDB_API_KEY');
@@ -890,7 +1022,7 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
         return sourceResult(s, { ok: true, value: per[s] ?? [] });
       });
       const merged = leg === 'anime'
-        ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [])
+        ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [], alv.rel)
         : LEG_SOURCES[leg].flatMap((s) => per[s] ?? []);
       out[leg] = { candidates: merged.map((c) => ({ ...c, leg, kind: kindOf(leg, c) })), sources };
     }
@@ -932,6 +1064,7 @@ const baseDetail = (c: Candidate): Detail => ({
   ...c,
   description: null, banner: null, genres: [], total_seasons: null, seasons: null,
   episodes_detail: null, cast_members: null, runtime: null, next_airing: null, last_aired: null,
+  parts: null, parts_complete: null, parts_pending_reason: null,
   alt_ids: {}, fetched_at: new Date().toISOString(),
 });
 
@@ -964,15 +1097,110 @@ export function airedPositions(
   return { last, next: next ? { episode: next.episode, season: next.season, airs_at: next.airs_at } : null };
 }
 
+// ---------------------------------------------------------------------------
+// The parts walk (anime detail): every season, special, OVA and movie of a show
+// ---------------------------------------------------------------------------
+// AniList shows only an entry's direct links, so a long franchise is walked a
+// ring at a time: each request returns the asked entries in full plus their
+// neighbours in full plus THEIR links as ids, i.e. two rings per request. The
+// walk stops before the detail budget runs out and says so (parts_complete =
+// false, parts_pending_reason); the parts it found are usable as they are, and
+// a later detail call (the update pass) finishes the walk.
+
+const PART_FIELDS = 'id type format episodes status isAdult siteUrl countryOfOrigin title { romaji english native } coverImage { extraLarge large } startDate { year month day }';
+/** Neighbours in full, each with its own links as ids: one request, two rings. */
+const PART_RINGS = `relations { edges { relationType(version: 2) node { ${PART_FIELDS} relations { edges { relationType(version: 2) node { id type } } } } } }`;
+/** Entries per walk request (each brings its neighbours: keep AniList's query cost modest). */
+const WALK_CHUNK = 10;
+const WALK_MAX_CALLS = 4;
+const WALK_MAX_PARTS = 60;
+/** Kept back from the detail budget for the reply and the write. */
+const WALK_RESERVE_MS = 1500;
+/** What one more walk request costs at worst: AniList's 2.1 s pacing plus the answer. */
+const WALK_CALL_MS = 2600;
+
+/** One AniList entry as a part of its show. */
+function aniPart(m: Loose, order: number): Part {
+  const c = anilistCandidate(m);
+  return {
+    key: `anilist:${c.source_id}`, order, source: 'anilist', source_id: c.source_id, title: c.title, year: c.year,
+    episodes: c.episodes, format: c.format, status: c.status, cover: c.cover, url: c.url,
+  };
+}
+
+/**
+ * Walk a show's franchise from `root` (an AniList Media that already carries
+ * PART_RINGS). Returns every part reached, in release order. Exported for tests.
+ */
+export async function walkParts(
+  d: V2Deps, root: Loose, stopAt: number,
+): Promise<{ parts: Part[]; complete: boolean; reason: PartsPendingReason | null }> {
+  const info = new Map<string, Loose>();
+  const edges = new Map<string, RelEdge[]>();
+  const take = (m: Loose) => {
+    if (m?.id == null || m.type !== 'ANIME') return;
+    const id = String(m.id);
+    // Adult entries are never parts, and never walked through.
+    if (m.isAdult === true) { edges.set(id, []); info.delete(id); return; }
+    if (m.title) info.set(id, m);
+    if (m.relations) {
+      edges.set(id, franchiseEdges(m));
+      for (const e of (m.relations.edges || []) as Loose[]) if (e?.node?.title) take(e.node);
+    }
+  };
+  take(root);
+  const rootId = String(root?.id);
+  let calls = 0;
+  let reason: PartsPendingReason | null = null;
+  for (;;) {
+    const { members, frontier } = reachable(rootId, edges);
+    if (!frontier.length) break;
+    if (members.length >= WALK_MAX_PARTS || calls >= WALK_MAX_CALLS || Date.now() + WALK_CALL_MS > stopAt) {
+      reason = 'budget';
+      break;
+    }
+    const ids = frontier.slice(0, WALK_CHUNK);
+    calls += 1;
+    try {
+      const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          query: `query ($ids: [Int]) { Page(perPage: ${WALK_CHUNK}) { media(id_in: $ids, type: ANIME) { ${PART_FIELDS} ${PART_RINGS} } } }`,
+          variables: { ids: ids.map(Number) },
+        }),
+      });
+      const data = await ok(res, 'anilist') as Loose;
+      if (data?.errors && !data?.data) throw new Error(`anilist: ${String(data.errors?.[0]?.message ?? 'error').slice(0, 120)}`);
+      for (const m of (data?.data?.Page?.media || []) as Loose[]) take(m);
+      // Asked for but not answered (removed, or not anime): a dead end, not a loop.
+      for (const id of ids) if (!edges.has(id)) edges.set(id, []);
+    } catch (e) {
+      reason = e instanceof RateLimited ? 'rate_limited' : 'source_error';
+      break;
+    }
+  }
+  const { members } = reachable(rootId, edges);
+  const parts = members.filter((id) => info.has(id)).map((id) => info.get(id)!)
+    .sort((a, b) => startKey(a.startDate) - startKey(b.startDate))
+    .map((m, i) => aniPart(m, i + 1));
+  return { parts, complete: reason === null, reason };
+}
+
 async function detailAniList(d: V2Deps, id: string, type: TType): Promise<Detail | null> {
+  const startedAt = Date.now();
+  // Anime: the same request also brings the first two rings of the franchise
+  // (neighbours in full, their neighbours as ids), so a 2–3 part show needs no
+  // further call; longer chains continue in walkParts.
+  const rings = type === 'anime' ? ` startDate { year month day } ${PART_RINGS}` : '';
   const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       query: `query ($id: Int) { Media(id: $id, isAdult: false) { ${ANILIST_FIELDS}
-        description(asHtml: false) bannerImage genres duration
+        description(asHtml: false) bannerImage genres duration isAdult type
         nextAiringEpisode { episode airingAt }
-        characters(perPage: 12, sort: ROLE) { edges { role node { name { full } image { medium } } } } } }`,
+        characters(perPage: 12, sort: ROLE) { edges { role node { name { full } image { medium } } } }${rings} } }`,
       variables: { id: Number(id) },
     }),
   });
@@ -980,6 +1208,13 @@ async function detailAniList(d: V2Deps, id: string, type: TType): Promise<Detail
   const m = data?.data?.Media;
   if (!m || hasAdultGenre(m.genres)) return null;
   const det = baseDetail(anilistCandidate(m));
+  if (type === 'anime' && det.medium === 'anime') {
+    const stopAt = startedAt + (d.budgets?.detail ?? DETAIL_BUDGET_MS) - WALK_RESERVE_MS;
+    const w = await walkParts(d, m, stopAt);
+    det.parts = w.parts;
+    det.parts_complete = w.complete;
+    det.parts_pending_reason = w.reason;
+  }
   det.description = plain(m.description);
   det.banner = str(m.bannerImage);
   det.genres = uniq(m.genres || []);
@@ -994,22 +1229,61 @@ async function detailAniList(d: V2Deps, id: string, type: TType): Promise<Detail
   if (m.idMal) det.alt_ids.mal = String(m.idMal);
   det.alt_ids.anilist = String(m.id);
 
-  // Reading types: AniList publishes no latest chapter. Borrow it from
-  // MangaUpdates, but ONLY on an exact (normalised) title match — never a
-  // fuzzy guess — and remember the MU id so later refreshes skip the search.
-  if (READING.includes(type) && det.medium === 'comic') {
-    try {
-      const names = new Set(det.alt_titles.map(normTitle).filter(Boolean));
-      const hits = await searchMangaUpdates(d, det.alt_titles[0] || det.title, 5);
-      const same = hits.find((h) => h.medium === 'comic' && h.alt_titles.some((t) => names.has(normTitle(t))));
-      if (same) {
-        det.alt_ids.mu = same.source_id;
-        if (same.latest_chapter != null) det.latest_chapter = same.latest_chapter;
-        if (det.chapters == null && same.chapters != null && det.status === 'completed') det.chapters = same.chapters;
-      }
-    } catch { /* latest stays unknown — never guessed */ }
-  }
+  if (READING.includes(type) && det.medium === 'comic') await borrowMuLatest(d, det, await storedMuId(d, det.source_id));
   return det;
+}
+
+/**
+ * The MangaUpdates id this AniList title was matched to before (kept in its
+ * media_source_meta alt_ids), or null. One cheap database read; it saves a
+ * MangaUpdates search plus up to three series lookups on every check.
+ */
+async function storedMuId(d: V2Deps, anilistId: string): Promise<string | null> {
+  if (!d.supabase) return null;
+  try {
+    const { data } = await d.supabase.from('media_source_meta').select('alt_ids')
+      .eq('source', 'anilist').eq('source_id', anilistId).maybeSingle();
+    const mu = (data as Loose)?.alt_ids?.mu;
+    return typeof mu === 'string' && ID_RE.mangaupdates.test(mu) ? mu : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reading types: AniList publishes no latest chapter, so it's borrowed from
+ * MangaUpdates. With a stored MU id: one series call by id. Without one (or if
+ * that id is gone): a title search, accepted ONLY on an exact (normalised)
+ * title match, never a fuzzy guess, and its id is kept in alt_ids so the next
+ * check goes by id. A failure leaves the latest unknown, never guessed.
+ */
+async function borrowMuLatest(d: V2Deps, det: Detail, muId: string | null): Promise<void> {
+  if (muId) {
+    try {
+      const full = await muDetailRaw(d, muId) as Loose;
+      if (full && !hasAdultGenre(full.genres)) {
+        const f = muFields(full);
+        det.alt_ids.mu = muId;
+        if (f.latest_chapter != null) det.latest_chapter = f.latest_chapter;
+        if (det.chapters == null && f.chapters != null && det.status === 'completed') det.chapters = f.chapters;
+        return;
+      }
+      if (full) return; // adult at MU: never borrowed from
+      // null = the id is gone at MU: fall through to one search.
+    } catch {
+      return; // MU down or slow: try again next check, by id
+    }
+  }
+  try {
+    const names = new Set(det.alt_titles.map(normTitle).filter(Boolean));
+    const hits = await searchMangaUpdates(d, det.alt_titles[0] || det.title, 5);
+    const same = hits.find((h) => h.medium === 'comic' && h.alt_titles.some((t) => names.has(normTitle(t))));
+    if (same) {
+      det.alt_ids.mu = same.source_id;
+      if (same.latest_chapter != null) det.latest_chapter = same.latest_chapter;
+      if (det.chapters == null && same.chapters != null && det.status === 'completed') det.chapters = same.chapters;
+    }
+  } catch { /* latest stays unknown — never guessed */ }
 }
 
 async function detailMangaUpdates(d: V2Deps, id: string): Promise<Detail | null> {
@@ -1094,6 +1368,24 @@ async function detailTMDB(d: V2Deps, id: string, type: TType): Promise<Detail | 
     .filter((s) => (s?.season_number ?? 0) > 0 && (s?.episode_count ?? 0) > 0)
     .map((s) => ({ season_number: s.season_number, episode_count: s.episode_count, air_date: s.air_date || null, name: s.name || `Season ${s.season_number}` }));
   det.seasons = seasons.length ? seasons : null;
+  // Parts: every season WITH its own name and poster, specials (season 0)
+  // included and placed last. `seasons` above stays 1..N on purpose: the
+  // client's progress maths sums it, and specials must not inflate that.
+  if (kind === 'tv') {
+    const all = ((r.seasons || []) as Loose[])
+      .filter((s) => Number.isInteger(s?.season_number) && s.season_number >= 0 && (s?.episode_count ?? 0) > 0)
+      .sort((a, b) => (a.season_number === 0 ? 1e6 : a.season_number) - (b.season_number === 0 ? 1e6 : b.season_number));
+    if (all.length) {
+      det.parts = all.map((s, i) => ({
+        key: `tmdb:s${s.season_number}`, order: i + 1, source: 'tmdb' as Source, source_id: String(r.id),
+        title: str(s.name) ?? (s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`),
+        year: yearOf(String(s.air_date || '').slice(0, 4)), episodes: posInt(s.episode_count),
+        format: s.season_number === 0 ? 'Specials' : 'Season', status: null,
+        cover: s.poster_path ? `https://image.tmdb.org/t/p/w342${s.poster_path}` : null, url: null,
+      }));
+      det.parts_complete = true; // TMDB lists every season in the one response
+    }
+  }
   det.runtime = posInt(kind === 'movie' ? r.runtime : r.episode_run_time?.[0]);
   const cast = ((r.credits?.cast || []) as Loose[]).slice(0, 12).map((c) => ({
     name: c?.name, character: c?.character ?? null, image: c?.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : null,
@@ -1180,6 +1472,264 @@ function metaRow(det: Detail): Json {
   };
 }
 
+/**
+ * Does media_source_meta have the parts columns (migration 32)? Learned once
+ * per isolate: until 32 is pasted, PostgREST rejects the unknown column and
+ * the row is written without parts instead (the reply still carries them).
+ */
+let partsColumns: boolean | null = null;
+/** Tests only. */
+export function resetPartsColumns(): void { partsColumns = null; }
+const isMissingColumn = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === 'PGRST204' || e.code === '42703') && /parts/.test(e.message ?? '');
+
+async function upsertMeta(d: V2Deps, det: Detail): Promise<{ message: string } | null> {
+  const row = metaRow(det);
+  const write = (r: Json) => d.supabase.from('media_source_meta').upsert(r, { onConflict: 'source,source_id' });
+  // A source with no parts (manga, film) leaves the stored parts alone. So does
+  // a walk cut short, when what's stored is already complete or longer: a
+  // rate-limited tap must never shrink a list a full walk built.
+  let keepStored = false;
+  if (partsColumns !== false && det.parts && det.parts_complete === false) {
+    const { data, error } = await d.supabase.from('media_source_meta').select('parts, parts_complete')
+      .eq('source', det.source).eq('source_id', det.source_id).maybeSingle();
+    if (isMissingColumn(error)) partsColumns = false;
+    else if (data && (data.parts_complete === true || (Array.isArray(data.parts) ? data.parts.length : 0) >= det.parts.length)) keepStored = true;
+  }
+  if (partsColumns !== false && det.parts && !keepStored) {
+    const { error } = await write({ ...row, parts: det.parts, parts_complete: det.parts_complete });
+    if (!error) { partsColumns = true; return null; }
+    if (!isMissingColumn(error)) return error;
+    partsColumns = false;
+  }
+  const { error } = await write(row);
+  return error ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// detail_batch: the update pass's "what's new" for many linked titles at once
+// ---------------------------------------------------------------------------
+// GET ?action=detail_batch&items=[{"source","id","type"},…][&dry=1], ≤ 50 items,
+// sources mixed. Per source, the fewest upstream requests it allows:
+//   · AniList: ONE id_in request for every AniList item (anime and comics);
+//     comics then borrow the latest chapter from MangaUpdates by stored id.
+//   · MangaDex: one manga list request + one chapter request for the group.
+//   · MangaUpdates, TMDB, TVmaze, Jikan: one by one (no by-id batch), paced.
+// Always 200: results[i] answers items[i], each with its own state, and a
+// title the budget didn't reach comes back 'error' / 'timeout', never dropped.
+// Writes (unless dry=1): the edge upserts what it learned into
+// media_source_meta, as action=detail does; a batch-only answer (AniList,
+// MangaDex) writes only the "latest" columns, so a stored description, cast or
+// parts list is never blanked.
+
+export const DETAIL_BATCH_MAX = 50;
+const DETAIL_BATCH_BUDGET_MS = 20_000;
+
+type BatchItem = { source: Source; id: string; type: TType };
+type BatchState = 'ok' | 'not_found' | 'error' | 'unavailable' | 'rate_limited';
+const LATEST_KEYS = [
+  'source', 'source_id', 'title', 'status', 'episodes', 'chapters', 'latest_chapter', 'next_airing',
+  'last_aired', 'total_seasons', 'seasons', 'episodes_detail', 'alt_ids', 'fetched_at',
+] as const;
+type LatestDetail = Pick<Detail, typeof LATEST_KEYS[number]>;
+export interface BatchResult {
+  source: Source; id: string; type: TType;
+  state: BatchState; reason?: string; retry_after?: number;
+  detail: LatestDetail | null;
+  /**
+   * AniList anime only: true when the stored parts list should be walked again
+   * (never walked, cut short, or AniList now links an entry it doesn't hold:
+   * a new season). The update pass then calls action=detail for that title.
+   */
+  parts_stale?: boolean;
+}
+const latestOf = (det: Detail): LatestDetail =>
+  Object.fromEntries(LATEST_KEYS.map((k) => [k, det[k]])) as unknown as LatestDetail;
+
+/** The columns a batch-only answer may write: the latest facts, nothing descriptive. */
+function latestRow(det: Detail, altIds: Record<string, string> | null): Json {
+  return {
+    source: det.source, source_id: det.source_id, title: det.title, status: det.status,
+    episodes: det.episodes, chapters: det.chapters, latest_chapter: det.latest_chapter,
+    next_airing: det.next_airing, fetched_at: det.fetched_at,
+    ...(altIds ? { alt_ids: altIds } : {}),
+  };
+}
+
+/** What media_source_meta already holds for these AniList ids (alt_ids; parts when 32 is pasted). */
+async function storedAniList(d: V2Deps, ids: string[]): Promise<Map<string, Loose>> {
+  const out = new Map<string, Loose>();
+  if (!d.supabase || !ids.length) return out;
+  const read = (cols: string) => d.supabase.from('media_source_meta').select(cols).eq('source', 'anilist').in('source_id', ids);
+  try {
+    let { data, error } = await read(partsColumns === false ? 'source_id, alt_ids' : 'source_id, alt_ids, parts, parts_complete');
+    if (isMissingColumn(error)) { partsColumns = false; ({ data, error } = await read('source_id, alt_ids')); }
+    for (const r of (data ?? []) as Loose[]) out.set(String(r.source_id), r);
+  } catch { /* unknown: comics search MU by title once, parts_stale stays unset */ }
+  return out;
+}
+
+const BATCH_ANILIST_FIELDS = `id type format status episodes chapters countryOfOrigin isAdult genres siteUrl idMal
+  title { romaji english native } coverImage { extraLarge large } startDate { year month day }
+  nextAiringEpisode { episode airingAt } ${RELATION_IDS}`;
+
+/** Fill results[i] for every index of one item. */
+type Fill = (idx: number[], r: Omit<BatchResult, 'source' | 'id' | 'type'>) => void;
+const failure = (source: Source, e: unknown): Omit<BatchResult, 'source' | 'id' | 'type'> => {
+  const r = sourceResult(source, { ok: false, error: e });
+  return { state: r.state as BatchState, ...(r.reason ? { reason: r.reason } : {}), ...(r.retry_after ? { retry_after: r.retry_after } : {}), detail: null };
+};
+
+async function batchAniList(d: V2Deps, group: Array<{ item: BatchItem; idx: number[] }>, fill: Fill, dry: boolean): Promise<void> {
+  const ids = group.map((g) => g.item.id);
+  const [stored, data] = await Promise.all([
+    storedAniList(d, ids),
+    (async () => {
+      const res = await d.pacedFetch('anilist', 'https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          query: `query ($ids: [Int]) { Page(perPage: ${DETAIL_BATCH_MAX}) { media(id_in: $ids) { ${BATCH_ANILIST_FIELDS} } } }`,
+          variables: { ids: ids.map(Number) },
+        }),
+      });
+      const body = await ok(res, 'anilist') as Loose;
+      if (body?.errors && !body?.data) throw new Error(`anilist: ${String(body.errors?.[0]?.message ?? 'error').slice(0, 120)}`);
+      return body;
+    })().catch((e) => ({ failed: e })),
+  ]);
+  if ((data as Loose).failed) { for (const g of group) fill(g.idx, failure('anilist', (data as Loose).failed)); return; }
+  const byId = new Map(((data as Loose)?.data?.Page?.media || []).map((m: Loose) => [String(m.id), m]));
+  const rows: Json[] = [];
+  for (const g of group) {
+    const m = byId.get(g.item.id) as Loose;
+    // Gone, or adult (by id too): not found. Never a reason to guess.
+    if (!m || m.isAdult === true || hasAdultGenre(m.genres)) { fill(g.idx, { state: 'not_found', detail: null }); continue; }
+    const det = baseDetail(anilistCandidate(m));
+    det.next_airing = m.nextAiringEpisode?.airingAt
+      ? { episode: m.nextAiringEpisode.episode, airs_at: new Date(m.nextAiringEpisode.airingAt * 1000).toISOString() }
+      : null;
+    const prior = stored.get(g.item.id);
+    det.alt_ids = { ...((prior?.alt_ids ?? {}) as Record<string, string>), anilist: String(m.id), ...(m.idMal ? { mal: String(m.idMal) } : {}) };
+    if (READING.includes(g.item.type) && det.medium === 'comic') {
+      const muId = typeof prior?.alt_ids?.mu === 'string' && ID_RE.mangaupdates.test(prior.alt_ids.mu) ? prior.alt_ids.mu : null;
+      if (d.signal?.aborted) { fill(g.idx, failure('anilist', d.signal.reason)); continue; }
+      await borrowMuLatest(d, det, muId);
+    }
+    let partsStale: boolean | undefined;
+    if (g.item.type === 'anime' && det.medium === 'anime' && partsColumns !== false && prior && 'parts' in prior) {
+      const held = new Set(((Array.isArray(prior.parts) ? prior.parts : []) as Loose[]).map((p) => String(p?.source_id)));
+      partsStale = !Array.isArray(prior.parts) || prior.parts_complete === false
+        || franchiseEdges(m).some((e) => !held.has(e.id));
+    }
+    fill(g.idx, { state: 'ok', detail: latestOf(det), ...(partsStale !== undefined ? { parts_stale: partsStale } : {}) });
+    rows.push(latestRow(det, det.alt_ids));
+  }
+  if (!dry && d.cacheWrites !== false && rows.length) {
+    const { error } = await d.supabase.from('media_source_meta').upsert(rows, { onConflict: 'source,source_id' });
+    if (error) console.error('media_source_meta batch upsert (anilist):', error.message);
+  }
+}
+
+async function batchMangaDex(d: V2Deps, group: Array<{ item: BatchItem; idx: number[] }>, fill: Fill, dry: boolean): Promise<void> {
+  try {
+    const qs = group.map((g) => `ids[]=${encodeURIComponent(g.item.id)}`).join('&');
+    const res = await d.pacedFetch('mangadex',
+      `https://api.mangadex.org/manga?${qs}&limit=100&contentRating[]=safe&contentRating[]=suggestive`, { headers: UA });
+    const list = ((await ok(res, 'mangadex') as Loose)?.data || []) as Loose[];
+    const byId = new Map(list.map((m) => [String(m.id).toLowerCase(), m]));
+    // The newest uploaded chapter of each title, all in one request.
+    const chIds = list.map((m) => m?.attributes?.latestUploadedChapter).filter((x): x is string => typeof x === 'string');
+    const chNum = new Map<string, number>();
+    if (chIds.length) {
+      try {
+        const cr = await d.pacedFetch('mangadex',
+          `https://api.mangadex.org/chapter?${chIds.map((c) => `ids[]=${encodeURIComponent(c)}`).join('&')}&limit=100&contentRating[]=safe&contentRating[]=suggestive`, { headers: UA });
+        for (const c of ((await ok(cr, 'mangadex') as Loose)?.data || []) as Loose[]) {
+          const n = posNum(c?.attributes?.chapter);
+          if (n) chNum.set(String(c.id), n);
+        }
+      } catch { /* latest stays at lastChapter, or unknown */ }
+    }
+    const rows: Json[] = [];
+    for (const g of group) {
+      const m = byId.get(g.item.id.toLowerCase());
+      if (!m) { fill(g.idx, { state: 'not_found', detail: null }); continue; }
+      const det = baseDetail(mdCandidate(m));
+      const latest = Math.max(posNum(m.attributes?.lastChapter) ?? 0, chNum.get(String(m.attributes?.latestUploadedChapter)) ?? 0);
+      det.latest_chapter = latest > 0 ? latest : null;
+      det.alt_ids = { mangadex: String(m.id) };
+      fill(g.idx, { state: 'ok', detail: latestOf(det) });
+      rows.push(latestRow(det, null));
+    }
+    if (!dry && d.cacheWrites !== false && rows.length) {
+      const { error } = await d.supabase.from('media_source_meta').upsert(rows, { onConflict: 'source,source_id' });
+      if (error) console.error('media_source_meta batch upsert (mangadex):', error.message);
+    }
+  } catch (e) {
+    for (const g of group) fill(g.idx, failure('mangadex', e));
+  }
+}
+
+/** No by-id batch at this source: one full detail each, in turn (pacing is the source's). */
+async function batchOneByOne(d: V2Deps, source: Source, group: Array<{ item: BatchItem; idx: number[] }>, fill: Fill, dry: boolean): Promise<void> {
+  for (const g of group) {
+    if (d.signal?.aborted) return; // the rest stay 'timeout'
+    try {
+      const det = await detailOne(d, source, g.item.id, g.item.type);
+      if (!det) { fill(g.idx, { state: 'not_found', detail: null }); continue; }
+      fill(g.idx, { state: 'ok', detail: latestOf(det) });
+      if (!dry && d.cacheWrites !== false) {
+        const error = await upsertMeta(d, det);
+        if (error) console.error(`media_source_meta upsert (${source}):`, error.message);
+      }
+    } catch (e) {
+      if (d.signal?.aborted) return;
+      fill(g.idx, failure(source, e));
+    }
+  }
+}
+
+/** Every item answered: from its source, or as 'timeout' if the budget ran out first. */
+export async function detailBatch(d: V2Deps, items: BatchItem[], dry = false): Promise<BatchResult[]> {
+  const results: BatchResult[] = items.map((it) => ({ ...it, state: 'error', reason: 'timeout', detail: null }));
+  const fill: Fill = (idx, r) => { for (const i of idx) results[i] = { source: items[i].source, id: items[i].id, type: items[i].type, ...r }; };
+  // One upstream look per distinct (source, id, type); duplicates share it.
+  const uniqItems = new Map<string, { item: BatchItem; idx: number[] }>();
+  items.forEach((it, i) => {
+    const k = `${it.source}:${it.id}:${it.type}`;
+    if (!uniqItems.has(k)) uniqItems.set(k, { item: it, idx: [] });
+    uniqItems.get(k)!.idx.push(i);
+  });
+  const bySource = new Map<Source, Array<{ item: BatchItem; idx: number[] }>>();
+  for (const u of uniqItems.values()) bySource.set(u.item.source, [...(bySource.get(u.item.source) ?? []), u]);
+
+  const budget = new AbortController();
+  const timer = setTimeout(() => budget.abort(new BudgetExceeded()), d.budgets?.batch ?? DETAIL_BATCH_BUDGET_MS);
+  const signal = d.signal ? AbortSignal.any([d.signal, budget.signal]) : budget.signal;
+  const dd: V2Deps = {
+    ...d, signal,
+    pacedFetch: (source, input, init) =>
+      d.pacedFetch(source, input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
+  };
+  const work = Promise.all([...bySource.entries()].map(([source, group]) =>
+    (source === 'anilist' ? batchAniList(dd, group, fill, dry)
+      : source === 'mangadex' ? batchMangaDex(dd, group, fill, dry)
+      : batchOneByOne(dd, source, group, fill, dry)).catch((e) => console.error(`detail_batch ${source}:`, e instanceof Error ? e.message : e))));
+  try {
+    await Promise.race([
+      work,
+      new Promise<void>((resolve) => {
+        const stop = () => setTimeout(resolve, BUDGET_GRACE_MS);
+        if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return results.map((r) => ({ ...r }));
+}
+
 // ---------------------------------------------------------------------------
 // Request handling
 // ---------------------------------------------------------------------------
@@ -1238,6 +1788,27 @@ export async function handleV2(
     return json({ action, results: await searchBatch(d, items, limit) }, cors);
   }
 
+  // GET ?action=detail_batch&items=[{"source","id","type"},…][&dry=1] — ≤ 50 linked titles, sources mixed.
+  if (action === 'detail_batch') {
+    let raw: unknown;
+    try { raw = JSON.parse(url.searchParams.get('items') || '[]'); } catch { raw = null; }
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > DETAIL_BATCH_MAX) {
+      return json({ action, error: `items must be 1–${DETAIL_BATCH_MAX} { source, id, type }` }, cors, 400);
+    }
+    const items: BatchItem[] = [];
+    for (const it of raw as Array<{ source?: unknown; id?: unknown; type?: unknown }>) {
+      const source = it?.source as Source;
+      const id = typeof it?.id === 'string' ? it.id.trim() : typeof it?.id === 'number' ? String(it.id) : '';
+      const type = asType(typeof it?.type === 'string' ? it.type : null);
+      if (!SOURCE_SET.has(source) || !ID_RE[source].test(id) || !type) {
+        return json({ action, error: 'each item needs a source, a valid id for it, and a type' }, cors, 400);
+      }
+      items.push({ source, id, type });
+    }
+    // Always 200: per-title states carry the failures (as search_batch does).
+    return json({ action, results: await detailBatch(d, items, url.searchParams.get('dry') === '1') }, cors);
+  }
+
   // GET ?action=find&q&legs=comic,anime,tv,film,novel (or family=all|comic|anime|screen|novel)[&country][&limit]
   if (action === 'find') {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
@@ -1279,7 +1850,7 @@ export async function handleV2(
       // dry=1: fetch and return only (checks and studies); nothing is written.
       const dry = url.searchParams.get('dry') === '1';
       if (d.cacheWrites !== false && !dry) {
-        const { error } = await d.supabase.from('media_source_meta').upsert(metaRow(detail), { onConflict: 'source,source_id' });
+        const error = await upsertMeta(d, detail);
         if (error) console.error('media_source_meta upsert:', error.message); // e.g. migration 28 not applied yet
       }
       return json({ action, detail }, cors);
