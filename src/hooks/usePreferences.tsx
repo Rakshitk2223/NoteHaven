@@ -13,7 +13,12 @@ import {
   loadPreferences,
   savePreferences,
   applyPreferencesToDOM,
+  getStoredMode,
+  resolveMode,
+  syncAppearance,
+  takeAppearanceChanged,
 } from '@/lib/preferences';
+import { applyTheme, getCurrentTheme } from '@/lib/themes';
 
 interface PreferencesContextValue {
   prefs: AppPreferences;
@@ -46,7 +51,16 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     loadPreferences().then((loaded) => {
       if (cancelled) return;
       setPrefs(loaded);
+      // His theme family / mode from another machine replaced this one's: re-apply once
+      // (applyTheme, then the preferences, per the project rule).
+      if (takeAppearanceChanged()) {
+        const mode = resolveMode(getStoredMode());
+        document.documentElement.classList.toggle('dark', mode === 'dark');
+        applyTheme(getCurrentTheme(), mode);
+      }
       applyPreferencesToDOM(loaded);
+      // An older synced copy without them: seed it from this machine.
+      if (!loaded.themeFamily || !loaded.mode) void syncAppearance();
       setLoading(false);
     });
     return () => { cancelled = true; };

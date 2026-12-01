@@ -11,7 +11,7 @@ import {
   CommandItem, CommandSeparator, CommandShortcut,
 } from "@/components/ui/command";
 import { applyTheme, getCurrentTheme } from "@/lib/themes";
-import { getCachedPrefs, applyPreferencesToDOM } from "@/lib/preferences";
+import { getCachedPrefs, applyPreferencesToDOM, setStoredMode, syncAppearance } from "@/lib/preferences";
 
 type Cmd = { icon: React.ElementType; label: string; perform: () => void; keywords?: string };
 
@@ -52,10 +52,11 @@ export function CommandPalette() {
     run(() => {
       const isDark = document.documentElement.classList.toggle("dark");
       const mode: "light" | "dark" = isDark ? "dark" : "light";
-      localStorage.setItem("theme", mode);
+      setStoredMode(mode);
       applyTheme(getCurrentTheme(), mode);
       // applyTheme rewrites --primary etc.; re-assert any custom accent/radius.
       applyPreferencesToDOM(getCachedPrefs());
+      void syncAppearance(); // his other machines follow
     });
   }, [run]);
 

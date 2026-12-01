@@ -13,7 +13,8 @@
 // for non-React call sites (e.g. formatCurrency in lib/ledger.ts).
 
 import { supabase } from '@/integrations/supabase/client';
-import { applyTheme, getCurrentTheme } from '@/lib/themes';
+import { applyTheme, getCurrentTheme, saveTheme, themes } from '@/lib/themes';
+import { ACCENT_VARS, deriveAccentFamily } from '@/lib/accent';
 
 export type Mode = 'light' | 'dark' | 'system';
 export type FontSize = 'sm' | 'md' | 'lg';
@@ -36,6 +37,12 @@ export interface AppPreferences {
   // Region
   currency: string;               // ISO 4217, e.g. "INR"
   locale: string;                 // BCP-47, e.g. "en-IN"
+  // Synced copies of the theme family and mode. Each machine's truth stays in the
+  // legacy 'app-theme' / 'theme' keys (the inline first-paint script reads them);
+  // these ride along in every save so his other machines pick them up. Absent in
+  // preferences saved before this existed.
+  themeFamily?: string;
+  mode?: Mode;
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
@@ -79,6 +86,28 @@ function writeLocal(prefs: AppPreferences) {
   try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
 }
 
+const FAMILIES = new Set(['aurora', 'netflix', 'prime']);
+const MODES = new Set<Mode>(['light', 'dark', 'system']);
+
+/** Every save carries this machine's family and mode (pure). */
+export function withAppearance(prefs: AppPreferences, family: string, mode: Mode): AppPreferences {
+  return { ...prefs, themeFamily: family, mode };
+}
+
+/**
+ * The family and mode to use after loading the synced copy (pure): the remote
+ * value wins when it's a valid one; an old copy without them leaves this
+ * machine's as they are. `changed` = the DOM must be re-applied once.
+ */
+export function appearanceAfterLoad(
+  remote: Partial<AppPreferences> | null | undefined,
+  local: { family: string; mode: Mode },
+): { family: string; mode: Mode; changed: boolean } {
+  const family = remote?.themeFamily && FAMILIES.has(remote.themeFamily) ? remote.themeFamily : local.family;
+  const mode = remote?.mode && MODES.has(remote.mode) ? remote.mode : local.mode;
+  return { family, mode, changed: family !== local.family || mode !== local.mode };
+}
+
 /** Load from Supabase, falling back to (and merging over) the local copy. */
 export async function loadPreferences(): Promise<AppPreferences> {
   const local = readLocal();
@@ -96,14 +125,27 @@ export async function loadPreferences(): Promise<AppPreferences> {
     const remote = data.preference_value as unknown as Partial<AppPreferences>;
     const merged = { ...DEFAULT_PREFERENCES, ...local, ...remote };
     writeLocal(merged);
+    // Theme family and mode: the synced value wins; the legacy keys follow it for the next first paint.
+    const a = appearanceAfterLoad(remote, { family: getCurrentTheme(), mode: getStoredMode() });
+    if (a.changed) {
+      saveTheme(a.family);
+      setStoredMode(a.mode);
+      appearanceChanged = true;
+    }
     return merged;
   } catch {
     return local;
   }
 }
 
+/** Set by loadPreferences when the synced family / mode replaced this machine's (re-apply once). */
+let appearanceChanged = false;
+export const takeAppearanceChanged = (): boolean => { const c = appearanceChanged; appearanceChanged = false; return c; };
+
 /** Persist locally (instant) and upsert to Supabase (cross-device, best-effort). */
-export async function savePreferences(prefs: AppPreferences): Promise<void> {
+export async function savePreferences(input: AppPreferences): Promise<void> {
+  // Every save carries this machine's theme family and mode, so they sync too.
+  const prefs = withAppearance(input, getCurrentTheme(), getStoredMode());
   writeLocal(prefs);
   try {
     const { data: { session } } = await supabase.auth.getSession();
@@ -135,6 +177,11 @@ export function getStoredMode(): Mode {
 
 export function setStoredMode(mode: Mode) {
   try { localStorage.setItem('theme', mode); } catch { /* ignore */ }
+}
+
+/** After a theme family or mode change made outside the preferences form: sync it now. */
+export function syncAppearance(): Promise<void> {
+  return savePreferences(getCachedPrefs());
 }
 
 /** Resolve 'system' against the OS preference; pass-through for explicit modes. */
@@ -190,11 +237,15 @@ export function hexToHslTriplet(hex: string): string | null {
 export function applyPreferencesToDOM(prefs: AppPreferences) {
   const root = document.documentElement;
 
-  // Accent — override the brand/primary tokens (theme handles the rest).
-  const accentHsl = prefs.accent ? hexToHslTriplet(prefs.accent) : null;
-  if (accentHsl) {
-    for (const v of ['--primary', '--ring', '--sidebar-primary', '--sidebar-ring', '--glow']) {
-      root.style.setProperty(v, accentHsl);
+  // Accent — his colour drives the WHOLE accent family (primary, its text, hover,
+  // the gradient's far end, ring, glow), derived readable on this theme's canvas,
+  // so gradients read as one colour with depth (lib/accent).
+  const mode = root.classList.contains('dark') ? 'dark' : resolveMode(getStoredMode());
+  const canvas = themes[getCurrentTheme()]?.colors[mode]?.background;
+  const family = prefs.accent && canvas ? deriveAccentFamily(prefs.accent, mode, canvas) : null;
+  if (family) {
+    for (const [k, vars] of Object.entries(ACCENT_VARS) as Array<[keyof typeof family, string[]]>) {
+      for (const v of vars) root.style.setProperty(v, family[k]);
     }
   } else {
     // No custom accent: re-apply the active theme's brand tokens. Simply removing

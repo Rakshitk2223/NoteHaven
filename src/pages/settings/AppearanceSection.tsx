@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
 import { themes, getCurrentTheme, saveTheme, applyTheme } from '@/lib/themes';
-import { type Mode, getStoredMode, setStoredMode, resolveMode, applyPreferencesToDOM } from '@/lib/preferences';
+import { type Mode, getStoredMode, setStoredMode, resolveMode, applyPreferencesToDOM, syncAppearance } from '@/lib/preferences';
 import { usePreferences } from '@/hooks/usePreferences';
 import { SettingsSection, SettingRow, Segmented } from '@/components/settings/primitives';
 
@@ -35,12 +35,13 @@ export function AppearanceSection() {
     applyPreferencesToDOM(prefs);
   };
 
-  const changeMode = (m: Mode) => { setMode(m); setStoredMode(m); applyAll(colorTheme, m); };
+  const changeMode = (m: Mode) => { setMode(m); setStoredMode(m); applyAll(colorTheme, m); void syncAppearance(); };
 
   const changeTheme = (name: string) => {
     setColorTheme(name);
     saveTheme(name);
     applyAll(name, mode);
+    void syncAppearance();
     toast({ title: 'Theme changed', description: themes[name]?.label });
   };
 
@@ -59,6 +60,7 @@ export function AppearanceSection() {
     saveTheme('aurora');
     document.documentElement.classList.add('dark');
     applyTheme('aurora', 'dark');
+    void syncAppearance();
     toast({ title: 'Appearance reset', description: 'Aurora dark restored' });
   };
 
