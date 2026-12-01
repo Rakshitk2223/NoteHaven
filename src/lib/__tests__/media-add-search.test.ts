@@ -234,21 +234,43 @@ describe('createAddSearch', () => {
     expect(h.calls).toHaveLength(4);
   });
 
-  it('marks results he already tracks, by source id or by title in the same category', () => {
+  it('a result he already has opens it; a same-named title of his that isn\'t linked is offered "Link to yours"', () => {
     const h = harness({ library: [
-      { id: 5, title: 'Linked One', type: 'Manhwa', source: 'anilist', source_id: '10' },
-      { id: 6, title: 'Solo Leveling', type: 'Manhwa' },
-      { id: 7, title: 'Solo Leveling', type: 'Anime' },
+      { id: 5, title: 'Linked One', type: 'Manhwa', source: 'anilist', source_id: '10', link_status: 'linked' },
+      { id: 6, title: 'Solo Leveling', type: 'Manhwa', link_status: 'unlinked' },
+      { id: 7, title: 'Solo Leveling', type: 'Anime', link_status: 'unlinked' },
     ] });
     h.s.setQuery('solo'); h.flush();
     h.leg('comic').answer(ok([
       cand({ source: 'anilist', source_id: '10', title: 'Other name', format: 'Manhwa' }),
       cand({ source: 'mangaupdates', source_id: '11', title: 'Na Honjaman Level-up', alt_titles: ['Solo Leveling'], country: 'KR' }),
-      cand({ source: 'mangadex', source_id: '12', title: 'Solo Leveling', country: 'JP' }),
+      cand({ source: 'mangadex', source_id: '12', title: 'Solo Leveling', country: 'JP' }), // lands in Manga: same kind (comics) as his Manhwa
     ], [['anilist', 'ok'], ['mangaupdates', 'ok'], ['mangadex', 'ok']]));
-    expect(h.s.getState().results.map((r) => r.inLibraryId)).toEqual([5, 6, undefined]);
+    const r = h.s.getState().results;
+    expect(r.map((x) => [x.inLibraryId, x.linkToId])).toEqual([[5, undefined], [undefined, 6], [undefined, 6]]);
     h.s.setLibrary([]);
-    expect(h.s.getState().results.every((r) => r.inLibraryId === undefined)).toBe(true);
+    expect(h.s.getState().results.every((x) => x.inLibraryId === undefined && x.linkToId === undefined)).toBe(true);
+  });
+
+  it('his unlinked "Naruto" (Anime) meets a Naruto anime result: Link to yours, never + Add', () => {
+    const h = harness({ library: [{ id: 40, title: 'Naruto', type: 'Anime', link_status: 'unlinked' }] });
+    h.s.setQuery('naruto'); h.flush();
+    h.leg('anime').answer(ok([cand({ source: 'anilist', source_id: '20', title: 'Naruto', medium: 'anime', format: 'TV', country: 'JP' })], [['anilist', 'ok']]));
+    expect(h.s.getState().results[0]).toMatchObject({ linkToId: 40 });
+    expect(h.s.getState().results[0].inLibraryId).toBeUndefined();
+  });
+
+  it('his "Naruto" already linked (to this source, or another): Open, no Add at all', () => {
+    for (const lib of [
+      { id: 41, title: 'Naruto', type: 'Anime', source: 'anilist', source_id: '20', link_status: 'linked' },
+      { id: 42, title: 'Naruto', type: 'Anime', source: 'tmdb', source_id: '46260', link_status: 'linked' },
+    ]) {
+      const h = harness({ library: [lib] });
+      h.s.setQuery('naruto'); h.flush();
+      h.leg('anime').answer(ok([cand({ source: 'anilist', source_id: '20', title: 'Naruto', medium: 'anime', format: 'TV', country: 'JP' })], [['anilist', 'ok']]));
+      expect(h.s.getState().results[0]).toMatchObject({ inLibraryId: lib.id });
+      expect(h.s.getState().results[0].linkToId).toBeUndefined();
+    }
   });
 
   it('dispose stops calls, drops answers and lets go of the sources', () => {

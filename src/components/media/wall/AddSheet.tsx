@@ -72,6 +72,14 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
     const key = `${c.source}:${c.source_id}`;
     setSaving(key);
     try {
+      // A same-named title of his that isn't linked: link THAT one, never add a duplicate.
+      const mine = !linkItem && c.linkToId != null ? library.find((r) => r.id === c.linkToId) : null;
+      if (mine) {
+        void linkTo(mine.id, mine.title, c);
+        toast({ title: 'Linking yours', description: `${mine.title} → ${c.title}. It updates from now on.` });
+        onClose();
+        return;
+      }
       if (linkItem) {
         void linkTo(linkItem.id, linkItem.title, c);
         toast({ title: 'Linking', description: `${linkItem.title} → ${c.title}. It updates from now on.` });
@@ -178,6 +186,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
                               {c.seasons ? `${c.seasons} part${c.seasons === 1 ? '' : 's'}` : c.chapters ? `${c.chapters} chapters` : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? `${c.episodes} episodes` : SOURCE_LABEL[c.source]}
                             </p>
                             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
+                            {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
                             {!!c.parts?.length && (
                               <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
                                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
@@ -187,7 +196,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
                           </div>
                           <Button type="button" className={cn('h-11 shrink-0', c.inLibraryId == null && 'border border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}
                             variant={c.inLibraryId != null ? 'outline' : 'default'} disabled={saving != null} onClick={() => void pick(c)}>
-                            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : linkItem ? 'Link' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
+                            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : linkItem ? 'Link' : c.linkToId != null ? 'Link to yours' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
                           </Button>
                         </div>
                         {partsOpen && (

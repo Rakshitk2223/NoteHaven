@@ -15,7 +15,7 @@
 
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, ShowExtras, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
-import { inferType, type SearchFamily } from '@/lib/media-types';
+import { familyOf, inferType, type SearchFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { holdSourcesForSearch } from '@/lib/source-yield';
@@ -71,14 +71,18 @@ export interface LibraryEntry {
   type: string | null;
   source?: string | null;
   source_id?: string | null;
+  /** 'linked' when it already follows a source; anything else = not linked. */
+  link_status?: string | null;
 }
 
 export type AddCandidate = Candidate & ShowExtras & {
   lane: string;
   /** Where it would land: a category name, or null (a novel: the UI asks). */
   category: string | null;
-  /** Already tracked: that row's id. */
+  /** Already tracked (this very source entry, or a same-named title that's linked): open it, never add. */
   inLibraryId?: number;
+  /** A same-named title of his of the same kind that ISN'T linked: "Link to yours" links it instead of adding a duplicate. */
+  linkToId?: number;
 };
 
 export interface AddSearchState<T extends LibraryEntry = LibraryEntry> {
@@ -158,23 +162,35 @@ const failedLane = (reason: EdgeFailure): LaneStatus =>
 const isFailed = (s: LaneStatus) => s === 'busy' || s === 'down' || s === 'timeout';
 
 /** Library lookups for "already tracked": by source id, else same title in the same category. */
-function libraryIndex(rows: readonly LibraryEntry[]) {
+/** Titles match within a KIND (comics, anime, screen…), not only the exact category: "Naruto" in Anime meets a Naruto result. */
+const kindKey = (type: string | null | undefined) => (familyOf(type) ?? `type:${(type ?? '').toLowerCase()}`);
+
+export type LibraryMatch = { open: number } | { link: number };
+
+/** His library as a lookup for results (exported for tests). */
+export function libraryIndex(rows: readonly LibraryEntry[]) {
   const bySource = new Map<string, number>();
-  const byTitle = new Map<string, number>();
+  const byTitle = new Map<string, LibraryEntry>();
   for (const r of rows) {
-    if (r.source && r.source_id) bySource.set(`${r.source}:${r.source_id}`, r.id);
-    byTitle.set(`${normalizeTitle(r.title)}|${(r.type ?? '').toLowerCase()}`, r.id);
+    if (r.source && r.source_id && r.link_status === 'linked') bySource.set(`${r.source}:${r.source_id}`, r.id);
+    const k = `${normalizeTitle(r.title)}|${kindKey(r.type)}`;
+    // Prefer a linked row when two share a name.
+    if (!byTitle.has(k) || r.link_status === 'linked') byTitle.set(k, r);
   }
-  return (c: Pick<Candidate, 'source' | 'source_id' | 'title' | 'alt_titles'>, category: string | null): number | undefined => {
+  return (c: Pick<Candidate, 'source' | 'source_id' | 'title' | 'alt_titles'>, category: string | null): LibraryMatch | undefined => {
     const hit = bySource.get(`${c.source}:${c.source_id}`);
-    if (hit !== undefined || !category) return hit;
+    if (hit !== undefined) return { open: hit };
+    if (!category) return undefined;
     for (const t of [c.title, ...c.alt_titles]) {
-      const id = byTitle.get(`${normalizeTitle(t)}|${category.toLowerCase()}`);
-      if (id !== undefined) return id;
+      const r = byTitle.get(`${normalizeTitle(t)}|${kindKey(category)}`);
+      if (r) return r.link_status === 'linked' ? { open: r.id } : { link: r.id };
     }
     return undefined;
   };
 }
+
+const matchFields = (m: LibraryMatch | undefined): { inLibraryId?: number; linkToId?: number } =>
+  !m ? {} : 'open' in m ? { inLibraryId: m.open } : { linkToId: m.link };
 
 // ---------------------------------------------------------------------------
 // The controller
@@ -235,7 +251,7 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
         lane: `${leg}:${c.source}`,
         category,
         fit: category ? typeFit(c, category) : 'mismatch',
-        ...(() => { const id = findInLibrary(c, category); return id !== undefined ? { inLibraryId: id } : {}; })(),
+        ...matchFields(findInLibrary(c, category)),
       });
     }
     return out;
@@ -355,9 +371,8 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
       library = rows;
       findInLibrary = libraryIndex(rows);
       const reindex = (list: AddCandidate[]) => list.map((c) => {
-        const id = findInLibrary(c, c.category);
-        const { inLibraryId: _old, ...rest } = c;
-        return id !== undefined ? { ...rest, inLibraryId: id } : rest;
+        const { inLibraryId: _old, linkToId: _oldLink, ...rest } = c;
+        return { ...rest, ...matchFields(findInLibrary(c, c.category)) };
       });
       byLeg = new Map([...byLeg].map(([leg, list]) => [leg, reindex(list)]));
       emit({ library: matchLibrary(rows, state.query.trim()), results: legsNow().flatMap((l) => byLeg.get(l) ?? []), groups: state.lanes.length ? groupsOf(legsNow()) : [] });
