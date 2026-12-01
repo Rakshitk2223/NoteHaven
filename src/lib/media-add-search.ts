@@ -444,3 +444,22 @@ export function enterAction(x: { query: string; rowsListed: number; linkMode: bo
   if (x.linkMode || !x.query.trim()) return 'none';
   return x.rowsListed === 0 ? 'save' : 'none';
 }
+
+/**
+ * The results as the add sheet lists them: a kind that holds his exact title
+ * first, and inside each kind exact rows, then the rest in the source's order,
+ * then close matches (never an exact row) under their own heading.
+ */
+export function orderResults(groups: readonly ResultGroup[]): ResultGroup[] {
+  const rank = (c: AddCandidate) => (c.exact ? 0 : c.close ? 2 : 1);
+  const out = groups.filter((g) => g.results.length).map((g) => ({
+    ...g,
+    results: g.results.map((c) => (c.exact && c.close ? { ...c, close: false } : c))
+      .map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c),
+  }));
+  const hasExact = (g: ResultGroup) => g.results.some((c) => c.exact);
+  return out.map((g, i) => ({ g, i })).sort((a, b) => Number(hasExact(b.g)) - Number(hasExact(a.g)) || a.i - b.i).map((x) => x.g);
+}
+
+/** A picked result is saved under the name on the row he tapped (or a name he chose); never the text he typed to find it. */
+export const pickedTitle = (c: { title: string }, chosen?: string): string => (chosen ?? c.title).trim() || c.title;

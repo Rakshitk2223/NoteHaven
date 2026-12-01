@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { createAddSearch, type AddCandidate, type AddSearch, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
+import { createAddSearch, pickedTitle, type AddCandidate, type AddSearch, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
 import { typelessSearch } from '@/lib/media-sources';
 import {
   addEntry, dismissLink, getLinkJob, lastCategory, linkExisting, linkJobs, onLinked, removeAdded, retryLink, saveBare, undoLink,
@@ -51,10 +51,10 @@ export function useAddEntry() {
   // A link landing (cover, latest, description) refreshes the lists that show it.
   useEffect(() => onLinked(() => refresh()), [refresh]);
 
-  /** A tapped result: its category unless he changed it, his typed name unless he took the source's. */
-  const addPicked = useCallback(async (c: AddCandidate, opts: Partial<Omit<AddInput, 'candidate'>> & { typed?: string } = {}): Promise<AddOutcome> => {
+  /** A tapped result: its category unless he changed it, and the name on the row he tapped (never his search text). */
+  const addPicked = useCallback(async (c: AddCandidate, opts: Partial<Omit<AddInput, 'candidate'>> = {}): Promise<AddOutcome> => {
     const r = await addEntry({
-      title: (opts.title ?? opts.typed ?? c.title).trim() || c.title,
+      title: pickedTitle(c, opts.title),
       type: opts.type ?? c.category ?? lastCategory(),
       status: opts.status,
       progress: opts.progress,

@@ -318,6 +318,8 @@ export interface ShowExtras {
   parts?: FindPart[];
   /** A close match from the edge's relaxed search: shown apart, never linked or proposed as certain. */
   close?: boolean;
+  /** The edge's `exact`: what he typed equals its title, an alt title or a part's title (case and punctuation ignored). */
+  exact?: boolean;
   /** The franchise's part count when the search page provably saw it whole; null = maybe more. */
   partsTotal?: number | null;
   /** The same work, also on these sources. */
@@ -389,6 +391,7 @@ export type FindCandidate = Omit<Candidate, 'fit' | 'match'> & {
   also?: Array<{ source: MediaSource; source_id: string }>;
   /** 'close': from the edge's relaxed second search (a typo, a half-remembered title): never an exact match. */
   match?: 'close';
+  exact?: boolean;
 };
 /** On the client a close match is `close: true` (`match` is the resolver's numeric score). */
 type FindSource = { source: MediaSource; state: SourceState; count: number; reason?: string; retry_after?: number };
@@ -406,7 +409,8 @@ type FindBody = {
  */
 export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras {
   const { leg: _leg, kind: _kind, parts, parts_seen: _seen, parts_total, also, match, ...rest } = c;
-  const base = match === 'close' ? { ...rest, close: true } : rest;
+  // An exact row is never a close match, whatever else it carries.
+  const base = match === 'close' && !rest.exact ? { ...rest, close: true } : rest;
   const first = parts?.find((p) => p.source === 'anilist') ?? parts?.[0];
   if (!first || !parts?.length) return base;
   const total = parts_total !== undefined ? { partsTotal: parts_total } : {};

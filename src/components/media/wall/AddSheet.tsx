@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
 import { landingCategory, searchScopeOf } from '@/lib/media-types';
-import { enterAction, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
+import { enterAction, orderResults, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, showFacts } from '@/lib/show-parts';
 import type { MediaItem } from '@/components/media/types';
@@ -100,7 +100,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
         onClose();
         return;
       }
-      const r = await addPicked(c, { typed: box.query, type: landIn(c) });
+      const r = await addPicked(c, { type: landIn(c) });
       if (r.kind === 'exists') { onOpenTitle(r.id); return; }
       toast({
         title: `Added to ${landIn(c) ?? 'your list'}`,
@@ -138,8 +138,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const failed = box.lanes.filter((l) => l.status === 'busy' || l.status === 'down' || l.status === 'timeout');
   const searching = box.phase === 'searching';
   // Close matches (the edge's relaxed search: a typo, a half-remembered title) go last, under their own heading.
-  const results = useMemo(() => box.groups.filter((g) => g.results.length)
-    .map((g) => ({ ...g, results: [...g.results.filter((c) => !c.close), ...g.results.filter((c) => c.close)] })), [box.groups]);
+  // His exact title first (the edge marks it), across kinds; close matches last.
+  const results = useMemo(() => orderResults(box.groups), [box.groups]);
   const heading = linkItem ? `Link ${linkItem.title}` : target ? `Add to ${target}` : 'Add a title';
 
   return (
