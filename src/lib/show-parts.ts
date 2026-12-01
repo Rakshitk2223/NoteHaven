@@ -42,6 +42,15 @@ export function partKind(p: Pick<ShowPart, 'format' | 'key'>): PartKind {
   return 'season';
 }
 
+/**
+ * Every part's kind, in the show's context: a show with no TV parts at all (a
+ * Chinese animation released online, all ONAs) has its ONAs as its seasons (pure).
+ */
+export function kindsOf(parts: readonly Pick<ShowPart, 'format' | 'key'>[]): PartKind[] {
+  const k = parts.map(partKind);
+  return k.includes('season') ? k : k.map((x) => (x === 'ona' ? 'season' : x));
+}
+
 const KIND_LABEL: Record<Exclude<PartKind, 'season'>, string> = { special: 'Special', ona: 'ONA', ova: 'OVA', movie: 'Movie' };
 
 export type PartState =
@@ -93,7 +102,8 @@ export function cursorIndex(parts: readonly ShowPart[], cursor: Cursor): number 
   const s = Math.max(1, cursor.current_season ?? 1);
   const e = Math.max(0, cursor.current_episode ?? 0);
   const tv: number[] = [];
-  for (let i = 0; i < parts.length; i++) if (partKind(parts[i]) === 'season') tv.push(i);
+  const kinds = kindsOf(parts);
+  for (let i = 0; i < parts.length; i++) if (kinds[i] === 'season') tv.push(i);
   const fits = (i: number) => parts[i].episodes == null || e <= parts[i].episodes!;
   if (cursor.linkedKey) {
     const l = parts.findIndex((p) => p.key === cursor.linkedKey);
@@ -109,7 +119,7 @@ export const linkedIndex = (parts: readonly ShowPart[], cursor: Cursor): number 
 
 /** His season is more than the source lists (a new season it doesn't know yet). */
 export const pastListedSeasons = (parts: readonly ShowPart[], cursor: Cursor): boolean =>
-  Math.max(1, cursor.current_season ?? 1) > parts.filter((p) => partKind(p) === 'season').length;
+  Math.max(1, cursor.current_season ?? 1) > kindsOf(parts).filter((k) => k === 'season').length;
 
 /** Every part with his progress in it (pure). */
 export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: PartProgress): PartView[] {
@@ -117,12 +127,13 @@ export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: Pa
   const myEp = Math.max(0, cursor.current_episode ?? 0);
   const mySeason = Math.max(1, cursor.current_season ?? 1);
   const at = cursorIndex(sorted, cursor);
+  const kinds = kindsOf(sorted);
   // His episode doesn't fit that part (more than it has): show where he is, imply nothing else.
   const fits = at >= 0 && (sorted[at].episodes == null || myEp <= sorted[at].episodes!);
   let n = 0;
 
   return sorted.map((p, i) => {
-    const kind = partKind(p);
+    const kind = kinds[i];
     const season = kind === 'season' ? ++n : null;
     const label = kind === 'season' ? `Season ${season}` : KIND_LABEL[kind];
     const has = !!stored && Object.prototype.hasOwnProperty.call(stored, p.key) && Number.isFinite(stored[p.key]);
@@ -266,4 +277,28 @@ export function partOwnName(partTitle: string, showTitles: readonly string[]): s
     }
   }
   return partTitle;
+}
+
+/**
+ * The facts line on a show row in Add / Link: "5 seasons · 130 episodes",
+ * films / specials / OVAs counted apart ("5 seasons · 1 film"). Never a total
+ * it doesn't know: a count the search page may not have seen whole reads "5+",
+ * and one missing episode count makes it "episodes unknown" (pure).
+ */
+export function showFacts(parts: readonly ShowPart[], partsTotal?: number | null): string | null {
+  if (!parts.length) return null;
+  const kinds = kindsOf(parts);
+  const n = (k: PartKind) => kinds.filter((x) => x === k).length;
+  const partial = partsTotal === null; // the edge says it may not have seen the whole franchise
+  const plural = (count: number, word: string) => `${count}${partial ? '+' : ''} ${word}${count === 1 && !partial ? '' : 's'}`;
+  const bits: string[] = [];
+  const seasons = n('season');
+  if (seasons) bits.push(plural(seasons, 'season'));
+  const eps = parts.filter((_, i) => kinds[i] === 'season').map((p) => p.episodes);
+  if (seasons) bits.push(partial || eps.some((e) => e == null) ? 'episodes unknown' : `${eps.reduce((a, b) => a + (b ?? 0), 0)} episode${eps.reduce((a, b) => a + (b ?? 0), 0) === 1 ? '' : 's'}`);
+  if (n('movie')) bits.push(plural(n('movie'), 'film'));
+  if (n('special')) bits.push(plural(n('special'), 'special'));
+  if (n('ova')) bits.push(plural(n('ova'), 'OVA'));
+  if (n('ona')) bits.push(plural(n('ona'), 'ONA'));
+  return bits.join(' · ');
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aheadOfParts, aheadSummary, chooseParts, cursorPart, episodeLine, linkedIndex, nextPart, parseParts, partKind, partOwnName, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
+import { aheadOfParts, aheadSummary, chooseParts, cursorPart, kindsOf, showFacts, episodeLine, linkedIndex, nextPart, parseParts, partKind, partOwnName, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
 
 let o = 0;
 const part = (format: string, title: string, episodes: number | null, over: Partial<ShowPart> = {}): ShowPart => {
@@ -153,5 +153,40 @@ describe('partOwnName: "Season 2", not "Season 2 · Show 2"', () => {
     expect(partOwnName('[audit] Sky Song 2nd Season', show)).toBeNull();
     expect(partOwnName('[audit] Sky Song: Wind Trials', show)).toBe('[audit] Sky Song: Wind Trials');
     expect(partOwnName('[audit] Other Show 2', show)).toBe('[audit] Other Show 2');
+  });
+});
+
+describe('a show released online (all ONAs) has its ONAs as its seasons', () => {
+  it('kindsOf / partViews place him on the 3rd ONA as Season 3', () => {
+    o = 0;
+    const ONAS = [1, 2, 3, 4, 5].map((n) => part('ONA', `[audit] Sky Song ${n}`, 12));
+    expect(kindsOf(ONAS)).toEqual(['season', 'season', 'season', 'season', 'season']);
+    const c = { current_season: 3, current_episode: 4 };
+    const v = partViews(ONAS, c, null);
+    expect(cursorPart(v, c)?.label).toBe('Season 3');
+    expect(v.slice(0, 2).map((x) => x.state)).toEqual(['done', 'done']);
+    // with a TV season present, an ONA stays an ONA
+    expect(kindsOf([part('TV', 'a', 12), part('ONA', 'b', 6)])).toEqual(['season', 'ona']);
+  });
+});
+
+describe('showFacts: what he is getting, never a wrong total', () => {
+  o = 0;
+  const S = (n: number, eps: number | null, format = 'TV') => part(format, `[audit] S${n}`, eps);
+  it('seasons and episodes, singular and plural', () => {
+    expect(showFacts([S(1, 12), S(2, 12), S(3, 13)], 3)).toBe('3 seasons · 37 episodes');
+    expect(showFacts([S(1, 1)], 1)).toBe('1 season · 1 episode');
+  });
+  it('films, specials and OVAs counted apart from seasons', () => {
+    expect(showFacts([S(1, 12), S(2, 12), part('MOVIE', '[audit] Film', 1), part('SPECIAL', '[audit] Sp', 1), part('OVA', '[audit] O', 2)], 5))
+      .toBe('2 seasons · 24 episodes · 1 film · 1 special · 1 OVA');
+  });
+  it('an unknown episode count, or a franchise the page may not have seen whole, never sums', () => {
+    expect(showFacts([S(1, 12), S(2, null)], 2)).toBe('2 seasons · episodes unknown');
+    expect(showFacts([S(1, 12), S(2, 12)], null)).toBe('2+ seasons · episodes unknown');
+    expect(showFacts([], 0)).toBeNull();
+  });
+  it('the live shape: five linked ONA entries read as five seasons', () => {
+    expect(showFacts([1, 2, 3, 4, 5].map((n) => part('ONA', `[audit] Sky Song ${n}`, 26)), 5)).toBe('5 seasons · 130 episodes');
   });
 });

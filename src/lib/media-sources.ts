@@ -313,6 +313,10 @@ export interface ShowExtras {
   parts?: FindPart[];
   /** A close match from the edge's relaxed search: shown apart, never linked or proposed as certain. */
   close?: boolean;
+  /** The franchise's part count when the search page provably saw it whole; null = maybe more. */
+  partsTotal?: number | null;
+  /** The same work, also on these sources. */
+  alsoOn?: MediaSource[];
 }
 
 export interface TypelessSearchAdapter {
@@ -396,15 +400,20 @@ type FindBody = {
  * link will actually save: the first season's cover, else the show's poster.
  */
 export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras {
-  const { leg: _leg, kind: _kind, parts, parts_seen: _seen, parts_total: _total, also, match, ...rest } = c;
+  const { leg: _leg, kind: _kind, parts, parts_seen: _seen, parts_total, also, match, ...rest } = c;
   const base = match === 'close' ? { ...rest, close: true } : rest;
   const first = parts?.find((p) => p.source === 'anilist') ?? parts?.[0];
   if (!first || !parts?.length) return base;
+  const total = parts_total !== undefined ? { partsTotal: parts_total } : {};
   if (c.source !== 'tmdb') {
     // An AniList show row with its seasons attached through AniList's own links;
     // a TMDB twin merged into it gives the seasons and airing (structure).
     const tv = also?.find((a) => a.source === 'tmdb' || a.source === 'tvmaze');
-    return { ...base, parts, seasons: parts.length, ...(tv ? { structure: { source: tv.source as 'tmdb' | 'tvmaze', source_id: tv.source_id } } : {}) };
+    const alsoOn = [...new Set((also ?? []).map((a) => a.source))].filter((x) => x !== c.source);
+    return {
+      ...base, parts, seasons: parts.length, ...total, ...(alsoOn.length ? { alsoOn } : {}),
+      ...(tv ? { structure: { source: tv.source as 'tmdb' | 'tvmaze', source_id: tv.source_id } } : {}),
+    };
   }
   return {
     ...base,
@@ -416,6 +425,9 @@ export function fromFind(c: FindCandidate): Omit<Candidate, 'fit'> & ShowExtras 
     structure: { source: 'tmdb', source_id: c.source_id },
     seasons: parts!.length,
     parts,
+    ...total,
+    // The row now links to AniList; TMDB is still where it was found (its seasons / airing).
+    alsoOn: ['tmdb'],
   };
 }
 
