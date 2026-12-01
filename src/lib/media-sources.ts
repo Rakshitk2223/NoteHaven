@@ -369,7 +369,7 @@ export interface FindPart {
   format: string | null; status: SourceStatus | null; cover: string | null; url: string | null;
 }
 /** A `find` candidate: today's Candidate + its leg and kind (+ parts on a show that folded its seasons). */
-export type FindCandidate = Omit<Candidate, 'fit'> & {
+export type FindCandidate = Omit<Candidate, 'fit' | 'match'> & {
   leg: SearchLeg;
   kind: 'chapters' | 'episodes' | 'one-shot';
   parts?: FindPart[];
