@@ -31,7 +31,15 @@
 export const COVER_BUCKET = 'media-covers';
 export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 export const MAX_REDIRECTS = 2;
-export const DAILY_CAP = 300;
+/**
+ * Per user, per rolling 24 h. Raised 300 → 1500 on 2026-12-01 by the owner's
+ * explicit decision ("raise it"), so his remaining off-host covers move to own
+ * storage in one run. Context: sign-ups are off and COVER_COPY_USERS allows
+ * only his id. Every other guard is unchanged: the allow-list, the owner check,
+ * the SSRF guard, 2 MB per cover, ≤ 10 per call, GLOBAL_DAILY_CAP and
+ * GLOBAL_DAILY_BYTES (the byte cap still binds first on a big run).
+ */
+export const DAILY_CAP = 1500;
 /** Across ALL users (sign-up is open to strangers). */
 export const GLOBAL_DAILY_CAP = 1500;
 /** Bytes stored per 24 h across all users (Storage is shared with the Vault; free tier = 1 GB). */

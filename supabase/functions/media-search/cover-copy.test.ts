@@ -218,6 +218,15 @@ describe('copyCovers (ownership, dedup, cap, logging)', () => {
     expect(h.logs).toEqual([]);
   });
 
+  it('the caps are exactly these: only the per-user one was raised (owner, 2026-12-01)', async () => {
+    const { MAX_ITEMS } = await import('./cover-copy');
+    expect(DAILY_CAP).toBe(1500); // was 300; raised by the owner's decision
+    expect(GLOBAL_DAILY_CAP).toBe(1500); // unchanged
+    expect(GLOBAL_DAILY_BYTES).toBe(150 * 1024 * 1024); // unchanged: binds first on a big run
+    expect(MAX_COVER_BYTES).toBe(2 * 1024 * 1024); // unchanged
+    expect(MAX_ITEMS).toBe(10); // unchanged
+  });
+
   it('the daily cap stops it before any network', async () => {
     const h = deps({}, { [IMG]: { type: 'image/jpeg', body: JPG } });
     h.setCount(DAILY_CAP);
