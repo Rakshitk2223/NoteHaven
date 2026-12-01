@@ -7,10 +7,13 @@
 //   · the CURSOR: current_season / current_episode, as today (one writer);
 //   · part_progress (migration 31): { [key]: episodes watched } for any part he
 //     set by hand. A stored key always wins.
-// Without a stored key: a SEASON before the cursor's season is implied done; a
-// special / ONA / OVA / film is never implied (he may have skipped it); the
-// cursor's season is at the cursor's episode; anything after is not started.
-// A stored 0 on a part before the cursor = "skipped": it stays unwatched.
+// His part is the one his title is LINKED to (backend: AniList splits cours, so
+// counting seasons lands 18 of 72 shows on the wrong part), else the S-th
+// season (a TMDB-structured show). Without a stored key: a SEASON before his
+// part is implied done; a special / ONA / OVA / film never is; his part is at
+// his episode; nothing after him is implied. If his episode is more than his
+// part has, it doesn't fit: show "Ep E" and imply nothing at all.
+// A stored 0 on a part before his = "skipped": it stays unwatched.
 
 export interface ShowPart {
   key: string;
@@ -65,45 +68,72 @@ export interface PartView extends ShowPart {
   stored: boolean;
 }
 
-export interface Cursor { current_season: number | null; current_episode: number | null }
+export interface Cursor {
+  current_season: number | null;
+  current_episode: number | null;
+  /** The part his title is LINKED to ('anilist:<source_id>'): the anchor when it's in the parts. */
+  linkedKey?: string | null;
+}
 export type PartProgress = Record<string, number> | null | undefined;
 
 const released = (p: ShowPart) => (p.status ?? '').toLowerCase() !== 'not_yet_released' && (p.status ?? '').toLowerCase() !== 'upcoming';
 
+/**
+ * The part he's in: the one his title is LINKED to (AniList splits cours into
+ * separate entries, so counting seasons can land on the wrong one), else the
+ * S-th season-part (a TMDB-structured show). Null when neither is listed.
+ */
+export function cursorIndex(parts: readonly ShowPart[], cursor: Cursor): number {
+  if (cursor.linkedKey) {
+    const i = parts.findIndex((p) => p.key === cursor.linkedKey);
+    if (i >= 0) return i;
+  }
+  const s = Math.max(1, cursor.current_season ?? 1);
+  let n = 0;
+  for (let i = 0; i < parts.length; i++) if (partKind(parts[i]) === 'season' && ++n === s) return i;
+  return -1;
+}
+
 /** Every part with his progress in it (pure). */
 export function partViews(parts: readonly ShowPart[], cursor: Cursor, stored: PartProgress): PartView[] {
   const sorted = [...parts].sort((a, b) => a.order - b.order);
-  const mySeason = Math.max(1, cursor.current_season ?? 1);
   const myEp = Math.max(0, cursor.current_episode ?? 0);
+  const at = cursorIndex(sorted, cursor);
+  // His episode doesn't fit that part (more than it has): show where he is, imply nothing else.
+  const fits = at >= 0 && (sorted[at].episodes == null || myEp <= sorted[at].episodes!);
   let n = 0;
-  // Where the cursor sits in release order: parts released before his season's part are "before".
-  const seasonOrder: number[] = [];
-  for (const p of sorted) if (partKind(p) === 'season') seasonOrder.push(p.order);
-  const cursorOrder = seasonOrder[mySeason - 1] ?? Number.POSITIVE_INFINITY;
 
-  return sorted.map((p) => {
+  return sorted.map((p, i) => {
     const kind = partKind(p);
     const season = kind === 'season' ? ++n : null;
     const label = kind === 'season' ? `Season ${season}` : KIND_LABEL[kind];
     const has = !!stored && Object.prototype.hasOwnProperty.call(stored, p.key) && Number.isFinite(stored[p.key]);
     const total = p.episodes ?? null;
+    const isCursor = i === at;
+    const before = at >= 0 && i < at;
     let watched: number;
     if (has) watched = Math.max(0, Math.floor(stored![p.key]));
-    else if (kind === 'season' && season === mySeason) watched = myEp;
-    else if (kind === 'season' && season! < mySeason) watched = total ?? 0;
+    else if (isCursor) watched = myEp;
+    // Only a SEASON before his part is implied done (never a film / special / OVA / ONA, never after him).
+    else if (before && fits && kind === 'season') watched = total ?? 0;
     else watched = 0;
 
     let state: PartState;
-    const before = p.order < cursorOrder;
     if (!released(p) && watched === 0) state = 'upcoming';
-    else if (kind === 'season' && season === mySeason && !has) state = total != null && watched >= total ? 'done' : 'current';
+    else if (isCursor && !has) state = fits && total != null && watched >= total ? 'done' : 'current';
     else if (total != null && total > 0 && watched >= total) state = 'done';
     else if (watched > 0) state = 'current';
-    else if (before && (has || kind !== 'season')) state = 'skipped';
-    else if (kind === 'season' && season! < mySeason) state = total == null ? 'done' : 'current';
+    else if (before && fits && (has || kind !== 'season')) state = 'skipped';
+    else if (before && fits && kind === 'season') state = 'done'; // implied, total unknown
     else state = 'available';
     return { ...p, kind, label, season, watched, state, stored: has };
   });
+}
+
+/** "Episode 7 of 12" only when the part's total is known and fits; else "Episode 7" (pure). */
+export function episodeLine(part: Pick<PartView, 'episodes'> | null, episode: number): string {
+  const total = part?.episodes;
+  return total != null && total >= episode ? `Episode ${episode} of ${total}` : `Episode ${episode}`;
 }
 
 /** "4 seasons, a special, an ONA and a movie. You skipped the special." (pure) */
@@ -125,20 +155,28 @@ export function partsSummary(views: readonly PartView[]): string {
 
 /** "3 more seasons are already out: 34 episodes after this one." for a show he's early in (pure). */
 export function aheadSummary(views: readonly PartView[], cursor: Cursor): string | null {
-  const mine = Math.max(1, cursor.current_season ?? 1);
-  const later = views.filter((v) => v.kind === 'season' && v.season! > mine && v.state !== 'upcoming');
+  const at = cursorIndex(views, cursor);
+  if (at < 0) return null;
+  const later = views.slice(at + 1).filter((v) => v.kind === 'season' && v.state !== 'upcoming');
   if (!later.length) return null;
   const eps = later.reduce((t, v) => t + (v.episodes ?? 0), 0);
   return `${later.length} more season${later.length === 1 ? ' is' : 's are'} already out${eps ? `: ${eps} episodes after this one` : ''}.`;
 }
 
 /** The part the header shows ("Showing Season 4 · Skyfall Accord"). */
-export const cursorPart = (views: readonly PartView[], cursor: Cursor): PartView | null =>
-  views.find((v) => v.kind === 'season' && v.season === Math.max(1, cursor.current_season ?? 1)) ?? null;
+export const cursorPart = (views: readonly PartView[], cursor: Cursor): PartView | null => {
+  const i = cursorIndex(views, cursor);
+  return i >= 0 ? views[i] : null;
+};
 
-/** He's past every listed season: "+ Add season" (never blocked). */
-export const aheadOfParts = (views: readonly PartView[], cursor: Cursor): boolean =>
-  Math.max(1, cursor.current_season ?? 1) > views.filter((v) => v.kind === 'season').length;
+/** The next part after his (any kind), for "Start S4" / moving on; null at the end. */
+export const nextPart = (views: readonly PartView[], cursor: Cursor): PartView | null => {
+  const i = cursorIndex(views, cursor);
+  return i >= 0 ? views.slice(i + 1).find((v) => v.state !== 'upcoming') ?? null : null;
+};
+
+/** He's past every listed part (none matches him): "+ Add season" (never blocked). */
+export const aheadOfParts = (views: readonly PartView[], cursor: Cursor): boolean => cursorIndex(views, cursor) < 0;
 
 /** Parse media_source_meta.parts (untrusted JSON) into parts (pure). */
 export function parseParts(raw: unknown): ShowPart[] {

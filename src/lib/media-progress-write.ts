@@ -268,3 +268,100 @@ export async function casPartWrite(
   }
   throw new Error('Couldn’t save that part right now. Try again.');
 }
+
+// ---------------------------------------------------------------------------
+// Moving to the next part of a show (the link follows him)
+// ---------------------------------------------------------------------------
+// His title is linked to ONE part (an AniList entry); when he moves on (his tap:
+// "Start S4", +1 at a part's end, a part picked in the list) the link moves to
+// that part in the SAME compare-and-swap UPDATE as his position, so there is
+// never a half state. The finished part is recorded in part_progress first (in
+// that same update), and the stored latests are cleared with linked_at = now,
+// so the update pass takes a first look at the new part (a latest from the old
+// part would block every update: "never lowers a latest"). His title, status,
+// rating, cover, platform and saved link never move. Undo is the same move
+// backwards, restoring every column exactly.
+
+export interface PartMoveState {
+  source_id: string;
+  current_season: number | null;
+  current_episode: number | null;
+  part_progress: PartProgressMap | null;
+  last_known_latest_season: number | null;
+  last_known_latest_episode: number | null;
+  last_known_latest_chapter: number | null;
+  linked_at: string | null;
+}
+
+export interface PartMoveOutcome {
+  wrote: boolean;
+  before: PartMoveState;
+  after: PartMoveState;
+}
+
+export interface PartMoveDeps {
+  /** CAS: write `after` where the row still holds `before` (every column); true when updated. */
+  write: (id: number, userId: string, after: PartMoveState, before: PartMoveState) => Promise<boolean>;
+  log: (row: Record<string, unknown>) => Promise<void>;
+}
+
+const MOVE_COLS = ['source_id', 'current_season', 'current_episode', 'part_progress', 'last_known_latest_season', 'last_known_latest_episode', 'last_known_latest_chapter', 'linked_at'] as const;
+
+const moveDeps: PartMoveDeps = {
+  write: async (id, userId, after, before) => {
+    let q = supabase.from('media_tracker').update({ ...after, last_activity_at: new Date().toISOString() } as never)
+      .eq('id', id).eq('user_id', userId).eq('link_status', 'linked');
+    for (const c of MOVE_COLS) {
+      const v = before[c];
+      if (v === null) q = q.is(c as never, null) as typeof q;
+      else q = q.eq(c as never, (c === 'part_progress' ? JSON.stringify(v) : v) as never) as typeof q;
+    }
+    const { data, error } = await q.select('id');
+    if (error) throw error;
+    return (data ?? []).length > 0;
+  },
+  log: partDeps.log,
+};
+
+/** The state after moving from `before` to part `toSourceId` at (season, episode) (pure). */
+export function planPartMove(
+  before: PartMoveState,
+  to: { source_id: string; season: number; episode: number },
+  finished: { key: string; episodes: number | null } | null,
+  nowIso: string,
+): PartMoveState {
+  const pp: PartProgressMap = { ...(before.part_progress ?? {}) };
+  if (finished && finished.episodes != null) pp[finished.key] = finished.episodes;
+  return {
+    source_id: to.source_id,
+    current_season: to.season,
+    current_episode: to.episode,
+    part_progress: Object.keys(pp).length ? pp : null,
+    last_known_latest_season: null,
+    last_known_latest_episode: null,
+    last_known_latest_chapter: null,
+    linked_at: nowIso,
+  };
+}
+
+/**
+ * One guarded UPDATE from `before` to `after` (a move, or its Undo with the two
+ * swapped). Throws ProgressConflictError when the row changed since he looked.
+ */
+export async function casPartMove(
+  item: { id: number; user_id: string },
+  before: PartMoveState,
+  after: PartMoveState,
+  opts: { kind?: 'log' | 'undo'; partKey: string },
+  deps: Partial<PartMoveDeps> = {},
+): Promise<PartMoveOutcome> {
+  const d = { ...moveDeps, ...deps };
+  const ok = await d.write(item.id, item.user_id, after, before);
+  if (!ok) throw new ProgressConflictError(posOf({ current_season: before.current_season, current_episode: before.current_episode }));
+  await d.log({
+    user_id: item.user_id, media_id: item.id, field: 'current_episode',
+    from_value: before.current_episode, to_value: after.current_episode, season: after.current_season,
+    kind: opts.kind ?? 'log', part_key: opts.partKey,
+  });
+  return { wrote: true, before, after };
+}

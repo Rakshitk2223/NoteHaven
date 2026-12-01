@@ -62,3 +62,64 @@ describe('casPartWrite', () => {
     expect(s.logs).toEqual([]);
   });
 });
+
+const { casPartMove, planPartMove, ProgressConflictError } = await import('@/lib/media-progress-write');
+const { planUpdate, dueForUpdate } = await import('@/lib/media-update');
+type PartMoveState = import('@/lib/media-progress-write').PartMoveState;
+
+describe('moving to the next part (the link follows him)', () => {
+  const S3: PartMoveState = {
+    source_id: '303', current_season: 3, current_episode: 24, part_progress: { 'anilist:150': 1 },
+    last_known_latest_season: 3, last_known_latest_episode: 24, last_known_latest_chapter: null, linked_at: '2026-10-01T00:00:00.000Z',
+  };
+  const NOW = '2026-12-01T12:00:00.000Z';
+
+  it('one state: new link, new position, finished part recorded, latests cleared, linked_at now', () => {
+    const after = planPartMove(S3, { source_id: '404', season: 4, episode: 1 }, { key: 'anilist:303', episodes: 24 }, NOW);
+    expect(after).toEqual({
+      source_id: '404', current_season: 4, current_episode: 1, part_progress: { 'anilist:150': 1, 'anilist:303': 24 },
+      last_known_latest_season: null, last_known_latest_episode: null, last_known_latest_chapter: null, linked_at: NOW,
+    });
+  });
+
+  it('writes once, guarded on every column it read; History gets the new part_key', async () => {
+    const writes: Array<[PartMoveState, PartMoveState]> = [];
+    const logs: Array<Record<string, unknown>> = [];
+    const after = planPartMove(S3, { source_id: '404', season: 4, episode: 1 }, { key: 'anilist:303', episodes: 24 }, NOW);
+    await casPartMove({ id: 1, user_id: 'u' }, S3, after, { partKey: 'anilist:404' }, {
+      write: async (_i, _u, a, b) => { writes.push([a, b]); return true; },
+      log: async (r) => { logs.push(r); },
+    });
+    expect(writes).toEqual([[after, S3]]);
+    expect(logs).toEqual([expect.objectContaining({ part_key: 'anilist:404', from_value: 24, to_value: 1, season: 4, kind: 'log' })]);
+  });
+
+  it('Undo is the same move backwards: every column back exactly', async () => {
+    const after = planPartMove(S3, { source_id: '404', season: 4, episode: 1 }, { key: 'anilist:303', episodes: 24 }, NOW);
+    let row: PartMoveState = after;
+    await casPartMove({ id: 1, user_id: 'u' }, after, S3, { kind: 'undo', partKey: 'anilist:303' }, {
+      write: async (_i, _u, a, b) => { if (JSON.stringify(row) !== JSON.stringify(b)) return false; row = a; return true; },
+      log: async () => {},
+    });
+    expect(row).toEqual(S3);
+  });
+
+  it('changed since he looked: a conflict, nothing logged', async () => {
+    const logs: unknown[] = [];
+    await expect(casPartMove({ id: 1, user_id: 'u' }, S3, S3, { partKey: 'k' }, { write: async () => false, log: async (r) => { logs.push(r); } }))
+      .rejects.toBeInstanceOf(ProgressConflictError);
+    expect(logs).toEqual([]);
+  });
+
+  it('after a relink S3 → S4 the next pass looks at S4 first and writes its latest (an old latest never blocks it)', () => {
+    const after = planPartMove(S3, { source_id: '404', season: 4, episode: 1 }, { key: 'anilist:303', episodes: 24 }, NOW);
+    const row = {
+      id: 1, type: 'Anime', status: 'Watching', link_status: 'linked', source: 'tmdb', source_id: after.source_id,
+      last_known_latest_chapter: null, last_known_latest_season: after.last_known_latest_season, last_known_latest_episode: after.last_known_latest_episode,
+      latest_checked_at: '2026-11-30T12:00:00.000Z', release_date: null, linked_at: after.linked_at,
+    };
+    expect(dueForUpdate([row], Date.parse(NOW) + 60_000).map((r) => r.id)).toEqual([1]); // a first look, whatever the 6 h window
+    const p = planUpdate(row, { source: 'tmdb', last_aired: { season: 4, episode: 3, air_date: '2026-11-28' } } as never, NOW);
+    expect(p.patch).toMatchObject({ last_known_latest_season: 4, last_known_latest_episode: 3 });
+  });
+});
