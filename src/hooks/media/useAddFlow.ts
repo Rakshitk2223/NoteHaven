@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createAddSearch, type AddCandidate, type AddSearch, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
 import { typelessSearch } from '@/lib/media-sources';
 import {
-  addEntry, dismissLink, getLinkJob, lastCategory, linkJobs, onLinked, removeAdded, retryLink, saveBare,
+  addEntry, dismissLink, getLinkJob, lastCategory, linkExisting, linkJobs, onLinked, removeAdded, retryLink, saveBare,
   subscribeLinkJobs, type AddInput, type AddOutcome, type LinkJob,
 } from '@/lib/media-add';
 
@@ -84,7 +84,10 @@ export function useAddEntry() {
     return ok;
   }, [refresh]);
 
-  return { add, addPicked, addBare, undo };
+  /** "Can't update · tap to link": bind a title he already has to the result he picked. */
+  const linkTo = useCallback((id: number, title: string, c: AddCandidate) => linkExisting(id, title, c), []);
+
+  return { add, addPicked, addBare, undo, linkTo };
 }
 
 /** One title's background link, or undefined when there's nothing to show. */

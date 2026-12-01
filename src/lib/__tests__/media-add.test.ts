@@ -271,3 +271,26 @@ describe('a collapsed show: art link and season structure in one add', () => {
     expect(setStructure).not.toHaveBeenCalled();
   });
 });
+
+describe('linkExisting ("Can’t update · tap to link")', () => {
+  it('links a title he already has, not as new; a failure retries the same way', async () => {
+    linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
+    await m.linkExisting(55, '[audit] Old Title', cand());
+    expect(linkEntry).toHaveBeenCalledWith(55, expect.objectContaining({ source_id: '42' }), { isNew: false });
+    expect(m.getLinkJob(55)).toMatchObject({ state: 'failed', existing: true, title: '[audit] Old Title' });
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: { description: 'd' }, undo: async () => true });
+    await m.retryLink(55);
+    expect(linkEntry).toHaveBeenLastCalledWith(55, expect.anything(), { isNew: false });
+    expect(m.getLinkJob(55)).toBeUndefined();
+    expect(db.rows).toHaveLength(0); // no row inserted: it's his existing title
+  });
+  it('a second tap while linking does nothing', async () => {
+    const link = deferred<unknown>();
+    linkEntry.mockReturnValue(link.p);
+    void m.linkExisting(56, '[audit] T', cand());
+    await m.linkExisting(56, '[audit] T', cand());
+    expect(linkEntry).toHaveBeenCalledTimes(1);
+    link.resolve({ ok: true, detail: {}, undo: async () => true });
+    await settle();
+  });
+});

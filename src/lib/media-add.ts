@@ -49,6 +49,8 @@ export interface LinkJob {
   /** Plain words for the row, when not linking. */
   message?: string;
   at: number;
+  /** A title he already had ("Can't update · tap to link"): its cover follows the normal rules, not a new title's. */
+  existing?: boolean;
 }
 
 const STORE_KEY = 'notehaven.mediaLinkJobs';
@@ -117,8 +119,9 @@ async function linkStructure(id: number, s: StructureLink | null | undefined): P
   return d ? null : 'Couldn’t fetch the season list.';
 }
 
-async function runLink(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details') {
-  setJob(id, { id, title, candidate, state: 'linking', at: Date.now() });
+async function runLink(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false) {
+  const base = { id, title, candidate, ...(existing ? { existing: true } : {}) };
+  setJob(id, { ...base, state: 'linking', at: Date.now() });
   const hold = `media-add-link-${id}`;
   holdReload(hold, true);
   try {
@@ -126,23 +129,23 @@ async function runLink(id: number, title: string, candidate: AddableCandidate, m
       const r = await refreshLinked(id);
       if (r.ok === false) {
         if (r.reason === 'not-found') { setJob(id, null); return; }
-        if (r.reason === 'not-linked') { await runLink(id, title, candidate, 'link'); return; }
-        setJob(id, { id, title, candidate, state: 'no-details', message: failureText(r.reason, r.message), at: Date.now() });
+        if (r.reason === 'not-linked') { await runLink(id, title, candidate, 'link', existing); return; }
+        setJob(id, { ...base, state: 'no-details', message: failureText(r.reason, r.message), at: Date.now() });
         return;
       }
       const shape = await linkStructure(id, candidate.structure);
-      if (shape) { setJob(id, { id, title, candidate, state: 'no-details', message: shape, at: Date.now() }); return; }
+      if (shape) { setJob(id, { ...base, state: 'no-details', message: shape, at: Date.now() }); return; }
     } else {
-      const r = await linkEntry(id, candidate, { isNew: true });
+      const r = await linkEntry(id, candidate, { isNew: !existing });
       if (r.ok === false) {
         if (r.reason === 'not-found') { setJob(id, null); return; } // the row is gone (Undo): nothing to show
-        setJob(id, { id, title, candidate, state: 'failed', message: failureText(r.reason, r.message), at: Date.now() });
+        setJob(id, { ...base, state: 'failed', message: failureText(r.reason, r.message), at: Date.now() });
         return;
       }
       const shape = await linkStructure(id, candidate.structure);
       if (!r.detail || shape) {
         // Linked (id, cover from the search result) but a source didn't answer.
-        setJob(id, { id, title, candidate, state: 'no-details', message: shape ?? 'Couldn’t fetch details.', at: Date.now() });
+        setJob(id, { ...base, state: 'no-details', message: shape ?? 'Couldn’t fetch details.', at: Date.now() });
         for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
         return;
       }
@@ -150,7 +153,7 @@ async function runLink(id: number, title: string, candidate: AddableCandidate, m
     setJob(id, null);
     for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
   } catch (e) {
-    setJob(id, { id, title, candidate, state: 'failed', message: e instanceof Error ? `Couldn’t link: ${e.message}` : 'Couldn’t link.', at: Date.now() });
+    setJob(id, { ...base, state: 'failed', message: e instanceof Error ? `Couldn’t link: ${e.message}` : 'Couldn’t link.', at: Date.now() });
   } finally {
     holdReload(hold, false);
   }
@@ -160,7 +163,19 @@ async function runLink(id: number, title: string, candidate: AddableCandidate, m
 export function retryLink(id: number): Promise<void> {
   const j = getLinkJob(id);
   if (!j || j.state === 'linking') return Promise.resolve();
-  return runLink(id, j.title, j.candidate, j.state === 'no-details' ? 'details' : 'link');
+  return runLink(id, j.title, j.candidate, j.state === 'no-details' ? 'details' : 'link', !!j.existing);
+}
+
+/**
+ * "Can't update · tap to link": bind a title he already has to the result he
+ * picked. Same job, same states and retry as an add; his title, status and
+ * progress are never touched (user-owned), and the cover follows the normal
+ * rules (a pinned or good cover stays). The update pass then keeps it current.
+ */
+export function linkExisting(id: number, title: string, candidate: AddableCandidate): Promise<void> {
+  const j = getLinkJob(id);
+  if (j?.state === 'linking') return Promise.resolve();
+  return runLink(id, title, candidate, 'link', true);
 }
 
 /** Keep the title as it is (unlinked, or linked without details) and stop showing the job. */
