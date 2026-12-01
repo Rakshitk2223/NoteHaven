@@ -21,7 +21,8 @@ const countRun = () => { try { localStorage.setItem(RUNS_KEY, String(runsSoFar()
 
 const STOPPED_TEXT: Record<NonNullable<CoverMoveOutcome['stopped']>, string> = {
   daily_cap: 'Today’s copy limit is reached; it continues tomorrow.',
-  busy: 'Cover copying is busy right now; try again later.',
+  // The edge answers "busy" when the day's shared storage allowance (bytes) or the global count is used up.
+  busy: 'Today’s storage limit is reached; it continues tomorrow.',
   not_enabled: 'Cover copying isn’t switched on for this account.',
   unavailable: 'Cover copying isn’t reachable right now.',
   cancelled: 'Stopped.',
@@ -96,7 +97,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
 
         {result && (
           <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-sm">
-            <p className="font-semibold text-foreground">{result.moved} moved{result.left ? ` · ${result.left} left` : ''}</p>
+            <p className="font-semibold text-foreground">{result.moved} moved{result.left ? ` · ${result.stopped === 'busy' || result.stopped === 'daily_cap' ? 'about ' : ''}${result.left} left` : ''}</p>
             {result.stopped && <p className="text-muted-foreground">{STOPPED_TEXT[result.stopped]}</p>}
             {result.hostsStopped.length > 0 && <p className="text-muted-foreground">Skipped sites that didn’t answer: {result.hostsStopped.join(', ')}</p>}
             {result.moved > 0 && <p className="text-xs text-muted-foreground">Undo last bulk change (in the ⋯ menu) puts the old links back.</p>}
