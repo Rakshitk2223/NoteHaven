@@ -181,9 +181,9 @@ describe('showFacts: what he is getting, never a wrong total', () => {
     expect(showFacts([S(1, 12), S(2, 12), part('MOVIE', '[audit] Film', 1), part('SPECIAL', '[audit] Sp', 1), part('OVA', '[audit] O', 2)], 5))
       .toBe('2 seasons · 24 episodes · 1 film · 1 special · 1 OVA');
   });
-  it('an unknown episode count, or a franchise the page may not have seen whole, never sums', () => {
-    expect(showFacts([S(1, 12), S(2, null)], 2)).toBe('2 seasons · episodes unknown');
-    expect(showFacts([S(1, 12), S(2, 12)], null)).toBe('2+ seasons · episodes unknown');
+  it('states only what it knows: no episode total when a count is missing; no line when the franchise may be bigger', () => {
+    expect(showFacts([S(1, 12), S(2, null)], 2)).toBe('2 seasons');
+    expect(showFacts([S(1, 12), S(2, 12)], null)).toBeNull(); // the row keeps "2 parts inside"
     expect(showFacts([], 0)).toBeNull();
   });
   it('the live shape: five linked ONA entries read as five seasons', () => {

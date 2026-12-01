@@ -286,21 +286,24 @@ export function partOwnName(partTitle: string, showTitles: readonly string[]): s
 
 /**
  * The facts line on a show row in Add / Link: "5 seasons · 130 episodes",
- * films / specials / OVAs counted apart ("5 seasons · 1 film"). Never a total
- * it doesn't know: a count the search page may not have seen whole reads "5+",
- * and one missing episode count makes it "episodes unknown" (pure).
+ * films / specials / OVAs counted apart ("5 seasons · 1 film"). Never a fact it
+ * can't state: a franchise the search may not have seen whole gets no line at
+ * all, and a missing episode count drops the episode total (pure).
  */
 export function showFacts(parts: readonly ShowPart[], partsTotal?: number | null): string | null {
   if (!parts.length) return null;
+  // The edge says the search may not have seen the whole franchise: state nothing it can't
+  // (the "N parts inside" expander still lists what was found).
+  if (partsTotal === null) return null;
   const kinds = kindsOf(parts);
   const n = (k: PartKind) => kinds.filter((x) => x === k).length;
-  const partial = partsTotal === null; // the edge says it may not have seen the whole franchise
-  const plural = (count: number, word: string) => `${count}${partial ? '+' : ''} ${word}${count === 1 && !partial ? '' : 's'}`;
+  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   const bits: string[] = [];
   const seasons = n('season');
   if (seasons) bits.push(plural(seasons, 'season'));
   const eps = parts.filter((_, i) => kinds[i] === 'season').map((p) => p.episodes);
-  if (seasons) bits.push(partial || eps.some((e) => e == null) ? 'episodes unknown' : `${eps.reduce((a, b) => a + (b ?? 0), 0)} episode${eps.reduce((a, b) => a + (b ?? 0), 0) === 1 ? '' : 's'}`);
+  // A missing episode count: no episode total at all (never a wrong sum, never "episodes unknown" clutter).
+  if (seasons && eps.every((e) => e != null)) bits.push(plural(eps.reduce((a, b) => a + (b ?? 0), 0), 'episode'));
   if (n('movie')) bits.push(plural(n('movie'), 'film'));
   if (n('special')) bits.push(plural(n('special'), 'special'));
   if (n('ova')) bits.push(plural(n('ova'), 'OVA'));

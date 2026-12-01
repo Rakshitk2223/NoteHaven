@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
 import { searchScopeOf, familyOf } from '@/lib/media-types';
-import type { AddCandidate, ResultGroup, SearchScope } from '@/lib/media-add-search';
+import { enterAction, type AddCandidate, type ResultGroup, type SearchScope } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, showFacts } from '@/lib/show-parts';
 import type { MediaItem } from '@/components/media/types';
@@ -149,11 +149,17 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
           {linkItem ? 'Pick the work this title is, so it updates by itself.' : 'Search the sources, or save it as typed.'}
         </DialogDescription>
 
-        <form onSubmit={(e) => { e.preventDefault(); if (!searchable || !results.length) void saveTyped(); }}
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          // Enter does what the "Save as typed" row says, only when no row is listed (never auto-picks).
+          const rowsListed = hits.length + results.reduce((n, g) => n + g.results.length, 0);
+          if (enterAction({ query: box.query, rowsListed, linkMode: !!linkItem }) === 'save') void saveTyped();
+        }}
           className="flex h-12 items-center gap-2 rounded-xl border border-primary/70 bg-card pl-3.5 pr-1.5 focus-within:ring-2 focus-within:ring-ring">
           <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           {/* A bare input: the box around it is the field (no box inside a box). */}
           <input ref={input} type="text" value={box.query} onChange={(e) => box.setQuery(e.target.value)} placeholder="Title"
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
             aria-label="Title" autoComplete="off" spellCheck={false} enterKeyHint="search"
             className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-none" />
           {searchable && (

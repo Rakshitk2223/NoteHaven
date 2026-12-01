@@ -433,3 +433,14 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
     },
   };
 }
+
+/**
+ * What Enter does in the add box: exactly what the "Save as typed" row says,
+ * and only when it's the thing on offer. Rows listed (a result, or one of his
+ * own titles) → nothing (never auto-pick, never a duplicate); link mode → nothing
+ * (it links, it doesn't add); an empty box → nothing (pure).
+ */
+export function enterAction(x: { query: string; rowsListed: number; linkMode: boolean }): 'save' | 'none' {
+  if (x.linkMode || !x.query.trim()) return 'none';
+  return x.rowsListed === 0 ? 'save' : 'none';
+}

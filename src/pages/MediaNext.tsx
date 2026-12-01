@@ -84,7 +84,9 @@ export default function MediaNext() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const tabletUp = useMediaQuery('(min-width: 768px)');
-  const { items, loading, loaded, error, refetch, categories, ownNames } = useWallLibrary();
+  const { items, loaded: hasLoaded, error, refetch, categories, ownNames, status } = useWallLibrary();
+  // His list is on screen (fresh, or the saved copy while offline): counts are true.
+  const loaded = hasLoaded || status === 'offline-cached';
   const [filter, setFilter] = useState<WallFilter>(readFilter);
   const [shown, setShown] = useState(PAGE);
   const [updatingIds, setUpdatingIds] = useState<Set<number>>(new Set());
@@ -269,7 +271,7 @@ export default function MediaNext() {
   return (
     <PageShell
       title="Media"
-      subtitle={loaded ? `${total.toLocaleString()} titles in your library` : error ? 'Library not loaded' : 'Loading your library…'}
+      subtitle={loaded ? `${total.toLocaleString()} titles in your library` : status === 'loading' ? 'Loading your library…' : 'Library not loaded'}
       documentTitle="Media"
       actions={<>{searchBox}{importBtn(false)}{menu}{addBtn}</>}
       mobileActions={<div className="flex gap-2">{importBtn(true)}{menu}{addBtn}</div>}
@@ -277,9 +279,12 @@ export default function MediaNext() {
       contentClassName="pb-16"
     >
       <div className="flex flex-col gap-6 lg:gap-10">
-        {error && !loaded && (
+        {status === 'offline-cached' && (
+          <p role="status" className="text-xs text-muted-foreground">Offline · showing what was saved</p>
+        )}
+        {(status === 'error' || status === 'offline') && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-            <span>{wallLoadError(error)}</span>
+            <span>{wallLoadError(error, status !== 'offline')}</span>
             <Button type="button" variant="outline" className="h-11 border-destructive/50 text-destructive" onClick={() => void refetch()}>Retry</Button>
           </div>
         )}
@@ -356,7 +361,7 @@ export default function MediaNext() {
           </div>
 
           {!loaded ? (
-            error ? null :
+            status !== 'loading' ? null :
             <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7" aria-busy="true" aria-label="Loading your library">
               {Array.from({ length: 14 }, (_, i) => <div key={i} className="loading-shimmer aspect-[2/3] rounded-[10px]" />)}
             </div>

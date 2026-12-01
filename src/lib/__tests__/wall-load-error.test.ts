@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
-const { wallLoadError, withDeadline, wallRetry, WALL_DEADLINE_MS } = await import('@/hooks/media/useWallLibrary');
+const { wallLoadError, withDeadline, wallRetry, wallStatus, WALL_DEADLINE_MS } = await import('@/hooks/media/useWallLibrary');
 
 describe('wallLoadError (never a raw "TypeError: Failed to fetch")', () => {
   it('plain words for a dead network, a timeout, and anything else (online)', () => {
@@ -33,5 +33,16 @@ describe('the load gives up in time (error + Retry within 10 s)', () => {
   it('no automatic retry: the error + Retry shows after one load at most (≤ 9 s)', () => {
     expect(wallRetry(0, new TypeError('Failed to fetch'))).toBe(false);
     expect(wallRetry(0, Object.assign(new Error('x'), { name: 'TimeoutError' }))).toBe(false);
+  });
+});
+
+describe('wallStatus: offline never means endless skeletons', () => {
+  it('each case', () => {
+    expect(wallStatus({ hasData: true, isError: false, online: true })).toBe('ready');
+    expect(wallStatus({ hasData: true, isError: false, online: false })).toBe('offline-cached'); // "Offline · showing what was saved"
+    expect(wallStatus({ hasData: false, isError: false, online: false })).toBe('offline'); // "You're offline…" at once
+    expect(wallStatus({ hasData: false, isError: true, online: false })).toBe('offline');
+    expect(wallStatus({ hasData: false, isError: true, online: true })).toBe('error');
+    expect(wallStatus({ hasData: false, isError: false, online: true })).toBe('loading');
   });
 });

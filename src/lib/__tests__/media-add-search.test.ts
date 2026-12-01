@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAddSearch, mergeWorks, matchLibrary, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
+import { createAddSearch, enterAction, mergeWorks, matchLibrary, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, TypelessSearchAdapter } from '@/lib/media-sources';
 import { setCustomTypes } from '@/lib/media-types';
 
@@ -392,5 +392,14 @@ describe('close matches in the add box', () => {
     h.s.setQuery('nrauto'); h.flush();
     h.leg('anime').answer(ok([{ ...cand({ source: 'anilist', source_id: '20', title: 'Naruto', medium: 'anime', format: 'TV' }), close: true } as never], [['anilist', 'ok']]));
     expect(h.s.getState().results[0]).toMatchObject({ title: 'Naruto', close: true });
+  });
+});
+
+describe('enterAction (D15: Enter does what the Save-as-typed row says)', () => {
+  it('saves only when no row is listed; never in link mode; never on an empty box', () => {
+    expect(enterAction({ query: 'my title', rowsListed: 0, linkMode: false })).toBe('save');
+    expect(enterAction({ query: 'my title', rowsListed: 3, linkMode: false })).toBe('none');
+    expect(enterAction({ query: 'my title', rowsListed: 0, linkMode: true })).toBe('none');
+    expect(enterAction({ query: '   ', rowsListed: 0, linkMode: false })).toBe('none');
   });
 });

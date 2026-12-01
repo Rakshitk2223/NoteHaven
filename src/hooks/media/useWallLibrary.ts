@@ -6,7 +6,7 @@
 // ['mediaWall'] cache, which useProgressMutation patches in place on every tap
 // and the add flow / update pass invalidate like the other Media lists.
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
@@ -82,17 +82,51 @@ export function wallLoadError(e: unknown, online: boolean = typeof navigator ===
   return 'Couldn’t load your library. Try again.';
 }
 
+export type WallStatus = 'ready' | 'offline-cached' | 'offline' | 'error' | 'loading';
+
+/**
+ * What the wall shows (pure):
+ *   data + online → ready · data + offline → "Offline · showing what was saved"
+ *   no data + offline → "You're offline. Reconnect, then tap Retry." (never endless skeletons)
+ *   no data + error → the plain error + Retry · else skeletons.
+ */
+export function wallStatus(x: { hasData: boolean; isError: boolean; online: boolean }): WallStatus {
+  if (x.hasData) return x.online ? 'ready' : 'offline-cached';
+  if (!x.online) return 'offline';
+  return x.isError ? 'error' : 'loading';
+}
+
+/** navigator.onLine, live. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  return online;
+}
+
 export function useWallLibrary() {
   const categories = useQuery<MediaCategory[]>({ queryKey: CATEGORIES_KEY, queryFn: loadCategories, staleTime: 10 * 60_000 });
   // His categories join the registry before anything reads a type (chips, counters, the add sheet).
   useEffect(() => { setCustomTypes(toTypeDefs(categories.data ?? [])); }, [categories.data]);
 
-  // One quick retry, then he gets the error and a Retry button (not a long silent wait).
-  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall, retry: wallRetry });
+  // offlineFirst: one attempt even offline (the app's offline cache may answer it); never a silent
+  // "paused" query stuck on skeletons. No automatic retry (the error + Retry shows within 9 s).
+  const wall = useQuery<WallRow[]>({ queryKey: WALL_KEY, queryFn: loadWall, retry: wallRetry, networkMode: 'offlineFirst' });
+  const online = useOnline();
+  // Back online after a failed or offline load: load by itself.
+  useEffect(() => { if (online && (wall.isError || wall.fetchStatus === 'paused')) void wall.refetch(); }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
   const ownNames = useMemo(() => (categories.data ?? []).map((c) => c.name), [categories.data]);
   return {
     items: wall.data ?? [],
     loading: wall.isLoading,
+    online,
+    /** What the wall shows: its list, a saved copy offline, "You're offline", an error, or skeletons. */
+    status: wallStatus({ hasData: !!wall.data, isError: wall.isError, online }),
     /** True once the list has arrived: counts are shown only then (never "0 titles" while loading). */
     loaded: wall.isSuccess,
     error: wall.error as Error | null,
