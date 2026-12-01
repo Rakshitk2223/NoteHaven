@@ -1477,9 +1477,16 @@ function metaRow(det: Detail): Json {
  * per isolate: until 32 is pasted, PostgREST rejects the unknown column and
  * the row is written without parts instead (the reply still carries them).
  */
-let partsColumns: boolean | null = null;
+let partsColumnsSeen: boolean | null = null;
+let partsMissingAt = 0;
+/** "Missing" is re-checked after this long: a warm isolate must notice migration 32 once it's pasted. */
+const PARTS_RECHECK_MS = 10 * 60_000;
+/** true / false / null (unknown, or a "missing" answer old enough to ask again). */
+const partsColumnsKnown = (): boolean | null =>
+  partsColumnsSeen === false && Date.now() - partsMissingAt > PARTS_RECHECK_MS ? null : partsColumnsSeen;
+const setPartsColumns = (v: boolean) => { partsColumnsSeen = v; if (!v) partsMissingAt = Date.now(); };
 /** Tests only. */
-export function resetPartsColumns(): void { partsColumns = null; }
+export function resetPartsColumns(): void { partsColumnsSeen = null; partsMissingAt = 0; }
 const isMissingColumn = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === 'PGRST204' || e.code === '42703') && /parts/.test(e.message ?? '');
 
@@ -1490,17 +1497,17 @@ async function upsertMeta(d: V2Deps, det: Detail): Promise<{ message: string } |
   // a walk cut short, when what's stored is already complete or longer: a
   // rate-limited tap must never shrink a list a full walk built.
   let keepStored = false;
-  if (partsColumns !== false && det.parts && det.parts_complete === false) {
+  if (partsColumnsKnown() !== false && det.parts && det.parts_complete === false) {
     const { data, error } = await d.supabase.from('media_source_meta').select('parts, parts_complete')
       .eq('source', det.source).eq('source_id', det.source_id).maybeSingle();
-    if (isMissingColumn(error)) partsColumns = false;
+    if (isMissingColumn(error)) setPartsColumns(false);
     else if (data && (data.parts_complete === true || (Array.isArray(data.parts) ? data.parts.length : 0) >= det.parts.length)) keepStored = true;
   }
-  if (partsColumns !== false && det.parts && !keepStored) {
+  if (partsColumnsKnown() !== false && det.parts && !keepStored) {
     const { error } = await write({ ...row, parts: det.parts, parts_complete: det.parts_complete });
-    if (!error) { partsColumns = true; return null; }
+    if (!error) { setPartsColumns(true); return null; }
     if (!isMissingColumn(error)) return error;
-    partsColumns = false;
+    setPartsColumns(false);
   }
   const { error } = await write(row);
   return error ?? null;
@@ -1562,8 +1569,8 @@ async function storedAniList(d: V2Deps, ids: string[]): Promise<Map<string, Loos
   if (!d.supabase || !ids.length) return out;
   const read = (cols: string) => d.supabase.from('media_source_meta').select(cols).eq('source', 'anilist').in('source_id', ids);
   try {
-    let { data, error } = await read(partsColumns === false ? 'source_id, alt_ids' : 'source_id, alt_ids, parts, parts_complete');
-    if (isMissingColumn(error)) { partsColumns = false; ({ data, error } = await read('source_id, alt_ids')); }
+    let { data, error } = await read(partsColumnsKnown() === false ? 'source_id, alt_ids' : 'source_id, alt_ids, parts, parts_complete');
+    if (isMissingColumn(error)) { setPartsColumns(false); ({ data, error } = await read('source_id, alt_ids')); }
     for (const r of (data ?? []) as Loose[]) out.set(String(r.source_id), r);
   } catch { /* unknown: comics search MU by title once, parts_stale stays unset */ }
   return out;
@@ -1617,7 +1624,7 @@ async function batchAniList(d: V2Deps, group: Array<{ item: BatchItem; idx: numb
       await borrowMuLatest(d, det, muId);
     }
     let partsStale: boolean | undefined;
-    if (g.item.type === 'anime' && det.medium === 'anime' && partsColumns !== false && prior && 'parts' in prior) {
+    if (g.item.type === 'anime' && det.medium === 'anime' && partsColumnsKnown() !== false && prior && 'parts' in prior) {
       const held = new Set(((Array.isArray(prior.parts) ? prior.parts : []) as Loose[]).map((p) => String(p?.source_id)));
       partsStale = !Array.isArray(prior.parts) || prior.parts_complete === false
         || franchiseEdges(m).some((e) => !held.has(e.id));

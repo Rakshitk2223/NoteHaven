@@ -257,3 +257,35 @@ describe('find asks for the links in the same single request', () => {
     expect(comic).not.toContain('relations');
   });
 });
+
+describe('a warm isolate notices migration 32 once it is pasted', () => {
+  it('"no parts column" is re-checked after 10 minutes, then parts are written', async () => {
+    const { vi } = await import('vitest');
+    resetPartsColumns();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let hasColumn = false;
+      const writes: Array<Record<string, unknown>> = [];
+      const supabase = { from: () => ({
+        upsert: async (row: Record<string, unknown>) => {
+          if (!hasColumn && 'parts' in row) return { error: { code: 'PGRST204', message: "Could not find the 'parts' column" } };
+          writes.push(row); return { error: null };
+        },
+      }) };
+      const show = { id: 7, name: 'Inv', first_air_date: '2020-01-01', seasons: [{ season_number: 1, episode_count: 10 }] };
+      const call = () => handleV2('detail', new URL('https://x/?action=detail&source=tmdb&id=7&type=anime'), {},
+        { supabase, pacedFetch: async () => res(200, show), env: () => 'k' } as never);
+      await call();
+      expect('parts' in writes[0]).toBe(false);
+      hasColumn = true; // he pastes 32
+      await call();
+      expect('parts' in writes[1]).toBe(false); // still inside the window: no retry per call
+      vi.setSystemTime(Date.now() + 11 * 60_000);
+      await call();
+      expect(writes[2]).toMatchObject({ parts_complete: true });
+      expect((writes[2].parts as unknown[]).length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
