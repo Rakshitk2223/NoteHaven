@@ -1,0 +1,138 @@
+// Moving titles between categories, and suggesting moves from hard facts.
+//
+//   suggestMove(row, facts)   PURE: a LINKED title whose source says it's from a
+//                             country one of his categories is made for (an
+//                             Anime-typed title the source calls CN → Donghua,
+//                             if he has it; a Manhwa-typed comic from JP → Manga).
+//                             Never guesses from the name, never moves an
+//                             unlinked title, never crosses a family.
+//   moveTitles(moves)         the bulk write: a compare-and-swap UPDATE of
+//                             `type` per chunk, journaled (media_bulk_journal
+//                             kind 'category') BEFORE it reports done; a chunk
+//                             that can't be journaled is rolled back. Undo is
+//                             "Undo last bulk change" (lib/media-bulk undoBatch).
+//
+// Renaming one of his categories is the same move for every title in it.
+
+import { supabase } from '@/integrations/supabase/client';
+import { familyOf, findType, typeNames, type MediaTypeDef } from '@/lib/media-types';
+import { newBatchId, restoreEntries, writeJournal, type JournalEntry } from '@/lib/media-bulk';
+
+/** What the linked source says about a title (media_source_meta). */
+export interface SourceFacts { country: string | null; format: string | null; medium: string | null }
+
+export interface MoveRow { id: number; title: string; type: string; link_status?: string | null }
+
+const MEDIUM_FAMILY: Record<string, string> = { comic: 'comic', anime: 'anime', screen: 'screen', novel: 'novel' };
+
+/**
+ * The category this title belongs in by its source's country, or null. Only
+ * when a category of the SAME family is made for that country (its origin
+ * lists it) and the title's current category isn't: an origin-less category
+ * (Anime, Series) is never "wrong", it's just the general one.
+ */
+export function suggestMove(row: MoveRow, facts: SourceFacts | null, defs: readonly MediaTypeDef[] = typeNames().map((n) => findType(n)!)): string | null {
+  if (row.link_status !== 'linked' || !facts) return null;
+  const country = (facts.country ?? '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) return null;
+  const fam = familyOf(row.type);
+  if (!fam || MEDIUM_FAMILY[facts.medium ?? ''] !== fam) return null; // a medium mismatch is a link problem, not a category one
+  const current = findType(row.type);
+  if (current?.origin?.includes(country)) return null; // already the right one
+  const kind = current?.kind;
+  const fits = defs.filter((d) => d.family === fam && d.origin?.includes(country) && (!kind || d.kind === kind));
+  if (fits.length !== 1) return null; // none, or two that both claim it: leave it to him
+  return fits[0].name.toLowerCase() === row.type.trim().toLowerCase() ? null : fits[0].name;
+}
+
+export interface MoveSuggestion { row: MoveRow; to: string }
+
+/** Every suggestion over his library, grouped by target, biggest group first (pure). */
+export function groupSuggestions(rows: readonly MoveRow[], factsOf: (r: MoveRow) => SourceFacts | null): Array<{ to: string; items: MoveSuggestion[] }> {
+  const by = new Map<string, MoveSuggestion[]>();
+  for (const row of rows) {
+    const to = suggestMove(row, factsOf(row));
+    if (to) by.set(to, [...(by.get(to) ?? []), { row, to }]);
+  }
+  return [...by.entries()].map(([to, items]) => ({ to, items })).sort((a, b) => b.items.length - a.items.length || a.to.localeCompare(b.to));
+}
+
+// ---------------------------------------------------------------------------
+// The bulk move
+// ---------------------------------------------------------------------------
+
+export const MOVE_CHUNK = 50;
+
+export interface MoveOutcome {
+  batchId: string;
+  moved: number;
+  /** Changed since he looked (a different type now): left alone. */
+  skipped: number;
+  /** Couldn't be journaled and were put back, or the write failed. */
+  failed: number;
+}
+
+export interface MoveDeps {
+  userId: () => Promise<string>;
+  /** CAS: set type = to where id in ids and type = from; returns the ids updated. */
+  update: (userId: string, ids: number[], from: string, to: string) => Promise<number[]>;
+  journal: (batchId: string, entries: JournalEntry[]) => Promise<void>;
+  rollback: (entries: JournalEntry[], userId: string) => Promise<unknown>;
+}
+
+const defaultDeps: MoveDeps = {
+  userId: async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) throw new Error('Not signed in');
+    return session.user.id;
+  },
+  update: async (userId, ids, from, to) => {
+    const { data, error } = await supabase.from('media_tracker').update({ type: to } as never)
+      .eq('user_id', userId).in('id', ids).eq('type', from).select('id');
+    if (error) throw error;
+    return (data ?? []).map((r) => (r as { id: number }).id);
+  },
+  journal: (batchId, entries) => writeJournal(batchId, 'category', entries),
+  rollback: (entries, userId) => restoreEntries(entries, 'category', userId),
+};
+
+/**
+ * Move each row to its target. Rows are grouped by (from, to) and written in
+ * chunks; each chunk is journaled right after its write, and rolled back if the
+ * journal insert fails, so nothing is ever reported moved without its Undo.
+ */
+export async function moveTitles(moves: ReadonlyArray<{ row: MoveRow; to: string }>, deps: Partial<MoveDeps> = {}): Promise<MoveOutcome> {
+  const d = { ...defaultDeps, ...deps };
+  const userId = await d.userId();
+  const batchId = newBatchId();
+  const out: MoveOutcome = { batchId, moved: 0, skipped: 0, failed: 0 };
+  const groups = new Map<string, { from: string; to: string; ids: number[] }>();
+  for (const m of moves) {
+    if (m.row.type === m.to) continue;
+    const k = `${m.row.type}\u0000${m.to}`;
+    const g = groups.get(k) ?? { from: m.row.type, to: m.to, ids: [] };
+    g.ids.push(m.row.id);
+    groups.set(k, g);
+  }
+  for (const g of groups.values()) {
+    for (let i = 0; i < g.ids.length; i += MOVE_CHUNK) {
+      const ids = g.ids.slice(i, i + MOVE_CHUNK);
+      let done: number[];
+      try { done = await d.update(userId, ids, g.from, g.to); } catch { out.failed += ids.length; continue; }
+      const entries: JournalEntry[] = done.map((id) => ({ media_id: id, op: 'update', before: { type: g.from }, after: { type: g.to } }));
+      if (entries.length) {
+        try {
+          await d.journal(batchId, entries);
+        } catch {
+          await d.rollback(entries, userId).catch(() => undefined);
+          out.failed += entries.length;
+          out.skipped += ids.length - done.length;
+          continue;
+        }
+      }
+      out.moved += done.length;
+      out.skipped += ids.length - done.length;
+    }
+  }
+  return out;
+}

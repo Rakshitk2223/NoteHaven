@@ -10,7 +10,8 @@
 import { supabase } from '@/integrations/supabase/client';
 import { appendProgressLog, posOf, PROGRESS_COLS } from '@/lib/media-progress-write';
 
-export type BulkKind = 'link' | 'import' | 'cover';
+/** 'category': a category move or rename (migration 31 widened the journal's CHECK). */
+export type BulkKind = 'link' | 'import' | 'cover' | 'category';
 
 export interface JournalEntry {
   media_id: number;

@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+
+const { setCustomTypes } = await import('@/lib/media-types');
+const { suggestMove, groupSuggestions, moveTitles, MOVE_CHUNK } = await import('@/lib/media-category-move');
+const { nameProblem, toTypeDefs } = await import('@/lib/media-categories');
+type MoveRow = import('@/lib/media-category-move').MoveRow;
+type SourceFacts = import('@/lib/media-category-move').SourceFacts;
+
+afterEach(() => setCustomTypes([]));
+
+let nextId = 1;
+const row = (type: string, over: Partial<MoveRow> = {}): MoveRow => ({ id: nextId++, title: '[audit] T', type, link_status: 'linked', ...over });
+const facts = (country: string | null, medium = 'anime', format: string | null = null): SourceFacts => ({ country, medium, format });
+const DONGHUA = { name: 'Donghua', kind: 'episodes' as const, family: 'anime' as const, origin: ['CN'] };
+
+describe('suggestMove (hard facts only)', () => {
+  it('an Anime-typed title the source calls CN → his Donghua, if he has it', () => {
+    expect(suggestMove(row('Anime'), facts('CN'))).toBeNull(); // no Donghua category: nothing to suggest
+    setCustomTypes([DONGHUA]);
+    expect(suggestMove(row('Anime'), facts('CN'))).toBe('Donghua');
+    expect(suggestMove(row('Anime'), facts('cn'))).toBe('Donghua');
+    expect(suggestMove(row('Anime'), facts('JP'))).toBeNull();
+    expect(suggestMove(row('Donghua'), facts('CN'))).toBeNull(); // already there
+  });
+  it('comics by origin: a Manhwa-typed JP comic → Manga; KR stays', () => {
+    expect(suggestMove(row('Manhwa'), facts('JP', 'comic'))).toBe('Manga');
+    expect(suggestMove(row('Manga'), facts('KR', 'comic'))).toBe('Manhwa');
+    expect(suggestMove(row('Manhwa'), facts('KR', 'comic'))).toBeNull();
+    expect(suggestMove(row('Manga'), facts('TW', 'comic'))).toBe('Manhua');
+  });
+  it('never: unlinked, no facts, no country, a medium mismatch, or a different counting kind', () => {
+    setCustomTypes([DONGHUA]);
+    expect(suggestMove(row('Anime', { link_status: 'unlinked' }), facts('CN'))).toBeNull();
+    expect(suggestMove(row('Anime'), null)).toBeNull();
+    expect(suggestMove(row('Anime'), facts(null))).toBeNull();
+    expect(suggestMove(row('Anime'), facts('CN', 'comic'))).toBeNull(); // a link problem, not a category one
+    expect(suggestMove(row('Series'), facts('KR', 'screen'))).toBe('KDrama');
+    expect(suggestMove(row('Movie'), facts('KR', 'screen'))).toBeNull(); // KDrama counts episodes, Movie is one-shot
+  });
+  it('two categories claiming the same country: leave it to him', () => {
+    setCustomTypes([DONGHUA, { name: 'Chinese anime', kind: 'episodes', family: 'anime', origin: ['CN'] }]);
+    expect(suggestMove(row('Anime'), facts('CN'))).toBeNull();
+  });
+  it('groupSuggestions: by target, biggest first', () => {
+    setCustomTypes([DONGHUA]);
+    const rows = [row('Anime'), row('Anime'), row('Manhwa'), row('Anime', { link_status: 'unlinked' })];
+    const f = new Map<number, SourceFacts>([[rows[0].id, facts('CN')], [rows[1].id, facts('CN')], [rows[2].id, facts('JP', 'comic')], [rows[3].id, facts('CN')]]);
+    const g = groupSuggestions(rows, (r) => f.get(r.id) ?? null);
+    expect(g.map((x) => [x.to, x.items.length])).toEqual([['Donghua', 2], ['Manga', 1]]);
+  });
+});
+
+describe('moveTitles (journaled before done)', () => {
+  const deps = (over: Record<string, unknown> = {}) => {
+    const journaled: unknown[][] = [];
+    const rolledBack: unknown[][] = [];
+    return {
+      journaled, rolledBack,
+      d: {
+        userId: async () => 'u',
+        update: async (_u: string, ids: number[]) => ids,
+        journal: async (_b: string, e: unknown[]) => { journaled.push(e); },
+        rollback: async (e: unknown[]) => { rolledBack.push(e); },
+        ...over,
+      },
+    };
+  };
+  it('moves, journals before/after per row, chunked', async () => {
+    const rows = Array.from({ length: MOVE_CHUNK + 3 }, () => row('Anime'));
+    const h = deps();
+    const out = await moveTitles(rows.map((r) => ({ row: r, to: 'Donghua' })), h.d);
+    expect(out).toMatchObject({ moved: MOVE_CHUNK + 3, skipped: 0, failed: 0 });
+    expect(h.journaled.map((c) => c.length)).toEqual([MOVE_CHUNK, 3]);
+    expect(h.journaled[0][0]).toEqual({ media_id: rows[0].id, op: 'update', before: { type: 'Anime' }, after: { type: 'Donghua' } });
+  });
+  it('a row changed since he looked is skipped, not overwritten', async () => {
+    const [a, b] = [row('Anime'), row('Anime')];
+    const h = deps({ update: async (_u: string, ids: number[]) => ids.filter((i) => i === a.id) });
+    expect(await moveTitles([{ row: a, to: 'Donghua' }, { row: b, to: 'Donghua' }], h.d)).toMatchObject({ moved: 1, skipped: 1 });
+  });
+  it('a chunk that cannot be journaled is rolled back and never counted moved', async () => {
+    const h = deps({ journal: async () => { throw new Error('journal down'); } });
+    const out = await moveTitles([{ row: row('Anime'), to: 'Donghua' }], h.d);
+    expect(out).toMatchObject({ moved: 0, failed: 1 });
+    expect(h.rolledBack).toHaveLength(1);
+  });
+  it('a failed write counts as failed; a no-op move writes nothing', async () => {
+    const h = deps({ update: async () => { throw new Error('down'); } });
+    expect(await moveTitles([{ row: row('Anime'), to: 'Donghua' }], h.d)).toMatchObject({ failed: 1, moved: 0 });
+    const h2 = deps();
+    expect(await moveTitles([{ row: row('Anime'), to: 'Anime' }], h2.d)).toMatchObject({ moved: 0, failed: 0 });
+    expect(h2.journaled).toHaveLength(0);
+  });
+});
+
+describe('media-categories pure helpers', () => {
+  it('nameProblem', () => {
+    expect(nameProblem('  ', [])).toBe('Give it a name.');
+    expect(nameProblem('manga', [])).toMatch(/built-in/);
+    expect(nameProblem('Novel', ['novel'])).toBe('You already have Novel.');
+    expect(nameProblem('Novel', ['Novel'], 'Novel')).toBeNull(); // renaming to itself
+    expect(nameProblem('x'.repeat(41), [])).toMatch(/40/);
+    expect(nameProblem('Donghua', ['Novel'])).toBeNull();
+  });
+  it('toTypeDefs', () => {
+    expect(toTypeDefs([{ id: 1, name: 'Donghua', kind: 'episodes', family: 'anime', origin: ['CN'], tone: null, sort_order: 0 }]))
+      .toEqual([{ name: 'Donghua', kind: 'episodes', family: 'anime', origin: ['CN'], tone: 'neutral' }]);
+  });
+});

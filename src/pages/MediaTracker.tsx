@@ -409,7 +409,7 @@ const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
 const ChangeCover = lazy(() => import('@/components/media/ChangeCover'));
 const WrongCovers = lazy(() => import('@/components/media/WrongCovers'));
 
-const BULK_KIND_LABEL: Record<BulkKind, string> = { import: 'Import', link: 'Linking', cover: 'Cover change' };
+const BULK_KIND_LABEL: Record<BulkKind, string> = { import: 'Import', link: 'Linking', cover: 'Cover change', category: 'Category move' };
 
 const tagKey = (tags: Tag[]) => tags.map((t) => t.name.toLowerCase()).sort().join('\u0000');
 
