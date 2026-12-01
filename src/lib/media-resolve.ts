@@ -28,7 +28,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { pickLink, sameWork } from '@/lib/media-match';
-import { isReadingType } from '@/lib/media-types';
+import { isReadingType, isSearchable } from '@/lib/media-types';
 import { sourcesYielding } from '@/lib/source-yield';
 import { searchSources, searchSourcesBatch, typeFit, type Candidate, type SearchResult, type TrackerType } from '@/lib/media-sources';
 
@@ -168,7 +168,8 @@ export function isCurrent(p: Pick<ProposalRow, 'input_title' | 'input_type' | 'b
 }
 
 /**
- * Rows the resolver still has to (re)propose: unlinked, and with no proposal,
+ * Rows the resolver still has to (re)propose: unlinked, searchable (not a
+ * novel / other category), and with no proposal,
  * an 'error' proposal, or a proposal made for a different title / type (he
  * renamed or retyped it). A progress change alone never re-proposes (it bumps
  * updated_at on every logged chapter), and a decided proposal stays decided
@@ -178,6 +179,7 @@ export function pendingRows(rows: ResolveRow[], proposals: ProposalRow[]): Resol
   const byId = new Map(proposals.map((p) => [p.media_id, p]));
   return rows.filter((r) => {
     if (r.link_status === 'linked') return false;
+    if (!isSearchable(r.type)) return false; // novel / other: added by name, nothing to link to
     const p = byId.get(r.id);
     return !p || !isCurrent(p, r);
   });
@@ -201,7 +203,7 @@ export function tally(rows: ResolveRow[], proposals: ProposalRow[]): Pick<Resolv
   const byId = new Map(proposals.map((p) => [p.media_id, p]));
   const out = { done: 0, total: 0, auto: 0, review: 0, unlinked: 0, errors: 0 };
   for (const r of rows) {
-    if (r.link_status === 'linked') continue;
+    if (r.link_status === 'linked' || !isSearchable(r.type)) continue;
     out.total += 1;
     const p = byId.get(r.id);
     if (!p || (p.band !== 'error' && !isCurrent(p, r))) continue;

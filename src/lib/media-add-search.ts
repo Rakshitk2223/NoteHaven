@@ -15,7 +15,7 @@
 
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, ShowExtras, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
-import { inferType, type TypeFamily } from '@/lib/media-types';
+import { inferType, type SearchFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { holdSourcesForSearch } from '@/lib/source-yield';
@@ -26,18 +26,18 @@ export const LIBRARY_HITS_MAX = 6;
 const ALL_LEGS: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film'];
 
 /** Where the box searches: the family of the category he's standing in, or everything (one tap). */
-export type SearchScope = 'all' | TypeFamily;
+export type SearchScope = 'all' | SearchFamily;
 const LEGS_OF: Record<SearchScope, readonly SearchLeg[]> = {
   all: ALL_LEGS,
   comic: ['comic'],
   anime: ['anime'],
   screen: ['tv', 'film'],
 };
-const FAMILY_OF_LEG: Record<SearchLeg, TypeFamily> = { comic: 'comic', anime: 'anime', tv: 'screen', film: 'screen' };
-const GROUP_ORDER: readonly TypeFamily[] = ['comic', 'anime', 'screen'];
+const FAMILY_OF_LEG: Record<SearchLeg, SearchFamily> = { comic: 'comic', anime: 'anime', tv: 'screen', film: 'screen' };
+const GROUP_ORDER: readonly SearchFamily[] = ['comic', 'anime', 'screen'];
 
 /** The source results grouped by kind, for labelled sections ("Comics", "Anime", "TV & film"). */
-export interface ResultGroup { family: TypeFamily; results: AddCandidate[] }
+export interface ResultGroup { family: SearchFamily; results: AddCandidate[] }
 
 /** What a lane (one source within one leg) is doing, in his words. */
 export type LaneStatus =

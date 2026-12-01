@@ -28,6 +28,7 @@
 import { titleScore } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { coverFitsType, isHotlinkBlocked, isReadingType } from '@/lib/cover-medium';
+import { familyOf } from '@/lib/media-types';
 import type {
   CategoryMap, CoverProposal, ImportMapWrite, ImportPlan, NeedsMatchRow, NewTitleRow, NoteHavenStatus,
   PlanImportMapRow, PlanMatchVia, PlanOptions, PlanRow, PlanTrackerRow, ReaderTitle, StatusProposal,
@@ -140,7 +141,8 @@ export function planImport(
   opts: PlanOptions = {},
 ): ImportPlan {
   const now = opts.now ?? new Date().toISOString();
-  const reading = trackerRows.filter((r) => isReadingType(r.type));
+  // Only comics are matched to reader titles: a novel (also counted in chapters) never is.
+  const reading = trackerRows.filter((r) => isReadingType(r.type) && familyOf(r.type) === 'comic');
   const rowById = new Map(reading.map((r) => [r.id, r]));
   const mapByKey = new Map(importMap.map((m) => [m.origin_key, m]));
 

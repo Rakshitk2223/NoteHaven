@@ -3,7 +3,9 @@
 // The one place that knows a type's shape, so nothing else has to list
 // "Manga, Manhwa, Manhua" again:
 //   kind    how progress is counted: chapters | episodes (season + episode) | one-shot
-//   family  what the sources call it: comic | anime | screen (drives search, type fit, cover checks)
+//   family  what the sources call it: comic | anime | screen | novel | other (drives search, type fit,
+//           cover checks). novel has no search leg yet, so it behaves like other: no search, a plain
+//           add by name, his own cover. other means no source fits; nothing ever judges its cover.
 //   origin  countries that make a candidate an exact fit (a KR comic for Manhwa)
 //   tone    the badge colour key (classes live in components/media/media-style.ts)
 //
@@ -12,7 +14,12 @@
 // UNKNOWN_TYPE: no counter, no family, so nothing crashes or mislabels it.
 
 export type TypeKind = 'chapters' | 'episodes' | 'one-shot';
-export type TypeFamily = 'comic' | 'anime' | 'screen';
+export type TypeFamily = 'comic' | 'anime' | 'screen' | 'novel' | 'other';
+/** The families a search leg covers today (media-add-search scopes, result groups). */
+export type SearchFamily = 'comic' | 'anime' | 'screen';
+export const SEARCH_FAMILIES: readonly SearchFamily[] = ['comic', 'anime', 'screen'];
+/** Every family, in picker order (the media_categories.family vocabulary). */
+export const TYPE_FAMILIES: readonly TypeFamily[] = ['comic', 'anime', 'screen', 'novel', 'other'];
 export type TypeTone = 'sky' | 'violet' | 'rose' | 'amber' | 'blue' | 'red' | 'emerald' | 'teal' | 'neutral';
 /** Source ids, as media-sources.ts MediaSource (kept here so this module imports nothing). */
 export type TypeSource = 'anilist' | 'mangaupdates' | 'mangadex' | 'jikan' | 'tmdb' | 'tvmaze';
@@ -49,6 +56,9 @@ const FAMILY_SOURCES: Record<TypeFamily, readonly TypeSource[]> = {
   // Same as the edge (Jikan left search; it stays a DETAIL source for titles already linked to it).
   anime: ['anilist', 'tmdb'],
   screen: ['tmdb', 'tvmaze'],
+  // No novel leg yet (backend is studying one); until then a novel is added by name.
+  novel: [],
+  other: [],
 };
 /** No family known: ask one source per family rather than none. */
 const UNKNOWN_SOURCES: readonly TypeSource[] = ['anilist', 'tmdb', 'mangaupdates'];
@@ -101,10 +111,28 @@ export const isWatchingType = (type: string | null | undefined): boolean => kind
 /** Names of the types counted in chapters. */
 export const readingTypeNames = (): string[] => defs.filter((d) => d.kind === 'chapters').map((d) => d.name);
 
-/** The sources searched for a type, in display order. Never empty, whatever the type. */
+/**
+ * The sources searched for a type, in display order. Empty only for a family no
+ * source covers (novel, other): those are added by name and never searched. A
+ * type nobody defined still gets one source per family.
+ */
 export function sourcesFor(type: string | null | undefined): TypeSource[] {
   const d = typeDef(type);
   return [...(d.sources ?? (d.family ? FAMILY_SOURCES[d.family] : UNKNOWN_SOURCES))];
+}
+
+/** Whether anything searches for this type (false: novel, other). */
+export const isSearchable = (type: string | null | undefined): boolean => sourcesFor(type).length > 0;
+
+/**
+ * The search scope of the category he's standing in: its family when a leg
+ * covers it, 'all' for a type nobody defined, null when nothing searches it
+ * (the add sheet then offers only "add by name").
+ */
+export function searchScopeOf(type: string | null | undefined): SearchFamily | 'all' | null {
+  if (!isSearchable(type)) return null;
+  const f = familyOf(type);
+  return f && (SEARCH_FAMILIES as readonly string[]).includes(f) ? (f as SearchFamily) : 'all';
 }
 
 /** The parts of a search candidate inferType reads (media-sources Candidate fits). */
@@ -115,14 +143,15 @@ export interface InferInput {
   country: string | null;
 }
 
-const MEDIUM_FAMILY: Record<string, TypeFamily> = { comic: 'comic', anime: 'anime', screen: 'screen' };
+// 'other' is never inferred: it is his word for "no source fits", not a medium.
+const MEDIUM_FAMILY: Record<string, TypeFamily> = { comic: 'comic', anime: 'anime', screen: 'screen', novel: 'novel' };
 
 /**
  * The category a tapped search result most likely belongs in, from the defined
  * types (custom ones included): its family first, then a format named like the
  * type, then a type made in the candidate's country over a generic one. Anime
- * from CN is "Donghua" if he has that category, else "Anime". Null when no type
- * fits the medium (a light novel): the caller asks.
+ * from CN is "Donghua" if he has that category, else "Anime". A light novel goes
+ * to his novel category when he has one. Null when no type fits: the caller asks.
  */
 export function inferType(c: InferInput): string | null {
   const family = MEDIUM_FAMILY[c.medium];

@@ -68,6 +68,7 @@ export function coverFitsType(url: string | null | undefined, type: string | nul
   const m = coverMedium(url);
   if (family === 'comic') return m !== 'anime' && m !== 'screen';
   if (family === 'anime' || family === 'screen') return m !== 'comic';
+  // novel, other and unknown types: his own cover; nothing here can prove it wrong.
   return true;
 }
 

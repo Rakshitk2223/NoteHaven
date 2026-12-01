@@ -65,6 +65,11 @@ export function typeFit(c: Pick<Candidate, 'medium' | 'format' | 'country'>, typ
     if (d.kind === 'one-shot') return format === 'movie' ? 'exact' : 'family';
     return !d.origin || fromOrigin ? 'exact' : 'family';
   }
+  if (d.family === 'novel') {
+    if (c.medium !== 'novel') return 'mismatch';
+    return !d.origin || fromOrigin ? 'exact' : 'family';
+  }
+  // 'other' and unknown types: nothing to judge by.
   return 'family';
 }
 

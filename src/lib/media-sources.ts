@@ -15,7 +15,7 @@
 
 import { mediaSearchCall, mediaSearchGet, type EdgeFailure } from '@/lib/edge-function';
 import { typeFit } from '@/lib/media-match';
-import { sourcesFor } from '@/lib/media-types';
+import { isSearchable, sourcesFor } from '@/lib/media-types';
 import type { SeasonInfo, EpisodeDetail, CastMember } from '@/lib/media-progress';
 
 // ---------------------------------------------------------------------------
@@ -125,7 +125,8 @@ export const SOURCE_LABEL: Record<MediaSource, string> = {
 
 /**
  * The sources searched for a type, in display order (matches the edge side).
- * Never empty: a type media-types doesn't know gets one source per family.
+ * Empty for novel / other (nothing searches them); a type media-types doesn't
+ * know gets one source per family.
  */
 export function sourcesForType(type: TrackerType | string): MediaSource[] {
   return sourcesFor(type);
@@ -156,7 +157,8 @@ export async function searchSources(
   opts: { limit?: number; signal?: AbortSignal } = {},
 ): Promise<SearchResult> {
   const q = query.trim();
-  if (!q) return { candidates: [], sources: sourcesForType(type).map((source) => ({ source, state: 'empty' as const, count: 0 })) };
+  // Nothing searches a novel / other category: no request, an empty answer.
+  if (!q || !isSearchable(type)) return { candidates: [], sources: sourcesForType(type).map((source) => ({ source, state: 'empty' as const, count: 0 })) };
   const data = await mediaSearchGet(
     { action: 'search', q, type: type.toLowerCase(), limit: opts.limit ?? 8 },
     opts.signal,
@@ -178,6 +180,8 @@ export async function searchSourcesBatch(
   opts: { limit?: number; signal?: AbortSignal } = {},
 ): Promise<SearchResult[] | null> {
   if (!items.length) return [];
+  // The edge knows no novel / other leg (it answers 400): those are never batched.
+  if (items.some((it) => !isSearchable(it.type))) return null;
   const data = await mediaSearchGet(
     {
       action: 'search_batch',
