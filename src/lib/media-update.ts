@@ -144,7 +144,7 @@ export interface UpdateDeps {
   loadRowsById: (ids: number[]) => Promise<UpdateRow[]>;
   fetchDetail: (source: MediaSource, id: string, type: TrackerType) => Promise<UpdateDetail | null>;
   /** Many at once (aligned results); 'unsupported' = no batch on this edge; null = that call failed. Absent = never batch. */
-  fetchDetailBatch?: (items: BatchItem[]) => Promise<Array<{ state: BatchState; detail: UpdateDetail | null }> | 'unsupported' | null>;
+  fetchDetailBatch?: (items: BatchItem[]) => Promise<Array<{ state: BatchState; detail: UpdateDetail | null; parts_stale?: boolean }> | 'unsupported' | null>;
   /** Write `patch` to row `id` only if it still holds `expected`; true when a row was updated. */
   writeRow: (id: number, patch: UpdatePatch, expected: UpdatePlan['expected']) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
@@ -562,6 +562,19 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
 
   /** No batch on this edge (or none given): one by one for the rest of this updater's life. */
   let batchOff = !d.fetchDetailBatch;
+  /** Batched titles whose parts need one full action=detail, at the end of the pass. */
+  const partsStale: UpdateRow[] = [];
+
+  /** The full detail for a parts-stale title: fills its parts in media_source_meta; its latest is already written. */
+  async function walkParts(row: UpdateRow): Promise<void> {
+    const started = d.now();
+    emit({ current: row.id });
+    for (const c of checksFor(row).filter((c) => c.source === 'anilist')) {
+      try { await d.fetchDetail(c.source, c.id, row.type as TrackerType); } catch { /* tried again next pass */ }
+    }
+    emit({ current: null });
+    await pace(started);
+  }
 
   /** Up to 50 titles in one call. False when the group must be checked one by one instead. */
   async function checkGroup(group: UpdateRow[]): Promise<boolean> {
@@ -574,9 +587,12 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
     if (!res || res.length !== items.length) { await pace(started); return false; }
     let k = 0;
     for (const { row, checks } of plan) {
+      const mine = res.slice(k, k + checks.length);
       k += checks.length;
-      const last = res[k - 1]; // the answer the plan reads (a structured title's show)
+      const last = mine[mine.length - 1]; // the answer the plan reads (a structured title's show)
       await settle(row, last.state === 'ok' ? last.detail : null);
+      // Its parts need a full walk (never walked, cut short, a new season): one action=detail later in this pass.
+      if (mine.some((r) => r.parts_stale)) partsStale.push(row);
     }
     await pace(started);
     return true;
@@ -611,7 +627,12 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
       }
       // Skip a row an urgent check already covered in this pass.
       while (i < rows.length && seen.has(rows[i].id)) { i += 1; emit({ done: progress.done + 1 }); }
-      if (i >= rows.length) return;
+      if (i >= rows.length) {
+        const stale = partsStale.shift();
+        if (!stale) return;
+        await walkParts(stale);
+        continue;
+      }
       if (!batchOff && !needsFirstLook(rows[i])) {
         const { group, next } = takeBatch(rows, i, (r) => seen.has(r.id));
         if (group.length > 1) {

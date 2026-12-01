@@ -483,3 +483,17 @@ describe('createUpdater with detail_batch', () => {
     expect(h.writes.find((w) => w.id === st.id)!.patch).toMatchObject({ last_known_latest_season: 2, last_known_latest_episode: 1 });
   });
 });
+
+describe('parts_stale', () => {
+  it('a batched anime whose parts need a walk gets one action=detail at the end of the pass', async () => {
+    const checked = ago(UPDATE_MAX_AGE_MS + 1);
+    const a = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '61', latest_checked_at: checked });
+    const b = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '62', latest_checked_at: checked });
+    const h = harness([a, b], {
+      fetchDetailBatch: async (items) => items.map((it) => ({ state: 'ok' as const, detail: detail(), ...(it.id === '62' ? { parts_stale: true } : {}) })),
+    });
+    const p = await h.updater.run();
+    expect(h.fetched).toEqual([62]);
+    expect(p).toMatchObject({ state: 'done', done: 2 });
+  });
+});

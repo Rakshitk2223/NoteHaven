@@ -242,6 +242,8 @@ export interface BatchDetailResult {
   retry_after?: number;
   /** Set only when state is 'ok'. */
   detail: SourceDetail | null;
+  /** AniList anime whose parts were never walked, cut short, or gained a season: call action=detail once. */
+  parts_stale?: boolean;
 }
 
 /**
@@ -272,6 +274,7 @@ export async function fetchSourceDetailBatch(
     reason: x?.reason,
     retry_after: x?.retry_after,
     detail: x?.state === 'ok' ? (x.detail ?? null) : null,
+    ...(x?.parts_stale ? { parts_stale: true } : {}),
   }));
 }
 
