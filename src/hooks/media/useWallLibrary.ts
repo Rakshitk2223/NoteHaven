@@ -23,6 +23,8 @@ const WALL_COLS = [
   'created_at', 'updated_at', 'last_activity_at', 'latest_changed_at', 'latest_checked_at',
   'last_known_latest_chapter', 'last_known_latest_season', 'last_known_latest_episode', 'reader_latest_chapter',
   'link_status', 'source', 'source_id', 'resume_url', 'platform',
+  // Migration 31: a show's structure link and his per-part counts; linked_at for the part move.
+  'structure_source', 'structure_id', 'part_progress', 'linked_at',
 ].join(', ');
 
 export type WallRow = MediaItem & { last_activity_at?: string | null; latest_checked_at?: string | null };

@@ -3,7 +3,7 @@
 // detail read, so those caches are invalidated once it has checked anything.
 import type { QueryClient } from '@tanstack/react-query';
 
-const TOUCHED = ['mediaItems', 'mediaRails', 'mediaUpdates', 'sourceMeta', 'mediaWall'];
+const TOUCHED = ['mediaItems', 'mediaRails', 'mediaUpdates', 'sourceMeta', 'mediaWall', 'showParts', 'sourceMetaOne'];
 
 export async function runUpdatePass(queryClient: QueryClient, opts: { wait?: boolean } = {}): Promise<void> {
   try {

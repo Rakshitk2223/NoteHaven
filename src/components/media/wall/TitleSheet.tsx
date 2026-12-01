@@ -6,13 +6,14 @@
 //
 // Every progress change goes through the wall's handlers (useProgressMutation →
 // casProgressWrite). Status is his own field, saved straight to his row.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, Link2, Minus, Play, Plus, RefreshCw, Upload } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
@@ -25,6 +26,13 @@ import { updateTruth, agoText } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 import { barPercent, heroActions, posterLabel } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
+import { ShowParts } from './ShowParts';
+import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
+import { pickCover } from '@/components/media/cover-row';
+import { copyCover, setCover } from '@/lib/media-cover';
+import { setCoverPinned } from '@/lib/media-link';
+import { undoBatch } from '@/lib/media-bulk';
+import { COPY_FAILURE_TEXT } from '@/lib/cover-copy';
 
 interface TitleSheetProps {
   item: MediaItem | null;
@@ -60,6 +68,9 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
       return data as { description: string | null; country: string | null; year: number | null } | null;
     },
   });
+  const show = useShowParts(isWatchable(item ?? { type: '' }) ? (item as ShowItem | null) : null);
+  const [partKey, setPartKey] = useState<string | null>(null);
+  useEffect(() => { setPartKey(null); }, [id]);
   const history = useQuery({
     queryKey: ['mediaHistory', 'title', id],
     enabled: id != null,
@@ -98,6 +109,22 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     }
   };
 
+  const parts = show.data?.parts ?? [];
+  const hasParts = watching && parts.length > 0;
+  const shownPart = hasParts && partKey ? parts.find((p) => p.key === partKey) ?? null : null;
+
+  /** "Use this poster on the wall": his cover pick (copy first, then pinned), with Undo. */
+  const applyPoster = async (url: string) => {
+    const r = await pickCover(item as never, url, 'source', { copy: copyCover, setCover, setCoverPinned, undoBatch });
+    void qc.invalidateQueries({ queryKey: WALL_KEY });
+    if (r.ok === false) {
+      const why = r.reason.startsWith('copy:') ? COPY_FAILURE_TEXT[r.reason.slice(5) as keyof typeof COPY_FAILURE_TEXT] : 'It changed since you opened it.';
+      toast({ title: 'Poster not changed', description: why, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Poster changed', description: item.title, action: <ToastAction altText="Undo" onClick={() => { void r.undo().then(() => qc.invalidateQueries({ queryKey: WALL_KEY })); }}>Undo</ToastAction> });
+  };
+
   const stepBtn = 'grid h-14 w-14 shrink-0 place-items-center rounded-2xl border text-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
   return (
@@ -105,7 +132,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
       <DialogContent>
         <div className="flex gap-4 pr-10">
           <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl ring-1 ring-border sm:w-28">
-            <CoverArt src={item.cover_image} title={item.title} initials={1} letterClassName="text-4xl" />
+            <CoverArt src={shownPart?.cover ?? item.cover_image} title={item.title} initials={1} letterClassName="text-4xl" />
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -152,7 +179,13 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </div>
         )}
 
-        {(reading || watching) && (
+        {hasParts && (
+          <ShowParts item={item as ShowItem} parts={parts} complete={show.data!.complete} busy={busy}
+            onStep={(i, d) => onStep(i, d)} onSet={onSet} onUsePoster={(u) => void applyPoster(u)}
+            selected={partKey} onSelect={setPartKey} />
+        )}
+
+        {(reading || watching) && !hasParts && (
           <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center justify-between text-sm">
               <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : `Season ${season} · Episode`}</span>
@@ -197,7 +230,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </div>
         )}
 
-        {actions.startSeason ? (
+        {hasParts ? null : actions.startSeason ? (
           <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch)}>
             <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
           </Button>
