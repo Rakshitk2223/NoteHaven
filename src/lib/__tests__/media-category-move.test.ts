@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
 const { setCustomTypes } = await import('@/lib/media-types');
-const { suggestMove, groupSuggestions, moveTitles, MOVE_CHUNK } = await import('@/lib/media-category-move');
+const { suggestMove, groupSuggestions, moveTitles, leaveKey, MOVE_CHUNK } = await import('@/lib/media-category-move');
 const { nameProblem, toTypeDefs } = await import('@/lib/media-categories');
 type MoveRow = import('@/lib/media-category-move').MoveRow;
 type SourceFacts = import('@/lib/media-category-move').SourceFacts;
@@ -43,12 +43,29 @@ describe('suggestMove (hard facts only)', () => {
     setCustomTypes([DONGHUA, { name: 'Chinese anime', kind: 'episodes', family: 'anime', origin: ['CN'] }]);
     expect(suggestMove(row('Anime'), facts('CN'))).toBeNull();
   });
-  it('groupSuggestions: by target, biggest first', () => {
+  it('groupSuggestions: by his category, the source country and the target, biggest first', () => {
     setCustomTypes([DONGHUA]);
-    const rows = [row('Anime'), row('Anime'), row('Manhwa'), row('Anime', { link_status: 'unlinked' })];
-    const f = new Map<number, SourceFacts>([[rows[0].id, facts('CN')], [rows[1].id, facts('CN')], [rows[2].id, facts('JP', 'comic')], [rows[3].id, facts('CN')]]);
+    const rows = [row('Anime'), row('Anime'), row('Manhwa'), row('Anime', { link_status: 'unlinked' }), row('Manhua'), row('Manhua'), row('Manhua')];
+    const f = new Map<number, SourceFacts>([
+      [rows[0].id, facts('CN')], [rows[1].id, facts('CN')], [rows[2].id, facts('JP', 'comic')], [rows[3].id, facts('CN')],
+      [rows[4].id, facts('KR', 'comic')], [rows[5].id, facts('KR', 'comic')], [rows[6].id, facts('KR', 'comic')],
+    ]);
     const g = groupSuggestions(rows, (r) => f.get(r.id) ?? null);
-    expect(g.map((x) => [x.to, x.items.length])).toEqual([['Donghua', 2], ['Manga', 1]]);
+    expect(g.map((x) => [x.from, x.country, x.to, x.items.length])).toEqual([
+      ['Manhua', 'KR', 'Manhwa', 3], ['Anime', 'CN', 'Donghua', 2], ['Manhwa', 'JP', 'Manga', 1],
+    ]);
+  });
+  it('"Leave as is" never comes back for that title and target', () => {
+    const a = row('Manhua'), b = row('Manhua');
+    const f = (r: MoveRow) => (r.id === a.id || r.id === b.id ? facts('KR', 'comic') : null);
+    const g = groupSuggestions([a, b], f, new Set([leaveKey(a, 'Manhwa')]));
+    expect(g[0].items.map((s) => s.row.id)).toEqual([b.id]);
+    expect(groupSuggestions([a, b], f, new Set([leaveKey(a, 'Manhwa'), leaveKey(b, 'manhwa')]))).toEqual([]);
+  });
+  it('a US or unknown origin never suggests', () => {
+    setCustomTypes([{ name: 'Western comics', kind: 'chapters', family: 'comic', origin: ['US'] }]);
+    expect(suggestMove(row('Manga'), facts('US', 'comic'))).toBeNull();
+    expect(suggestMove(row('Manga'), facts('', 'comic'))).toBeNull();
   });
 });
 

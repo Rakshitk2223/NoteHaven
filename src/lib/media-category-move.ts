@@ -24,6 +24,8 @@ export interface SourceFacts { country: string | null; format: string | null; me
 export interface MoveRow { id: number; title: string; type: string; link_status?: string | null }
 
 const MEDIUM_FAMILY: Record<string, string> = { comic: 'comic', anime: 'anime', screen: 'screen', novel: 'novel' };
+/** Origins never used to suggest a move (his call: a US / unknown origin says nothing about the category). */
+const NEVER_FROM = new Set(['US', 'XX', 'ZZ']);
 
 /**
  * The category this title belongs in by its source's country, or null. Only
@@ -34,7 +36,7 @@ const MEDIUM_FAMILY: Record<string, string> = { comic: 'comic', anime: 'anime', 
 export function suggestMove(row: MoveRow, facts: SourceFacts | null, defs: readonly MediaTypeDef[] = typeNames().map((n) => findType(n)!)): string | null {
   if (row.link_status !== 'linked' || !facts) return null;
   const country = (facts.country ?? '').trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(country)) return null;
+  if (!/^[A-Z]{2}$/.test(country) || NEVER_FROM.has(country)) return null;
   const fam = familyOf(row.type);
   if (!fam || MEDIUM_FAMILY[facts.medium ?? ''] !== fam) return null; // a medium mismatch is a link problem, not a category one
   const current = findType(row.type);
@@ -47,14 +49,60 @@ export function suggestMove(row: MoveRow, facts: SourceFacts | null, defs: reado
 
 export interface MoveSuggestion<T extends MoveRow = MoveRow> { row: T; to: string }
 
-/** Every suggestion over his library, grouped by target, biggest group first (pure). */
-export function groupSuggestions<T extends MoveRow>(rows: readonly T[], factsOf: (r: T) => SourceFacts | null): Array<{ to: string; items: MoveSuggestion<T>[] }> {
-  const by = new Map<string, MoveSuggestion<T>[]>();
+/** One group in the sheet: "73 in Manhua that the source calls KR → Manhwa". */
+export interface MoveGroup<T extends MoveRow = MoveRow> {
+  /** Stable id for the group (and for "Leave as is"). */
+  key: string;
+  from: string;
+  to: string;
+  /** What the source says (ISO country). */
+  country: string;
+  items: MoveSuggestion<T>[];
+}
+
+/** "Leave as is" memory key for one title and one target (pure). */
+export const leaveKey = (row: Pick<MoveRow, 'id'>, to: string): string => `${row.id}>${to.toLowerCase()}`;
+
+/**
+ * Every suggestion over his library, grouped by (his category, the source's
+ * country, the target), biggest group first. Titles he said "Leave as is" to
+ * (for that target) never come back (pure).
+ */
+export function groupSuggestions<T extends MoveRow>(
+  rows: readonly T[],
+  factsOf: (r: T) => SourceFacts | null,
+  left: ReadonlySet<string> = new Set(),
+): MoveGroup<T>[] {
+  const by = new Map<string, MoveGroup<T>>();
   for (const row of rows) {
-    const to = suggestMove(row, factsOf(row));
-    if (to) by.set(to, [...(by.get(to) ?? []), { row, to }]);
+    const facts = factsOf(row);
+    const to = suggestMove(row, facts);
+    if (!to || left.has(leaveKey(row, to))) continue;
+    const country = (facts!.country ?? '').trim().toUpperCase();
+    const key = `${row.type.toLowerCase()}|${country}|${to.toLowerCase()}`;
+    const g = by.get(key) ?? { key, from: row.type, to, country, items: [] };
+    g.items.push({ row, to });
+    by.set(key, g);
   }
-  return [...by.entries()].map(([to, items]) => ({ to, items })).sort((a, b) => b.items.length - a.items.length || a.to.localeCompare(b.to));
+  return [...by.values()].sort((a, b) => b.items.length - a.items.length || a.key.localeCompare(b.key));
+}
+
+const LEAVE_KEY = 'notehaven.mediaMoveLeave:v1';
+
+/** The titles he chose to leave where they are (per target). Browser-local, like his other Media choices. */
+export function readLeftAsIs(): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(LEAVE_KEY) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch { return new Set(); }
+}
+
+export function rememberLeftAsIs(keys: Iterable<string>): void {
+  try {
+    const all = readLeftAsIs();
+    for (const k of keys) all.add(k);
+    localStorage.setItem(LEAVE_KEY, JSON.stringify([...all]));
+  } catch { /* blocked storage: it just asks again next time */ }
 }
 
 // ---------------------------------------------------------------------------

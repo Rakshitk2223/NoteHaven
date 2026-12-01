@@ -12,7 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { holdReload } from '@/lib/app-update';
-import { groupSuggestions, moveTitles, type SourceFacts } from '@/lib/media-category-move';
+import { groupSuggestions, leaveKey, moveTitles, readLeftAsIs, rememberLeftAsIs, type SourceFacts } from '@/lib/media-category-move';
 import { useBackupGate } from '@/components/media/import/useBackupGate';
 import type { MediaItem } from '@/components/media/types';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
@@ -40,13 +40,21 @@ export function MoveSheet({ library, onClose }: { library: MediaItem[]; onClose:
   const { toast } = useToast();
   const gate = useBackupGate();
   const facts = useQuery({ queryKey: ['mediaMoveFacts', library.length], queryFn: () => loadFacts(library), staleTime: 5 * 60_000 });
+  const [left, setLeft] = useState<Set<string>>(readLeftAsIs);
   const groups = useMemo(() => (facts.data
-    ? groupSuggestions(library, (r) => (r.source && r.source_id ? facts.data!.get(`${r.source}:${r.source_id}`) ?? null : null))
-    : []), [facts.data, library]);
-  const [off, setOff] = useState<Set<number>>(new Set());
+    ? groupSuggestions(library, (r) => (r.source && r.source_id ? facts.data!.get(`${r.source}:${r.source_id}`) ?? null : null), left)
+    : []), [facts.data, library, left]);
+  // Nothing is ticked until he says so: a group moves only on his tap ("Move all" or row by row).
+  const [on, setOn] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const picked = groups.flatMap((g) => g.items).filter((s) => !off.has(s.row.id));
-  const factOf = (r: MediaItem) => (r.source && r.source_id ? facts.data?.get(`${r.source}:${r.source_id}`) : null);
+  const picked = groups.flatMap((g) => g.items).filter((s) => on.has(s.row.id));
+  const toggle = (ids: number[], value: boolean) => setOn((s) => { const n = new Set(s); for (const id of ids) { if (value) n.add(id); else n.delete(id); } return n; });
+  const leaveGroup = (g: (typeof groups)[number]) => {
+    const keys = g.items.map((s) => leaveKey(s.row, g.to));
+    rememberLeftAsIs(keys);
+    setLeft((s) => new Set([...s, ...keys]));
+    toggle(g.items.map((s) => s.row.id), false);
+  };
 
   const move = async () => {
     if (!picked.length || busy || !gate.check()) return;
@@ -74,7 +82,7 @@ export function MoveSheet({ library, onClose }: { library: MediaItem[]; onClose:
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
       <DialogContent>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">Suggested moves</DialogTitle>
-        <DialogDescription>From what each title’s source says, not its name. Only linked titles; untick any to keep it where it is.</DialogDescription>
+        <DialogDescription>From what each title’s source says, never its name. Only linked titles. Nothing moves until you tick it; “Leave as is” stops asking.</DialogDescription>
         {facts.isLoading ? (
           <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Reading the sources’ facts…</p>
         ) : facts.isError ? (
@@ -83,25 +91,33 @@ export function MoveSheet({ library, onClose }: { library: MediaItem[]; onClose:
           <p className="py-4 text-sm text-muted-foreground">Nothing looks out of place. Titles that aren’t linked are never suggested.</p>
         ) : (
           <div className="flex max-h-[50dvh] flex-col gap-4 overflow-y-auto">
-            {groups.map((g) => (
-              <section key={g.to} aria-label={`Move to ${g.to}`} className="flex flex-col gap-1.5">
-                <h3 className="text-sm font-bold text-foreground">{g.items.length} title{g.items.length === 1 ? '' : 's'} look like {g.to}</h3>
-                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-                  {g.items.map(({ row }) => {
-                    const f = factOf(row as MediaItem);
-                    return (
+            {groups.map((g) => {
+              const ids = g.items.map((s) => s.row.id);
+              const all = ids.every((id) => on.has(id));
+              const country = COUNTRY[g.country] ?? g.country;
+              return (
+                <section key={g.key} aria-label={`${g.items.length} in ${g.from} that the source calls ${country}`} className="flex flex-col gap-1.5">
+                  <h3 className="text-sm font-bold text-foreground">
+                    {g.items.length} in {g.from} that the source calls {country} <MoveRight className="inline h-3.5 w-3.5" aria-hidden="true" /> {g.to}
+                  </h3>
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" variant={all ? 'default' : 'outline'} className="h-9" onClick={() => toggle(ids, !all)}>{all ? 'Untick all' : 'Move all'}</Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-9 text-muted-foreground" onClick={() => leaveGroup(g)}>Leave as is</Button>
+                  </div>
+                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+                    {g.items.map(({ row }) => (
                       <li key={row.id}>
                         <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3.5 py-2 text-sm">
-                          <Checkbox checked={!off.has(row.id)} onCheckedChange={(v) => setOff((s) => { const n = new Set(s); if (v) n.delete(row.id); else n.add(row.id); return n; })} />
+                          <Checkbox checked={on.has(row.id)} onCheckedChange={(v) => toggle([row.id], !!v)} />
                           <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{row.title}</span>
-                          <span className="shrink-0 text-xs text-muted-foreground">{row.type} <MoveRight className="inline h-3 w-3" aria-hidden="true" /> {g.to}{f?.country ? ` · ${COUNTRY[f.country] ?? f.country}` : ''}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">yours: {g.from} · source: {country}</span>
                         </label>
                       </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
           </div>
         )}
         {groups.length > 0 && !gate.backedUp && (
