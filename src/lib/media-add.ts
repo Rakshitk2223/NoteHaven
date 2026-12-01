@@ -62,7 +62,8 @@ export type LinkJobState =
   | 'linking'
   /** Linked, but the source didn't answer: no description / latest yet. Retry fetches them. */
   | 'no-details'
-  /** The link itself didn't save (or the page went away mid-link). Retry links again. */
+  /** The link itself didn't save. Retry links again. (A page that went away mid-link leaves it
+   *  'linking': resumeLinkJobs picks it up on the next app open.) */
   | 'failed';
 
 export interface LinkJob {
@@ -90,8 +91,9 @@ function load(): Map<number, LinkJob> {
     const list = raw ? (JSON.parse(raw) as LinkJob[]) : [];
     for (const j of Array.isArray(list) ? list : []) {
       if (!j || typeof j.id !== 'number' || !j.candidate) continue;
-      // Anything still "linking" belongs to a page that's gone: it didn't finish.
-      jobs.set(j.id, j.state === 'linking' ? { ...j, state: 'failed', message: 'Didn’t finish linking.' } : j);
+      // Still "linking": the page went away mid-link. It stays "Linking…" and resumeLinkJobs
+      // (run on every app open) finishes it; never "Can't update" with no word.
+      jobs.set(j.id, j);
     }
   } catch { /* corrupt or blocked storage: start empty */ }
   return jobs;
@@ -186,7 +188,34 @@ export async function undoLink(id: number): Promise<boolean> {
 
 export const canUndoLink = (id: number): boolean => linkUndos.has(id);
 
+/** A link a live page started finishes well inside this; one still "linking" after it was left behind. */
+export const LINK_STALE_MS = 90_000;
+
 async function runLink(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false) {
+  return runLinkNow(id, title, candidate, mode, existing);
+}
+
+/**
+ * Finish the links a page left half done (he added a title and left within
+ * seconds): run on every app open once he's signed in. A job still "linking"
+ * for LINK_STALE_MS was left behind: claimed (its time reset, so a second tab
+ * opening now leaves it alone) and run again. A younger one may still be
+ * running in another tab: it's looked at again when it would turn stale.
+ * Resolves with how many were resumed now.
+ */
+export async function resumeLinkJobs(now = Date.now(), schedule: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms); }): Promise<number> {
+  const pending = [...load().values()].filter((j) => j.state === 'linking');
+  const stale = pending.filter((j) => now - (j.at ?? 0) >= LINK_STALE_MS);
+  const young = pending.filter((j) => now - (j.at ?? 0) < LINK_STALE_MS);
+  if (young.length) {
+    const wait = Math.max(...young.map((j) => LINK_STALE_MS - (now - (j.at ?? 0)))) + 1000;
+    schedule(() => { void resumeLinkJobs(); }, wait);
+  }
+  await Promise.all(stale.map((j) => runLinkNow(j.id, j.title, j.candidate, 'link', !!j.existing)));
+  return stale.length;
+}
+
+async function runLinkNow(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false): Promise<void> {
   rememberFindParts(id, candidate.parts);
   const base = { id, title, candidate, ...(existing ? { existing: true } : {}) };
   setJob(id, { ...base, state: 'linking', at: Date.now() });
@@ -197,7 +226,7 @@ async function runLink(id: number, title: string, candidate: AddableCandidate, m
       const r = await refreshLinked(id);
       if (r.ok === false) {
         if (r.reason === 'not-found') { setJob(id, null); return; }
-        if (r.reason === 'not-linked') { await runLink(id, title, candidate, 'link', existing); return; }
+        if (r.reason === 'not-linked') { await runLinkNow(id, title, candidate, 'link', existing); return; }
         setJob(id, { ...base, state: 'no-details', message: failureText(r.reason, r.message), at: Date.now() });
         return;
       }

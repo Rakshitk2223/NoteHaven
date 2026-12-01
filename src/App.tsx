@@ -74,6 +74,21 @@ const QueryCacheAuthReset = () => {
   return null;
 };
 
+// A link Add started and he left within seconds (closed the app, reloaded): finish it on
+// the next open, once he's signed in. Cheap when there's nothing pending (no import).
+const LinkJobResume = () => {
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!session || (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN')) return;
+      let pending = false;
+      try { pending = !!localStorage.getItem('notehaven.mediaLinkJobs'); } catch { /* blocked storage */ }
+      if (pending) void import('@/lib/media-add').then((m) => m.resumeLinkJobs()).catch(() => undefined);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  return null;
+};
+
 const AppInner = () => {
   useEffect(() => {
     // Drop the Supabase API responses the old service worker runtime-cached
@@ -166,6 +181,7 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
       <QueryCacheAuthReset />
+      <LinkJobResume />
       <PreferencesProvider>
         <SidebarProvider>
           <TooltipProvider delayDuration={200}>

@@ -183,12 +183,31 @@ describe('saveBare and the remembered category', () => {
 });
 
 describe('jobs across a reload', () => {
-  it('a job that was linking when the page went away comes back as failed, with retry', async () => {
-    linkEntry.mockReturnValue(new Promise(() => {})); // never finishes
+  it('a link left half done stays "Linking…" (never "Can\'t update") and finishes on the next app open', async () => {
+    linkEntry.mockReturnValue(new Promise(() => {})); // the page goes away mid-link
     await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
     expect(JSON.parse(store.get('notehaven.mediaLinkJobs')!)).toHaveLength(1);
     m.resetLinkJobs(); // "reload"
-    expect(m.getLinkJob(100)).toMatchObject({ state: 'failed', message: 'Didn’t finish linking.', candidate: { source_id: '42' } });
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'linking', candidate: { source_id: '42' } });
+    // next open, long after: resumed, linked, the job clears
+    linkEntry.mockReset();
+    linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
+    const later = Date.now() + m.LINK_STALE_MS + 1;
+    expect(await m.resumeLinkJobs(later, () => {})).toBe(1);
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true });
+    expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('a link another tab may still be running is left alone now and looked at again when it would turn stale', async () => {
+    linkEntry.mockReturnValue(new Promise(() => {}));
+    await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
+    m.resetLinkJobs();
+    linkEntry.mockReset();
+    const waits: number[] = [];
+    expect(await m.resumeLinkJobs(Date.now(), (_fn, ms) => { waits.push(ms); })).toBe(0);
+    expect(linkEntry).not.toHaveBeenCalled();
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(m.LINK_STALE_MS - 5000);
   });
 
   it('corrupt storage starts empty', () => {
