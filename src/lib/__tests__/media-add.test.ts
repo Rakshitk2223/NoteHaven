@@ -1,0 +1,220 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Candidate } from '@/lib/media-sources';
+
+// ---- stubs: Supabase (media_tracker insert/select/delete), the link writer, storage ----
+type Row = Record<string, unknown>;
+const db = { rows: [] as Row[], nextId: 100, insertError: null as null | { message: string } };
+const fake = {
+  auth: { getSession: async () => ({ data: { session: { user: { id: 'u1' } } } }) },
+  from: () => {
+    const q = {
+      _mode: 'select' as 'select' | 'insert' | 'delete',
+      _ins: null as Row | null,
+      _eq: {} as Row,
+      select() { return q; },
+      insert(rows: Row[]) { q._mode = 'insert'; q._ins = rows[0]; return q; },
+      delete() { q._mode = 'delete'; return q; },
+      eq(col: string, v: unknown) { q._eq[col] = v; return q; },
+      async limit() {
+        const hits = db.rows.filter((r) => Object.entries(q._eq).every(([k, v]) => r[k] === v));
+        return { data: hits.map((r) => ({ id: r.id })), error: null };
+      },
+      async single() {
+        if (db.insertError) return { data: null, error: db.insertError };
+        const row = { ...q._ins!, id: db.nextId++ };
+        db.rows.push(row);
+        return { data: { id: row.id }, error: null };
+      },
+      then(res: (v: { error: null }) => unknown) {
+        if (q._mode === 'delete') db.rows = db.rows.filter((r) => !Object.entries(q._eq).every(([k, v]) => r[k] === v));
+        return Promise.resolve({ error: null }).then(res);
+      },
+    };
+    return q;
+  },
+};
+vi.mock('@/integrations/supabase/client', () => ({ supabase: fake }));
+
+const linkEntry = vi.fn();
+const refreshLinked = vi.fn();
+vi.mock('@/lib/media-link', () => ({
+  linkEntry: (...a: unknown[]) => linkEntry(...a),
+  refreshLinked: (...a: unknown[]) => refreshLinked(...a),
+}));
+const reloadHolds = new Set<string>();
+vi.mock('@/lib/app-update', () => ({ holdReload: (k: string, on: boolean) => { if (on) reloadHolds.add(k); else reloadHolds.delete(k); } }));
+
+const store = new Map<string, string>();
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { store.set(k, v); },
+  removeItem: (k: string) => { store.delete(k); },
+});
+
+const m = await import('@/lib/media-add');
+
+const cand = (over: Partial<Candidate> = {}): Candidate => ({
+  source: 'anilist', source_id: '42', title: 'Solo Leveling', alt_titles: [], cover: 'https://s4.anilist.co/file/anilistcdn/media/manga/cover/x.jpg',
+  year: 2018, authors: [], format: 'Manhwa', medium: 'comic', country: 'KR', status: 'completed', chapters: 200, episodes: null,
+  latest_chapter: 200, score: 8, url: null, fit: 'exact', ...over,
+});
+/** Let the background job run. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
+/** A promise we resolve by hand. */
+function deferred<T>() { let resolve!: (v: T) => void; const p = new Promise<T>((r) => { resolve = r; }); return { p, resolve }; }
+
+beforeEach(() => {
+  db.rows = []; db.nextId = 100; db.insertError = null;
+  store.clear(); reloadHolds.clear();
+  linkEntry.mockReset(); refreshLinked.mockReset();
+  m.resetLinkJobs();
+});
+
+describe('buildInsert', () => {
+  it('puts progress where the category counts it; no cover', () => {
+    expect(m.buildInsert('u', { title: '  Solo   Leveling ', type: 'Manhwa', progress: 12 })).toEqual({
+      user_id: 'u', title: 'Solo Leveling', type: 'Manhwa', status: 'Reading',
+      current_chapter: 12, current_episode: null, current_season: null,
+    });
+    expect(m.buildInsert('u', { title: 'F', type: 'Anime', progress: 3 })).toMatchObject({ status: 'Watching', current_episode: 3, current_season: 1, current_chapter: null });
+    expect(m.buildInsert('u', { title: 'F', type: 'Movie' })).toMatchObject({ status: 'Watching', current_episode: null, current_season: null });
+    expect(m.buildInsert('u', { title: 'F', type: 'Manga', status: 'Completed', platform: null })).toMatchObject({ status: 'Completed', platform: null });
+    expect(m.buildInsert('u', { title: 'F', type: 'Manga' })).not.toHaveProperty('cover_image');
+  });
+});
+
+describe('addEntry', () => {
+  it('the row exists before the link finishes; the job shows "linking" meanwhile', async () => {
+    const link = deferred<unknown>();
+    linkEntry.mockReturnValue(link.p);
+    const r = await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
+    expect(r).toEqual({ kind: 'added', id: 100, title: 'Solo Leveling', linking: true });
+    expect(db.rows).toHaveLength(1);
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'linking', title: 'Solo Leveling' });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true });
+    expect(reloadHolds.has('media-add-link-100')).toBe(true);
+
+    const linked = vi.fn();
+    m.onLinked(linked);
+    link.resolve({ ok: true, detail: { description: 'd' }, undo: async () => true });
+    await settle();
+    expect(m.getLinkJob(100)).toBeUndefined();
+    expect(linked).toHaveBeenCalledWith(100);
+    expect(reloadHolds.size).toBe(0);
+  });
+
+  it('a link that fails stays on the title as data, with retry that links again', async () => {
+    linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
+    await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
+    await settle();
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'failed', message: 'Couldn’t link: boom' });
+
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });
+    await m.retryLink(100);
+    expect(linkEntry).toHaveBeenCalledTimes(2);
+    expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('linked without details → "no-details"; retry fetches details by id', async () => {
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: null, undo: async () => true });
+    await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
+    await settle();
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'no-details', message: 'Couldn’t fetch details.' });
+
+    refreshLinked.mockResolvedValueOnce({ ok: false, reason: 'source-unavailable' });
+    await m.retryLink(100);
+    expect(m.getLinkJob(100)?.state).toBe('no-details');
+    refreshLinked.mockResolvedValueOnce({ ok: true, detail: {}, latestGrew: false, latestChanged: true, undo: async () => true });
+    await m.retryLink(100);
+    expect(refreshLinked).toHaveBeenCalledTimes(2);
+    expect(linkEntry).toHaveBeenCalledTimes(1);
+    expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('a thrown link is a failed job, not an unhandled rejection', async () => {
+    linkEntry.mockRejectedValueOnce(new Error('offline'));
+    await m.addEntry({ title: 'X', type: 'Manhwa', candidate: cand() });
+    await settle();
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'failed', message: 'Couldn’t link: offline' });
+  });
+
+  it('the same source entry already tracked → exists, nothing inserted', async () => {
+    db.rows.push({ id: 7, user_id: 'u1', source: 'anilist', source_id: '42' });
+    expect(await m.addEntry({ title: 'S', type: 'Manhwa', candidate: cand() })).toEqual({ kind: 'exists', id: 7 });
+    expect(db.rows).toHaveLength(1);
+    expect(linkEntry).not.toHaveBeenCalled();
+  });
+
+  it('an insert error throws its message; no job starts', async () => {
+    db.insertError = { message: 'new row violates check constraint' };
+    await expect(m.addEntry({ title: 'S', type: 'Manhwa', candidate: cand() })).rejects.toThrow('new row violates check constraint');
+    expect(m.linkJobs().size).toBe(0);
+  });
+
+  it('a blank title is refused before the database', async () => {
+    await expect(m.addEntry({ title: '   ', type: 'Manhwa' })).rejects.toThrow('A title is needed');
+    expect(db.rows).toHaveLength(0);
+  });
+});
+
+describe('saveBare and the remembered category', () => {
+  it('saves unlinked in his last category; defaults to the first type', async () => {
+    expect(m.lastCategory()).toBe('Manhwa');
+    await m.addEntry({ title: 'A', type: 'Anime' });
+    expect(m.lastCategory()).toBe('Anime');
+    const r = await m.saveBare('Some show');
+    expect(r).toMatchObject({ kind: 'added', linking: false });
+    expect(db.rows.at(-1)).toMatchObject({ title: 'Some show', type: 'Anime', status: 'Watching' });
+    expect(linkEntry).not.toHaveBeenCalled();
+    await m.saveBare('Other', 'Manga');
+    expect(db.rows.at(-1)).toMatchObject({ type: 'Manga', status: 'Reading' });
+  });
+
+  it('an unknown remembered category falls back to the first type', () => {
+    store.set('notehaven.mediaLastCategory', 'Nope');
+    expect(m.lastCategory()).toBe('Manhwa');
+  });
+});
+
+describe('jobs across a reload', () => {
+  it('a job that was linking when the page went away comes back as failed, with retry', async () => {
+    linkEntry.mockReturnValue(new Promise(() => {})); // never finishes
+    await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
+    expect(JSON.parse(store.get('notehaven.mediaLinkJobs')!)).toHaveLength(1);
+    m.resetLinkJobs(); // "reload"
+    expect(m.getLinkJob(100)).toMatchObject({ state: 'failed', message: 'Didn’t finish linking.', candidate: { source_id: '42' } });
+  });
+
+  it('corrupt storage starts empty', () => {
+    store.set('notehaven.mediaLinkJobs', '{not json');
+    m.resetLinkJobs();
+    expect(m.linkJobs().size).toBe(0);
+  });
+
+  it('dismiss and undo clear the job (and storage)', async () => {
+    linkEntry.mockResolvedValue({ ok: false, reason: 'error' });
+    await m.addEntry({ title: 'A', type: 'Manhwa', candidate: cand() });
+    await settle();
+    m.dismissLink(100);
+    expect(m.getLinkJob(100)).toBeUndefined();
+    expect(store.has('notehaven.mediaLinkJobs')).toBe(false);
+
+    await m.addEntry({ title: 'B', type: 'Manhwa', candidate: cand({ source_id: '43' }) });
+    await settle();
+    expect(m.getLinkJob(101)?.state).toBe('failed');
+    expect(await m.removeAdded(101)).toBe(true);
+    expect(db.rows.some((r) => r.id === 101)).toBe(false);
+    expect(m.getLinkJob(101)).toBeUndefined();
+  });
+
+  it('subscribers hear every change, with a stable snapshot between changes', async () => {
+    const seen: number[] = [];
+    m.subscribeLinkJobs(() => seen.push(m.linkJobs().size));
+    const a = m.linkJobs();
+    expect(m.linkJobs()).toBe(a);
+    linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
+    await m.addEntry({ title: 'A', type: 'Manhwa', candidate: cand() });
+    await settle();
+    expect(seen).toEqual([1, 0]);
+  });
+});

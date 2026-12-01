@@ -101,7 +101,7 @@ export interface AddSearch<T extends LibraryEntry = LibraryEntry> {
   setLibrary(rows: readonly T[]): void;
   /** Re-ask only the legs with a failed lane; what worked stays. */
   retry(): void;
-  /** Stop everything and let go of the sources (the box closed). */
+  /** Stop everything, let go of the sources and empty the box (it closed). Usable again after. */
   dispose(): void;
 }
 
@@ -327,7 +327,9 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
       cancelDebounce?.(); cancelDebounce = null;
       abortAll();
       letGo();
-      subs.clear();
+      byLeg = new Map();
+      // Subscribers stay: React StrictMode runs cleanup then setup again on the same controller.
+      emit({ query: '', phase: 'idle', library: [], lanes: [], results: [], bare: null, canRetry: false });
     },
   };
 }

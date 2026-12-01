@@ -1,0 +1,249 @@
+// Adding a title: the row first, the details after.
+//
+// addEntry inserts his row (title, category, status, progress) and returns at
+// once: the title is in his library before any source is asked. If he picked
+// a search result, a LINK JOB then runs in the background through the existing
+// writer (media-link linkEntry): source id, latest chapter, the cover (copied
+// to NoteHaven storage, E2) and the description (the edge fills media_source_meta).
+//
+// A job that fails stays visible as data on that title, "couldn't fetch
+// details · retry", never as a toast suffix. Jobs survive a reload in
+// localStorage; one that was mid-flight when the page went away comes back as
+// failed, with retry. No cover is inserted with the row on purpose: linkEntry
+// copies the source's art, and a raw hotlink saved first would make it skip
+// the copy (it only replaces a cover that differs).
+
+import { supabase } from '@/integrations/supabase/client';
+import type { TablesInsert } from '@/integrations/supabase/types';
+import { holdReload } from '@/lib/app-update';
+import { linkEntry, refreshLinked, type MediaLinkFailure } from '@/lib/media-link';
+import type { Candidate } from '@/lib/media-sources';
+import { isKnownType, kindOf, isReadingType, typeNames } from '@/lib/media-types';
+import { statusOptionsFor } from '@/components/media/types';
+
+// ---------------------------------------------------------------------------
+// Link jobs
+// ---------------------------------------------------------------------------
+
+export type LinkJobState =
+  /** Linking now: show the candidate's cover and "getting details…". */
+  | 'linking'
+  /** Linked, but the source didn't answer: no description / latest yet. Retry fetches them. */
+  | 'no-details'
+  /** The link itself didn't save (or the page went away mid-link). Retry links again. */
+  | 'failed';
+
+export interface LinkJob {
+  id: number;
+  title: string;
+  candidate: Candidate;
+  state: LinkJobState;
+  /** Plain words for the row, when not linking. */
+  message?: string;
+  at: number;
+}
+
+const STORE_KEY = 'notehaven.mediaLinkJobs';
+let jobs: Map<number, LinkJob> | null = null;
+const subs = new Set<() => void>();
+const linkedSubs = new Set<(id: number) => void>();
+
+function load(): Map<number, LinkJob> {
+  if (jobs) return jobs;
+  jobs = new Map();
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORE_KEY) : null;
+    const list = raw ? (JSON.parse(raw) as LinkJob[]) : [];
+    for (const j of Array.isArray(list) ? list : []) {
+      if (!j || typeof j.id !== 'number' || !j.candidate) continue;
+      // Anything still "linking" belongs to a page that's gone: it didn't finish.
+      jobs.set(j.id, j.state === 'linking' ? { ...j, state: 'failed', message: 'Didn’t finish linking.' } : j);
+    }
+  } catch { /* corrupt or blocked storage: start empty */ }
+  return jobs;
+}
+
+function save() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const list = [...load().values()];
+    if (list.length) localStorage.setItem(STORE_KEY, JSON.stringify(list));
+    else localStorage.removeItem(STORE_KEY);
+  } catch { /* quota / blocked: the in-memory state still shows */ }
+}
+
+/** Stable snapshot per change, for useSyncExternalStore. */
+let snapshot: ReadonlyMap<number, LinkJob> = new Map();
+function setJob(id: number, job: LinkJob | null) {
+  const m = load();
+  if (job) m.set(id, job); else m.delete(id);
+  snapshot = new Map(m);
+  save();
+  for (const fn of subs) { try { fn(); } catch { /* ignore */ } }
+}
+
+export function linkJobs(): ReadonlyMap<number, LinkJob> {
+  if (!jobs) { load(); snapshot = new Map(jobs!); }
+  return snapshot;
+}
+export const getLinkJob = (id: number): LinkJob | undefined => linkJobs().get(id);
+export function subscribeLinkJobs(fn: () => void): () => void { subs.add(fn); return () => { subs.delete(fn); }; }
+/** Fires when a title's link (or its retried details) landed: refresh that row. */
+export function onLinked(fn: (id: number) => void): () => void { linkedSubs.add(fn); return () => { linkedSubs.delete(fn); }; }
+
+const failureText = (reason: MediaLinkFailure, message?: string): string =>
+  reason === 'needs-migration' ? 'Linking needs the latest database update.'
+    : reason === 'source-unavailable' ? 'Couldn’t fetch details.'
+      : message ? `Couldn’t link: ${message}` : 'Couldn’t link.';
+
+async function runLink(id: number, title: string, candidate: Candidate, mode: 'link' | 'details') {
+  setJob(id, { id, title, candidate, state: 'linking', at: Date.now() });
+  const hold = `media-add-link-${id}`;
+  holdReload(hold, true);
+  try {
+    if (mode === 'details') {
+      const r = await refreshLinked(id);
+      if (r.ok === false) {
+        if (r.reason === 'not-found') { setJob(id, null); return; }
+        if (r.reason === 'not-linked') { await runLink(id, title, candidate, 'link'); return; }
+        setJob(id, { id, title, candidate, state: 'no-details', message: failureText(r.reason, r.message), at: Date.now() });
+        return;
+      }
+    } else {
+      const r = await linkEntry(id, candidate, { isNew: true });
+      if (r.ok === false) {
+        if (r.reason === 'not-found') { setJob(id, null); return; } // the row is gone (Undo): nothing to show
+        setJob(id, { id, title, candidate, state: 'failed', message: failureText(r.reason, r.message), at: Date.now() });
+        return;
+      }
+      if (!r.detail) {
+        // Linked (id, cover from the search result) but the source didn't answer.
+        setJob(id, { id, title, candidate, state: 'no-details', message: 'Couldn’t fetch details.', at: Date.now() });
+        for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
+        return;
+      }
+    }
+    setJob(id, null);
+    for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
+  } catch (e) {
+    setJob(id, { id, title, candidate, state: 'failed', message: e instanceof Error ? `Couldn’t link: ${e.message}` : 'Couldn’t link.', at: Date.now() });
+  } finally {
+    holdReload(hold, false);
+  }
+}
+
+/** Retry a failed job: links again, or fetches the missing details for a linked title. */
+export function retryLink(id: number): Promise<void> {
+  const j = getLinkJob(id);
+  if (!j || j.state === 'linking') return Promise.resolve();
+  return runLink(id, j.title, j.candidate, j.state === 'no-details' ? 'details' : 'link');
+}
+
+/** Keep the title as it is (unlinked, or linked without details) and stop showing the job. */
+export function dismissLink(id: number): void { setJob(id, null); }
+
+// ---------------------------------------------------------------------------
+// Category memory (the bare save uses his last one)
+// ---------------------------------------------------------------------------
+
+const LAST_KEY = 'notehaven.mediaLastCategory';
+
+export function lastCategory(): string {
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_KEY) : null;
+    if (v && isKnownType(v)) return v;
+  } catch { /* ignore */ }
+  return typeNames()[0];
+}
+
+function rememberCategory(type: string) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(LAST_KEY, type); } catch { /* ignore */ }
+}
+
+// ---------------------------------------------------------------------------
+// Adding
+// ---------------------------------------------------------------------------
+
+export interface AddInput {
+  /** His display name (what he typed, or the result's title). */
+  title: string;
+  /** The category; a picked result's inferred one unless he changed it. */
+  type: string;
+  /** Default: the first status for the type (Reading / Watching). */
+  status?: string;
+  /** Chapter (reading) or episode (watching) he's on. */
+  progress?: number | null;
+  /** The search result he tapped; null/undefined = save as typed (unlinked). */
+  candidate?: Candidate | null;
+  platform?: string | null;
+  resume_url?: string | null;
+}
+
+export type AddOutcome =
+  /** The row exists now; `linking` = a link job is running for it. */
+  | { kind: 'added'; id: number; title: string; linking: boolean }
+  /** That exact source entry is already tracked: open it instead. */
+  | { kind: 'exists'; id: number };
+
+/** The row to insert (pure; exported for tests). */
+export function buildInsert(userId: string, input: AddInput): TablesInsert<'media_tracker'> {
+  const kind = kindOf(input.type);
+  const progress = input.progress ?? null;
+  return {
+    user_id: userId,
+    title: input.title.trim().replace(/\s+/g, ' '),
+    type: input.type,
+    status: input.status ?? statusOptionsFor(isReadingType(input.type), false)[0],
+    current_chapter: kind === 'chapters' ? progress : null,
+    current_episode: kind === 'episodes' ? progress : null,
+    current_season: kind === 'episodes' ? 1 : null,
+    ...(input.platform !== undefined ? { platform: input.platform } : {}),
+    ...(input.resume_url !== undefined ? { resume_url: input.resume_url } : {}),
+  } as TablesInsert<'media_tracker'>;
+}
+
+/**
+ * Insert his row now; link it in the background when he picked a result.
+ * Throws (with a message) only when the row itself couldn't be saved.
+ */
+export async function addEntry(input: AddInput): Promise<AddOutcome> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const userId = session?.user?.id;
+  if (!userId) throw new Error('Not signed in');
+  const row = buildInsert(userId, input);
+  if (!row.title) throw new Error('A title is needed');
+  const c = input.candidate ?? null;
+
+  if (c) {
+    // Already tracked under this exact source entry? A failed check doesn't block
+    // the add: a rare duplicate beats refusing to save what he typed.
+    const { data: existing } = await supabase.from('media_tracker').select('id')
+      .eq('user_id', userId).eq('source', c.source).eq('source_id', c.source_id).limit(1);
+    if (existing && existing.length) return { kind: 'exists', id: existing[0].id };
+  }
+
+  const { data: created, error } = await supabase.from('media_tracker').insert([row]).select('id').single();
+  if (error || !created) throw new Error(error?.message || 'Couldn’t add');
+  rememberCategory(input.type);
+  if (c) void runLink(created.id, row.title!, c, 'link');
+  return { kind: 'added', id: created.id, title: row.title!, linking: !!c };
+}
+
+/** "Save as typed — Enter": the bare title, in `category` or his last one. */
+export function saveBare(title: string, category?: string): Promise<AddOutcome> {
+  return addEntry({ title, type: category ?? lastCategory(), candidate: null });
+}
+
+/** Undo an add: remove the row it created (and any job for it). */
+export async function removeAdded(id: number): Promise<boolean> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const userId = session?.user?.id;
+  if (!userId) return false;
+  const { error } = await supabase.from('media_tracker').delete().eq('id', id).eq('user_id', userId);
+  if (error) return false;
+  setJob(id, null);
+  return true;
+}
+
+/** Tests only. */
+export function resetLinkJobs(): void { jobs = null; snapshot = new Map(); subs.clear(); linkedSubs.clear(); }

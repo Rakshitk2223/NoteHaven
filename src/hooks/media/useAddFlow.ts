@@ -1,0 +1,96 @@
+// The React side of "Find or add a title" (no JSX: the sheet sits on top).
+//
+//   useAddSearch(library)  the box: query in → library hits, per-source lanes, results, bare row
+//   useAddEntry()          add a picked result / save as typed / undo, with the library caches refreshed
+//   useLinkJob(id)         that title's background link: linking · no-details · failed (+ retry)
+//
+// Logic lives in lib/media-add-search.ts (pure) and lib/media-add.ts.
+
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { createAddSearch, type AddCandidate, type AddSearch, type LibraryEntry } from '@/lib/media-add-search';
+import { typelessSearch } from '@/lib/media-sources';
+import {
+  addEntry, dismissLink, getLinkJob, lastCategory, linkJobs, onLinked, removeAdded, retryLink, saveBare,
+  subscribeLinkJobs, type AddInput, type AddOutcome, type LinkJob,
+} from '@/lib/media-add';
+
+/** Every cache that lists his titles. */
+const LIST_KEYS = ['mediaItems', 'groupCounts', 'mediaRails', 'mediaTitleIndex'] as const;
+
+export function useAddSearch<T extends LibraryEntry>(library: readonly T[]) {
+  const ref = useRef<AddSearch<T> | null>(null);
+  ref.current ??= createAddSearch<T>({ adapter: typelessSearch, defaultCategory: lastCategory });
+  const box = ref.current;
+  const state = useSyncExternalStore(
+    useCallback((fn: () => void) => box.subscribe(fn), [box]),
+    () => box.getState(),
+  );
+  useEffect(() => { box.setLibrary(library); }, [box, library]);
+  // Closing the sheet (unmount) stops the calls and lets the update pass carry on.
+  useEffect(() => () => box.dispose(), [box]);
+  return {
+    ...state,
+    setQuery: box.setQuery,
+    retry: box.retry,
+    /** Empty the box (after a save). */
+    clear: useCallback(() => box.setQuery(''), [box]),
+  };
+}
+
+export function useAddEntry() {
+  const qc = useQueryClient();
+  const refresh = useCallback(() => {
+    for (const key of LIST_KEYS) void qc.invalidateQueries({ queryKey: [key] });
+  }, [qc]);
+
+  // A link landing (cover, latest, description) refreshes the lists that show it.
+  useEffect(() => onLinked(() => refresh()), [refresh]);
+
+  /** A tapped result: its category unless he changed it, his typed name unless he took the source's. */
+  const addPicked = useCallback(async (c: AddCandidate, opts: Partial<Omit<AddInput, 'candidate'>> & { typed?: string } = {}): Promise<AddOutcome> => {
+    const r = await addEntry({
+      title: (opts.title ?? opts.typed ?? c.title).trim() || c.title,
+      type: opts.type ?? c.category ?? lastCategory(),
+      status: opts.status,
+      progress: opts.progress,
+      platform: opts.platform,
+      resume_url: opts.resume_url,
+      candidate: c,
+    });
+    if (r.kind === 'added') refresh();
+    return r;
+  }, [refresh]);
+
+  const addBare = useCallback(async (title: string, category?: string): Promise<AddOutcome> => {
+    const r = await saveBare(title, category);
+    if (r.kind === 'added') refresh();
+    return r;
+  }, [refresh]);
+
+  const add = useCallback(async (input: AddInput): Promise<AddOutcome> => {
+    const r = await addEntry(input);
+    if (r.kind === 'added') refresh();
+    return r;
+  }, [refresh]);
+
+  const undo = useCallback(async (id: number) => {
+    const ok = await removeAdded(id);
+    if (ok) refresh();
+    return ok;
+  }, [refresh]);
+
+  return { add, addPicked, addBare, undo };
+}
+
+/** One title's background link, or undefined when there's nothing to show. */
+export function useLinkJob(id: number | null | undefined): (LinkJob & { retry: () => Promise<void>; dismiss: () => void }) | undefined {
+  const job = useSyncExternalStore(subscribeLinkJobs, () => (id == null ? undefined : getLinkJob(id)));
+  if (!job) return undefined;
+  return { ...job, retry: () => retryLink(job.id), dismiss: () => dismissLink(job.id) };
+}
+
+/** Every open job (a "N titles couldn't fetch details" line, say). */
+export function useLinkJobs(): ReadonlyMap<number, LinkJob> {
+  return useSyncExternalStore(subscribeLinkJobs, linkJobs);
+}

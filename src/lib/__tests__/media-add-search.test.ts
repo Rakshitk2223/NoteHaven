@@ -241,6 +241,18 @@ describe('createAddSearch', () => {
     expect(h.holds()).toBe(0);
   });
 
+  it('after dispose the box is empty and still works (React StrictMode re-runs effects)', () => {
+    const h = harness();
+    const seen: string[] = [];
+    h.s.subscribe((st) => seen.push(st.phase));
+    h.s.setQuery('solo'); h.flush();
+    h.s.dispose();
+    expect(h.s.getState()).toMatchObject({ query: '', phase: 'idle', results: [], lanes: [] });
+    h.s.setQuery('frieren'); h.flush();
+    expect(h.calls.filter((c) => c.q === 'frieren')).toHaveLength(4);
+    expect(seen.at(-1)).toBe('searching');
+  });
+
   it('the bare row collapses spaces and follows the default category', () => {
     const h = harness();
     h.s.setQuery('  solo   leveling ');
