@@ -184,15 +184,16 @@ const posCount = (n: number | null | undefined) => (typeof n === 'number' && n >
 /**
  * Where a progress change lands.
  *
- * Chapters: floor 0; a FINISHED work caps at its final count; an ongoing work
- *   caps a `delta` at the latest released chapter (a stale latest never LOWERS
- *   what the user already has), while an explicit `set` may go past it —
- *   sources lag, the user doesn't.
- * Episodes: roll over season boundaries using per-season counts (+3 on S1E11
- *   of a 12-episode season → S2E2; −2 on S2E1 → S1E11), stop at the last
- *   episode of the last known season, floor at S1E0. Without per-season counts,
- *   cap at total_episodes when known.
- * Seasons: floor 1, cap at the last known season.
+ * NEVER BLOCK HIM: logging ahead of what the source knows is always accepted
+ * (sources lag; he doesn't). A known bound only stops a multi-step `delta`
+ * from OVERSHOOTING it while he's still behind it (+50 on Ch 500 of 531 → 531).
+ * Once he's at or past a bound, or he `set`s a value, nothing caps it: +1 on
+ * Ch 540 when the source says 531 is Ch 541, and S3 E5 is fine when only two
+ * seasons are listed. Floors stay (chapter 0, season 1, episode 0).
+ *
+ * Episodes roll over season boundaries using per-season counts (+3 on S1E11 of
+ * a 12-episode season → S2E2; −2 on S2E1 → S1E11). Past the last known season's
+ * end they carry on in that season (S2E11): a new season is his explicit step.
  */
 export function nextProgress(
   pos: ProgressPosition,
@@ -209,10 +210,10 @@ export function nextProgress(
     let to = isDelta ? base + amount : amount;
     let clamped = false;
     if (to < 0) { to = 0; clamped = true; }
-    const total = posCount(bounds.total_chapters);
-    const latest = posCount(bounds.latest_chapter);
-    if (total != null && to > total) { to = Math.max(total, isDelta ? Math.min(base, to) : total); clamped = true; }
-    else if (isDelta && amount > 0 && latest != null && to > Math.max(latest, base)) { to = Math.max(latest, base); clamped = true; }
+    // The nearest bound he's still behind (a final count, else the latest out).
+    const cap = [posCount(bounds.total_chapters), posCount(bounds.latest_chapter)]
+      .filter((n): n is number => n != null && base < n).sort((a, b) => a - b)[0];
+    if (isDelta && amount > 1 && cap != null && to > cap) { to = cap; clamped = true; }
     return { field, from, to, season: null, patch: { current_chapter: to }, clamped, rolledOver: false };
   }
 
@@ -227,14 +228,18 @@ export function nextProgress(
     let to = isDelta ? (from ?? 1) + amount : amount;
     let clamped = false;
     if (to < 1) { to = 1; clamped = true; }
-    if (lastSeason != null && to > lastSeason) { to = lastSeason; clamped = true; }
+    if (isDelta && amount > 1 && lastSeason != null && (from ?? 1) < lastSeason && to > lastSeason) { to = lastSeason; clamped = true; }
     return { field, from, to, season: to, patch: { current_season: to }, clamped, rolledOver: false };
   }
 
   // current_episode
   const from = pos.current_episode;
   let season = pos.current_season ?? 1;
+  const startSeason = season;
   let ep = isDelta ? (from ?? 0) + amount : amount;
+  // Stop a multi-step jump at a bound only if he started behind it.
+  const overshoot = (bound: number | null, startedBefore: boolean) =>
+    isDelta && amount > 1 && bound != null && startedBefore && ep > bound;
   let clamped = false;
   let rolledOver = false;
 
@@ -252,10 +257,10 @@ export function nextProgress(
       rolledOver = true;
     }
     const cap = countOf(season);
-    if (cap != null && ep > cap) { ep = cap; clamped = true; }
+    if (overshoot(cap, season > startSeason || (from ?? 0) < (cap ?? 0))) { ep = cap!; clamped = true; }
   } else {
     const total = posCount(bounds.total_episodes);
-    if (total != null && ep > total) { ep = total; clamped = true; }
+    if (overshoot(total, (from ?? 0) < (total ?? 0))) { ep = total!; clamped = true; }
   }
   if (ep < 0) { ep = 0; clamped = true; }
 

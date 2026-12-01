@@ -1286,10 +1286,9 @@ const MediaTracker = () => {
     if (JSON.stringify(b) === JSON.stringify(a)) {
       // Nothing moved: say why instead of a silent tap.
       toast({
-        title: r.clamped
-          ? `Already at the ${r.field === 'current_chapter' ? 'latest chapter' : 'last known episode'}`
-          : 'Already there',
-        description: `${item.title} · ${pos(a)}. Tap the number to set a higher one.`,
+        // Only a floor stops a tap now (chapter 0, season 1): logging ahead is never blocked.
+        title: 'Already there',
+        description: `${item.title} · ${pos(a)}.`,
       });
       return;
     }
@@ -1449,11 +1448,9 @@ const MediaTracker = () => {
     }
     if (!isWatchingType(item.type)) return;
     const season = item.current_season ?? 0;
-    // "Season N, episode 0" means season N was finished: next is S(N+1)·E1 —
-    // but only into a season that actually exists.
+    // "Season N, episode 0" means season N was finished: next is S(N+1)·E1,
+    // even when the source doesn't list that season yet (never block him).
     if (season >= 1 && (item.current_episode ?? 0) === 0) {
-      const known = meta?.seasons;
-      if (known?.length && !known.some((sn) => sn.season_number === season + 1)) return;
       void applyProgressPatch(item, { current_season: season + 1, current_episode: 1 }).then(done);
       return;
     }
