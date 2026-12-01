@@ -973,7 +973,7 @@ const ALI_LEG_EXTRA: Record<AniLeg, string> = { comic: '', anime: ` startDate { 
 // of a TMDB hit that is itself close to his text, every query as its own alias
 // in ONE request. Only close matches are kept, and each is marked
 // match: 'close' so the UI never presents it as exact.
-const RELAX_MAX_QUERIES = 5;
+const RELAX_MAX_QUERIES = 8; // up to 2 titles lent by a TMDB hit + 6 shorter forms, all in ONE request
 const RELAX_PER_QUERY = 3;
 
 async function aniListRelax(d: V2Deps, queries: string[], legs: AniLeg[], country: string | null) {
@@ -1060,7 +1060,7 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       const tmdbOrig = (r: Loose) => str(r?.original_name) ?? str(r?.original_title) ?? '';
       const viaTmdb = uniq(tmdbRows.filter((r) => isCloseMatch(q, tmdbName(r), [tmdbOrig(r)]))
         .slice(0, 1).flatMap((r) => [tmdbName(r), tmdbOrig(r)]));
-      const queries = uniq([...viaTmdb, ...queryVariants(q, 3)]).filter((x) => relaxNorm(x) !== relaxNorm(q)).slice(0, RELAX_MAX_QUERIES);
+      const queries = uniq([...viaTmdb, ...queryVariants(q, 6)]).filter((x) => relaxNorm(x) !== relaxNorm(q)).slice(0, RELAX_MAX_QUERIES);
       if (queries.length) {
         const r2 = await settle(deadline(aniListRelax(dd, queries, [...emptyLegs], country), signal));
         if (r2.ok) {

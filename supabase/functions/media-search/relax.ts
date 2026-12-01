@@ -46,9 +46,13 @@ export function isCloseMatch(typed: string, title: string, others: string[] = []
 
 /**
  * Shorter ways to ask for the same title, most specific first, never the
- * original text itself, at most `max`: the part before a subtitle (': ', ' - '),
- * without a leading article, the first three and first two significant words,
- * and the text minus its last word.
+ * original text itself, at most `max`:
+ *   1. the part before a subtitle (': ', ' - ');
+ *   2. his text with ONE significant word left out, for each such word (a
+ *      typo anywhere — first, middle or last word — leaves at least one
+ *      variant without it), when the title has 3–6 words;
+ *   3. without a leading article, the first three and first two significant
+ *      words, and the text minus its last word.
  */
 export function queryVariants(q: string, max = 4): string[] {
   const out: string[] = [];
@@ -57,11 +61,20 @@ export function queryVariants(q: string, max = 4): string[] {
     if (t && relaxNorm(t) !== relaxNorm(q) && relaxNorm(t).length >= 3 && !out.some((o) => relaxNorm(o) === relaxNorm(t))) out.push(t);
   };
   add(q.split(/\s*(?::|\s-\s|–|—)\s*/)[0]);
+  const words = relaxNorm(q).split(' ').filter(Boolean);
+  if (words.length >= 3 && words.length <= 6) {
+    // Leave out one significant word at a time; a stop word is never the one
+    // left out, and what remains must still hold two significant words.
+    words.forEach((w, i) => {
+      if (STOP.has(w)) return;
+      const rest = words.filter((_, j) => j !== i);
+      if (rest.filter((x) => !STOP.has(x)).length >= 2) add(rest.join(' '));
+    });
+  }
   add(q.replace(/^(the|a|an)\s+/i, ''));
-  const sig = relaxNorm(q).split(' ').filter((w) => w && !STOP.has(w));
+  const sig = words.filter((w) => !STOP.has(w));
   if (sig.length > 3) add(sig.slice(0, 3).join(' '));
   if (sig.length > 2) add(sig.slice(0, 2).join(' '));
-  const words = relaxNorm(q).split(' ');
   if (words.length >= 2) add(words.slice(0, -1).join(' '));
   return out.slice(0, max);
 }

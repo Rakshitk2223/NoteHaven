@@ -18,12 +18,22 @@ describe('relax.ts (pure)', () => {
     expect(isCloseMatch('Lantern Court', 'Something', ['Lantern Court!'])).toBe(true); // via an alternative title
   });
 
-  it('variants: subtitle dropped, article dropped, first words, minus last word; never the original', () => {
+  it('variants: subtitle first, then one significant word left out at a time; never the original', () => {
     expect(queryVariants('The Lantern Court: Ember Pact Rising')).toEqual([
-      'The Lantern Court', 'Lantern Court: Ember Pact Rising', 'lantern court ember', 'lantern court',
+      'The Lantern Court', 'the court ember pact rising', 'the lantern ember pact rising', 'the lantern court pact rising',
     ]);
-    expect(queryVariants('Lantern Court')).toEqual(['lantern']);
+    expect(queryVariants('Lantern Court')).toEqual(['lantern']); // two words: nothing to leave out
     expect(queryVariants('Ash')).toEqual([]);
     expect(queryVariants('A B C D E F', 2)).toHaveLength(2);
+  });
+
+  it('a typo in ANY word leaves one variant without it (first, middle, last)', () => {
+    const v = (q: string) => queryVariants(q, 6);
+    expect(v('Tlaes of Herding Gods')).toContain('of herding gods');
+    expect(v('Tales of Herdng Gods')).toContain('tales of gods'); // the reported case: middle word
+    expect(v('Tales of Herding Gosd')).toContain('tales of herding');
+    // A stop word is never the one left out, and two significant words always remain.
+    expect(v('Tales of Herding Gods')).not.toContain('tales herding gods');
+    expect(v('Tales of Gods')).not.toContain('of gods');
   });
 });
