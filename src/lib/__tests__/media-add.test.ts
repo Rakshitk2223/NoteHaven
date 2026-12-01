@@ -323,3 +323,29 @@ describe('the search row\'s parts are kept for the first open', () => {
     expect(m.findPartsOf(999)).toBeNull();
   });
 });
+
+describe('a landed link refreshes the wall and an open sheet (page-level, not the closed add sheet)', () => {
+  it('add, link to yours and Retry all invalidate the wall, the parts and the description', async () => {
+    const keys: string[] = [];
+    const stop = m.watchLinked((k) => keys.push(k));
+    // + Add on a show row
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: { description: 'd' }, undo: async () => true });
+    await m.addEntry({ title: '[audit] Sky Song', type: 'Anime', candidate: cand({ medium: 'anime' }) });
+    await settle();
+    expect(keys).toEqual(expect.arrayContaining(['mediaWall', 'showParts', 'sourceMetaOne', 'mediaItems']));
+    // Link to yours / tap to link
+    keys.length = 0;
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });
+    await m.linkExisting(300, '[audit] Mine', cand());
+    expect(keys).toContain('mediaWall');
+    // A failed link, then Retry
+    keys.length = 0;
+    linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
+    await m.linkExisting(301, '[audit] Mine 2', cand());
+    expect(keys).toEqual([]); // nothing landed yet
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });
+    await m.retryLink(301);
+    expect(keys).toContain('mediaWall');
+    stop();
+  });
+});

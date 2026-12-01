@@ -11,7 +11,7 @@ import { applyLinks, type LinkApproval } from './apply-links';
 import type { LinkRun } from './useLinkRun';
 import { runUpdatePass } from '../update-pass';
 
-const TOUCHED = ['mediaItems', 'mediaRails', 'groupCounts', 'mediaTitleIndex', 'mediaBulkLatest', 'mediaStatsAll'];
+const TOUCHED = ['mediaItems', 'mediaRails', 'groupCounts', 'mediaTitleIndex', 'mediaBulkLatest', 'mediaStatsAll', 'mediaWall', 'showParts', 'sourceMetaOne'];
 
 export function useLinkApprove(run: LinkRun) {
   const gate = useBackupGate();

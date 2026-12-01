@@ -81,7 +81,7 @@ export default function LinkQueue({ open, onOpenChange, run, phone, picks, onPic
       if (res.ok === false) { toast({ title: 'Couldn’t move the link', description: res.message ?? res.reason, variant: 'destructive' }); return; }
       await reopenProposal(holder.id).catch(() => { /* no proposal (linked by hand): the resolver proposes it again */ });
       await run.refresh();
-      void queryClient.invalidateQueries({ queryKey: ['mediaItems'] });
+      void queryClient.invalidateQueries({ queryKey: ['mediaItems'] }); void queryClient.invalidateQueries({ queryKey: ['mediaWall'] });
       pick(item.row.id, index);
       toast({
         title: `Unlinked “${holder.title}”`,
@@ -91,7 +91,7 @@ export default function LinkQueue({ open, onOpenChange, run, phone, picks, onPic
             void res.undo().then(async () => {
               const next = new Map(picks); next.delete(item.row.id); onPicks(next);
               await run.refresh();
-              void queryClient.invalidateQueries({ queryKey: ['mediaItems'] });
+              void queryClient.invalidateQueries({ queryKey: ['mediaItems'] }); void queryClient.invalidateQueries({ queryKey: ['mediaWall'] });
             });
           }}>Undo</ToastAction>
         ),

@@ -138,3 +138,20 @@ export function suspectLink(item: MediaItem): boolean {
   const at = item.current_chapter ?? 0;
   return latest != null && latest > 0 && at - latest >= 20 && at > latest * 2;
 }
+
+/**
+ * A position in a toast ("Ch 12 → Ch 13", "S2 · E4 → S2 · E5"): episode 0 reads
+ * "Not started" / "Season 2 · not started", never "E0" (pure).
+ */
+export function positionText(
+  field: 'current_chapter' | 'current_episode' | 'current_season',
+  p: { current_season: number | null; current_episode: number | null; current_chapter: number | null },
+  showSeason: boolean,
+): string {
+  if (field === 'current_chapter') return (p.current_chapter ?? 0) > 0 ? `Ch ${p.current_chapter}` : 'Not started';
+  const season = p.current_season ?? 1;
+  if (field === 'current_season') return `Season ${season}`;
+  const ep = p.current_episode ?? 0;
+  if (ep <= 0) return season > 1 ? `Season ${season} · not started` : 'Not started';
+  return `${season > 1 || showSeason ? `S${season} · ` : ''}E${ep}`;
+}

@@ -65,12 +65,20 @@ async function loadWallRows(): Promise<WallRow[]> {
   return rows.map((r) => normalizeMediaItem(r) as WallRow);
 }
 
-/** A load failure in his words (never a raw "TypeError: Failed to fetch"). */
-export function wallLoadError(e: unknown): string {
+/**
+ * A load failure in his words (never a raw "TypeError: Failed to fetch"):
+ *   the browser says it's offline        → "You're offline…"
+ *   the load hit its deadline            → "…took too long to load…"
+ *   a request couldn't reach the server  → "Couldn't reach NoteHaven…" (Supabase returns these as
+ *                                           a plain { message: 'TypeError: Failed to fetch' }, not an Error)
+ *   anything else (a server refusal…)    → "Couldn't load your library. Try again."
+ */
+export function wallLoadError(e: unknown, online: boolean = typeof navigator === 'undefined' || navigator.onLine !== false): string {
+  if (!online) return 'You’re offline. Reconnect, then tap Retry.';
   const name = (e as { name?: string } | null)?.name;
-  const msg = e instanceof Error ? e.message : String(e ?? '');
+  const msg = typeof (e as { message?: unknown } | null)?.message === 'string' ? (e as { message: string }).message : String(e ?? '');
   if (name === 'TimeoutError' || name === 'AbortError' || /abort|timed? ?out/i.test(msg)) return 'Your library took too long to load. Check the connection and try again.';
-  if (/failed to fetch|network|load failed/i.test(msg)) return 'Couldn’t reach NoteHaven. Check the connection and try again.';
+  if (/failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(msg)) return 'Couldn’t reach NoteHaven. Check the connection and try again.';
   return 'Couldn’t load your library. Try again.';
 }
 

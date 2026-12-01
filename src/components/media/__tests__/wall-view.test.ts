@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, suspectLink } from '@/components/media/wall/wall-view';
+import { barPercent, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -104,5 +104,19 @@ describe('suspectLink (73 against a source that lists 13)', () => {
     expect(suspectLink(item({ link_status: 'linked', current_chapter: 30, last_known_latest_chapter: 12 }))).toBe(false); // < 20 apart
     expect(suspectLink(item({ link_status: 'unlinked', current_chapter: 73, last_known_latest_chapter: 13 }))).toBe(false);
     expect(suspectLink(item({ type: 'Anime', link_status: 'linked', current_episode: 73, last_known_latest_chapter: 13 }))).toBe(false);
+  });
+});
+
+describe('positionText (toasts never say E0)', () => {
+  const pos = (s: number | null, e: number | null, c: number | null = null) => ({ current_season: s, current_episode: e, current_chapter: c });
+  it('episode 0 is not started; other positions as before', () => {
+    expect(positionText('current_episode', pos(2, 0), true)).toBe('Season 2 · not started');
+    expect(positionText('current_episode', pos(1, 0), false)).toBe('Not started');
+    expect(positionText('current_episode', pos(2, 4), false)).toBe('S2 · E4');
+    expect(positionText('current_episode', pos(1, 4), false)).toBe('E4');
+    expect(positionText('current_episode', pos(1, 4), true)).toBe('S1 · E4');
+    expect(positionText('current_chapter', pos(null, null, 0), false)).toBe('Not started');
+    expect(positionText('current_chapter', pos(null, null, 12), false)).toBe('Ch 12');
+    expect(positionText('current_season', pos(3, 0), false)).toBe('Season 3');
   });
 });

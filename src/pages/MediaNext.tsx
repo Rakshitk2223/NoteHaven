@@ -30,6 +30,7 @@ import { behindCount, boundsFor } from '@/components/media/progress-view';
 import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
+import { positionText } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { AddSheet } from '@/components/media/wall/AddSheet';
 import { CategorySheet } from '@/components/media/wall/CategorySheet';
@@ -39,6 +40,7 @@ import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
 import { latestUndoableBatch, undoBatch } from '@/lib/media-bulk';
 import { undoCategoryRename } from '@/lib/media-categories';
+import { watchLinked } from '@/lib/media-add';
 import {
   DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, categoryChips, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
@@ -108,6 +110,8 @@ export default function MediaNext() {
   // out of turn (logged ahead, opened stale) refreshes the wall.
   useEffect(() => { void runUpdatePass(queryClient); }, [queryClient]);
   useEffect(() => watchTitleChecks(queryClient), [queryClient]);
+  // A link landing anywhere (add, link to yours, tap to link, Retry) refreshes the wall and an open sheet in place.
+  useEffect(() => watchLinked((key) => { void queryClient.invalidateQueries({ queryKey: [key] }); }), [queryClient]);
 
   const { apply, applyPatch, undo } = useProgressMutation({ setEditingItem, setUpdatingIds });
 
@@ -162,10 +166,7 @@ export default function MediaNext() {
 
   const toastResult = useCallback((item: MediaItem, r: ProgressResult | null) => {
     if (!r || JSON.stringify(r.before) === JSON.stringify(r.after)) return;
-    const pos = (p: ProgressResult['before']) => r.field === 'current_chapter'
-      ? `Ch ${p.current_chapter ?? 0}`
-      : r.field === 'current_season' ? `Season ${p.current_season ?? 1}`
-      : `${(p.current_season ?? 1) > 1 || r.rolledOver ? `S${p.current_season ?? 1} · ` : ''}E${p.current_episode ?? 0}`;
+    const pos = (p: ProgressResult['before']) => positionText(r.field, p, r.rolledOver);
     toast({
       title: `${pos(r.before)} → ${pos(r.after)}`,
       description: item.title,

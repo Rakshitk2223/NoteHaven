@@ -4,10 +4,16 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 const { wallLoadError, withDeadline, wallRetry, WALL_DEADLINE_MS } = await import('@/hooks/media/useWallLibrary');
 
 describe('wallLoadError (never a raw "TypeError: Failed to fetch")', () => {
-  it('plain words for a dead network, a timeout, and anything else', () => {
-    expect(wallLoadError(new TypeError('Failed to fetch'))).toBe('Couldn’t reach NoteHaven. Check the connection and try again.');
-    expect(wallLoadError(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }))).toBe('Your library took too long to load. Check the connection and try again.');
-    expect(wallLoadError(new Error('permission denied for table'))).toBe('Couldn’t load your library. Try again.');
+  it('plain words for a dead network, a timeout, and anything else (online)', () => {
+    expect(wallLoadError(new TypeError('Failed to fetch'), true)).toBe('Couldn’t reach NoteHaven. Check the connection and try again.');
+    // what Supabase actually hands back: a plain object, not an Error
+    expect(wallLoadError({ message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' }, true)).toBe('Couldn’t reach NoteHaven. Check the connection and try again.');
+    expect(wallLoadError({ message: 'NetworkError when attempting to fetch resource.' }, true)).toBe('Couldn’t reach NoteHaven. Check the connection and try again.');
+    expect(wallLoadError(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }), true)).toBe('Your library took too long to load. Check the connection and try again.');
+    expect(wallLoadError({ message: 'permission denied for table media_tracker', code: '42501' }, true)).toBe('Couldn’t load your library. Try again.');
+  });
+  it('offline (navigator.onLine false) says so first, whatever the error', () => {
+    expect(wallLoadError(new TypeError('Failed to fetch'), false)).toBe('You’re offline. Reconnect, then tap Retry.');
   });
 });
 

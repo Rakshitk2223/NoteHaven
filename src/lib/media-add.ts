@@ -125,6 +125,18 @@ export function subscribeLinkJobs(fn: () => void): () => void { subs.add(fn); re
 /** Fires when a title's link (or its retried details) landed: refresh that row. */
 export function onLinked(fn: (id: number) => void): () => void { linkedSubs.add(fn); return () => { linkedSubs.delete(fn); }; }
 
+/** Every cache a landed link changes: the lists, the wall, an open sheet's parts and description. */
+export const LINKED_KEYS = ['mediaItems', 'mediaRails', 'mediaWall', 'showParts', 'sourceMetaOne', 'mediaTitleIndex'] as const;
+
+/**
+ * For the PAGE (not a sheet that closes): whenever any link lands (add, link to
+ * yours, tap to link, Retry), invalidate what shows it, so the poster and an
+ * open title sheet update in place. Returns the unsubscribe.
+ */
+export function watchLinked(invalidate: (key: string) => void): () => void {
+  return onLinked(() => { for (const k of LINKED_KEYS) invalidate(k); });
+}
+
 const failureText = (reason: MediaLinkFailure, message?: string): string =>
   reason === 'needs-migration' ? 'Linking needs the latest database update.'
     : reason === 'source-unavailable' ? 'Couldn’t fetch details.'
