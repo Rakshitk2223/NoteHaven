@@ -18,7 +18,7 @@ export const WALL_KEY = ['mediaWall'] as const;
 export const CATEGORIES_KEY = ['mediaCategories'] as const;
 
 const WALL_COLS = [
-  'id', 'user_id', 'title', 'type', 'status', 'rating', 'cover_image', 'cover_pinned',
+  'id', 'user_id', 'title', 'type', 'status', 'rating', 'cover_image', 'cover_pinned', 'cover_origin',
   'current_chapter', 'current_season', 'current_episode',
   'created_at', 'updated_at', 'last_activity_at', 'latest_changed_at', 'latest_checked_at',
   'last_known_latest_chapter', 'last_known_latest_season', 'last_known_latest_episode', 'reader_latest_chapter',
