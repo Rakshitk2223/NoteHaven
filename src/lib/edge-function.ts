@@ -72,7 +72,12 @@ export type EdgeFailure =
 
 export type EdgeResult =
   | { ok: true; data: unknown }
-  | { ok: false; reason: EdgeFailure; status: number | null; retryAfterMs?: number };
+  /**
+   * `data`: a JSON body that came WITH the failure. The search action answers 429
+   * (every source rate-limited) and 503 (every source failed) with candidates and
+   * per-source states in the body, so callers read it instead of discarding it.
+   */
+  | { ok: false; reason: EdgeFailure; status: number | null; retryAfterMs?: number; data?: unknown };
 
 export interface EdgeCallOptions {
   signal?: AbortSignal;
@@ -125,10 +130,16 @@ async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | 
     const res = await fetch(url, { headers, signal: t.signal });
     if (res.status === 401 || res.status === 403) return { ok: false, reason: 'unauthenticated', status: res.status };
     if (res.status === 429) {
-      const retryAfterMs = parseRetryAfter(res.headers.get('Retry-After'));
-      return { ok: false, reason: 'rate_limited', status: 429, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
+      const data = await bodyOf(res);
+      const fromBody = (data as { retry_after?: unknown } | undefined)?.retry_after;
+      const retryAfterMs = parseRetryAfter(res.headers.get('Retry-After'))
+        ?? (typeof fromBody === 'number' && Number.isFinite(fromBody) ? Math.round(fromBody * 1000) : undefined);
+      return { ok: false, reason: 'rate_limited', status: 429, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}), ...(data !== undefined ? { data } : {}) };
     }
-    if (!res.ok) return { ok: false, reason: 'server', status: res.status };
+    if (!res.ok) {
+      const data = await bodyOf(res);
+      return { ok: false, reason: 'server', status: res.status, ...(data !== undefined ? { data } : {}) };
+    }
     try {
       return { ok: true, data: await res.json() };
     } catch {
@@ -146,6 +157,11 @@ async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | 
 }
 
 // `ok === false`, not `!ok`: tsconfig.app.json has strict off, which stops `!ok` narrowing the union.
+/** A failure's JSON body, or undefined (not JSON, empty, or the read failed). */
+async function bodyOf(res: Response): Promise<unknown> {
+  try { return await res.json(); } catch { return undefined; }
+}
+
 const retryable = (r: EdgeResult) =>
   r.ok === false && (r.reason === 'timeout' || r.reason === 'network' || (r.reason === 'server' && (r.status ?? 0) >= 500));
 

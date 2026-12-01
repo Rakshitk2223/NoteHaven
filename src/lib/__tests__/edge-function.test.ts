@@ -57,24 +57,37 @@ describe('mediaSearchCall', () => {
 
   it('429 → rate_limited with Retry-After, never retried', async () => {
     respond(json({}, 429, { 'Retry-After': '12' }));
-    expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'rate_limited', status: 429, retryAfterMs: 12000 });
+    expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'rate_limited', status: 429, retryAfterMs: 12000, data: {} });
     expect(calls).toHaveLength(1);
-    respond(json({}, 429));
+    respond(() => new Response('busy', { status: 429 }));
     expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'rate_limited', status: 429 });
   });
 
+  it('429 and 503 keep their JSON body (search sends every source\'s state with them)', async () => {
+    const body = { action: 'search', candidates: [], sources: [{ source: 'anilist', state: 'rate_limited', count: 0 }], retry_after: 7 };
+    respond(json(body, 429));
+    expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'rate_limited', status: 429, retryAfterMs: 7000, data: body });
+    respond(json(body, 429, { 'Retry-After': '3' }));
+    expect(await mediaSearchCall({}, fast)).toMatchObject({ retryAfterMs: 3000 });
+    respond(json({ action: 'search', sources: [] }, 503));
+    expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'server', status: 503, data: { action: 'search', sources: [] } });
+    expect(calls).toHaveLength(2);
+    respond(() => new Response('', { status: 500 }));
+    expect(await mediaSearchCall({}, { ...fast, retry: false })).toEqual({ ok: false, reason: 'server', status: 500 });
+  });
+
   it('5xx is retried once, then reported', async () => {
-    respond(json({}, 503), json({ ok: 1 }));
+    respond(() => new Response('', { status: 503 }), json({ ok: 1 }));
     expect(await mediaSearchCall({}, fast)).toEqual({ ok: true, data: { ok: 1 } });
     expect(calls).toHaveLength(2);
-    respond(json({}, 500));
+    respond(() => new Response('', { status: 500 }));
     expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'server', status: 500 });
     expect(calls).toHaveLength(2);
   });
 
   it('a 4xx that is not auth or 429 is a server failure, not retried', async () => {
     respond(json({}, 400));
-    expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'server', status: 400 });
+    expect(await mediaSearchCall({}, fast)).toEqual({ ok: false, reason: 'server', status: 400, data: {} });
     expect(calls).toHaveLength(1);
   });
 
@@ -116,7 +129,7 @@ describe('mediaSearchCall', () => {
   });
 
   it('an abort during the retry pause stops the retry', async () => {
-    respond(json({}, 502));
+    respond(() => new Response('', { status: 502 }));
     const ctrl = new AbortController();
     const p = mediaSearchCall({}, { signal: ctrl.signal, retryDelayMs: 1000 });
     await new Promise((r) => setTimeout(r, 10));

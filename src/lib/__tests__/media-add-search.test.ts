@@ -148,6 +148,20 @@ describe('createAddSearch', () => {
     expect(st).toMatchObject({ phase: 'settled', canRetry: true });
   });
 
+  it('the edge\'s per-source reasons: error+timeout is a timeout lane, a breaker skip is down', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.leg('comic').answer({ ok: true, candidates: [], sources: [
+      { source: 'anilist', state: 'error', count: 0, reason: 'timeout' },
+      { source: 'mangaupdates', state: 'unavailable', count: 0, reason: 'breaker_open' },
+      { source: 'mangadex', state: 'rate_limited', count: 0, retryAfterMs: 4000 } as never,
+    ] });
+    const lane = (id: string) => h.s.getState().lanes.find((l) => l.id === id)!;
+    expect(lane('comic:anilist').status).toBe('timeout');
+    expect(lane('comic:mangaupdates').status).toBe('down');
+    expect(lane('comic:mangadex')).toMatchObject({ status: 'busy', retryAfterMs: 4000 });
+  });
+
   it('a signed-out call is "down" with the reason, so the UI can say sign in', () => {
     const h = harness();
     h.s.setQuery('solo'); h.flush();

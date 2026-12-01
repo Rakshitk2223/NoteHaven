@@ -102,8 +102,12 @@ export type SourceState = 'ok' | 'empty' | 'error' | 'rate_limited' | 'unavailab
 export interface SearchResult {
   /** All candidates, grouped order = sourcesForType(type), each source's own relevance order. */
   candidates: Candidate[];
-  /** Per-source outcome, for column/row states in the picker (loading is the UI's own). */
-  sources: Array<{ source: MediaSource; state: SourceState; count: number }>;
+  /**
+   * Per-source outcome, for column/row states in the picker (loading is the UI's own).
+   * `reason` (edge, newer): 'timeout' on an 'error' (that source didn't answer in
+   * time), 'breaker_open' on an 'unavailable' (skipped after repeated failures).
+   */
+  sources: Array<{ source: MediaSource; state: SourceState; count: number; reason?: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -253,11 +257,19 @@ export const fanOutSearch: TypelessSearchAdapter = {
     await Promise.all(legs.map(async (leg) => {
       const via = viaOf(leg);
       const r = await mediaSearchCall({ action: 'search', q: q.trim(), type: via.toLowerCase(), limit }, { signal });
-      if (r.ok === false) { onLeg(leg, { ok: false, reason: r.reason, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) }); return; }
-      const data = r.data as EdgeSearch | null;
+      // A 429 / 503 from search still carries every source's state (and any candidates): use it.
+      const body = r.data as EdgeSearch | null | undefined;
+      if (r.ok === false && !(body && body.action === 'search' && Array.isArray(body.sources))) {
+        onLeg(leg, { ok: false, reason: r.reason, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) });
+        return;
+      }
+      const data = body ?? null;
       // A 200 that isn't a search answer: an edge from before action=search.
       if (!data || data.action !== 'search' || !Array.isArray(data.candidates)) { onLeg(leg, { ok: false, reason: 'server' }); return; }
-      onLeg(leg, { ok: true, candidates: data.candidates, sources: Array.isArray(data.sources) ? data.sources : [] });
+      const retryAfterMs = r.ok === false ? r.retryAfterMs : undefined;
+      const sources = (Array.isArray(data.sources) ? data.sources : [])
+        .map((s) => (retryAfterMs !== undefined && s.state === 'rate_limited' ? { ...s, retryAfterMs } : s));
+      onLeg(leg, { ok: true, candidates: data.candidates, sources });
     }));
   },
 };

@@ -124,11 +124,12 @@ export function matchLibrary<T extends LibraryEntry>(rows: readonly T[], q: stri
   return [...starts.sort(byLen), ...contains.sort(byLen)].slice(0, max);
 }
 
-const edgeLane = (s: SourceState, count: number): LaneStatus =>
+const edgeLane = (s: SourceState, count: number, reason?: string): LaneStatus =>
   s === 'ok' ? (count > 0 ? 'found' : 'nothing')
     : s === 'empty' ? 'nothing'
       : s === 'rate_limited' ? 'busy'
-        : 'down';
+        : s === 'error' && reason === 'timeout' ? 'timeout'
+          : 'down';
 
 const failedLane = (reason: EdgeFailure): LaneStatus =>
   reason === 'timeout' ? 'timeout' : reason === 'rate_limited' ? 'busy' : 'down';
@@ -235,7 +236,9 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
       } else {
         const s = outcome.sources.find((x) => x.source === lane.source);
         const count = fresh.filter((c) => c.source === lane.source).length;
-        next = { id: lane.id, leg, source: lane.source, status: s ? edgeLane(s.state, count) : count > 0 ? 'found' : 'nothing', count };
+        const status: LaneStatus = s ? edgeLane(s.state, count, s.reason) : count > 0 ? 'found' : 'nothing';
+        const wait = (s as { retryAfterMs?: number } | undefined)?.retryAfterMs;
+        next = { id: lane.id, leg, source: lane.source, status, count, ...(status === 'busy' && wait !== undefined ? { retryAfterMs: wait } : {}) };
       }
       if (workedBefore && isFailed(next.status)) return lane;
       if (!isFailed(next.status)) takeFresh.add(lane.source);
