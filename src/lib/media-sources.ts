@@ -227,8 +227,10 @@ export async function fetchSourceDetail(
 // goes one by one for the rest of the session.
 
 export const DETAIL_BATCH_MAX = 50;
-/** MangaUpdates is fetched one by one inside a call: keep a call's MU share small. */
+/** MangaUpdates (and AniList comics, whose latest comes from MU) are fetched one by one inside a call. */
 export const DETAIL_BATCH_MU_MAX = 20;
+/** TMDB / TVmaze are fetched one by one inside a call too. */
+export const DETAIL_BATCH_SCREEN_MAX = 20;
 
 export interface BatchItem { source: MediaSource; id: string; type: TrackerType | string }
 export type BatchState = 'ok' | 'not_found' | 'error' | 'unavailable' | 'rate_limited';

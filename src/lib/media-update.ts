@@ -35,7 +35,8 @@
 //     run), through the same lock and the same yields. A title he's ahead of is
 //     also due every hour until the source catches up.
 //   · Batched (item 4): routine rechecks go up to 50 titles a call through
-//     action=detail_batch (a latest-only answer, ≤ 20 MangaUpdates a call);
+//     action=detail_batch (a latest-only answer; ≤ 20 MangaUpdates + AniList
+//     comics and ≤ 20 TMDB / TVmaze a call, the ones the edge paces inside);
 //     first looks and checkSoon titles stay one by one (they want the full
 //     detail, or they want it now). An edge without detail_batch answers
 //     "unknown action" once, and the pass goes one by one for the session.
@@ -49,7 +50,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { dateToYMD } from '@/lib/date-utils';
 import {
-  DETAIL_BATCH_MAX, DETAIL_BATCH_MU_MAX, fetchSourceDetail, fetchSourceDetailBatch,
+  DETAIL_BATCH_MAX, DETAIL_BATCH_MU_MAX, DETAIL_BATCH_SCREEN_MAX, fetchSourceDetail, fetchSourceDetailBatch,
   type BatchItem, type BatchState, type MediaSource, type SourceDetail, type TrackerType,
 } from '@/lib/media-sources';
 import { behindCount, latestOf } from '@/components/media/progress-view';
@@ -258,15 +259,19 @@ export function dueForUpdate(rows: UpdateRow[], nowMs: number, opts: { maxAgeMs?
  */
 export function takeBatch(rows: UpdateRow[], start: number, skip: (r: UpdateRow) => boolean = () => false): { group: UpdateRow[]; next: number } {
   const group: UpdateRow[] = [];
-  let checks = 0, mu = 0, i = start;
+  let checks = 0, slow = 0, screen = 0, i = start;
   for (; i < rows.length; i++) {
     const r = rows[i];
     if (skip(r)) continue;
     if (needsFirstLook(r)) break;
     const cs = checksFor(r);
-    const m = cs.filter((c) => c.source === 'mangaupdates').length;
-    if (checks + cs.length > DETAIL_BATCH_MAX || mu + m > DETAIL_BATCH_MU_MAX) break;
-    group.push(r); checks += cs.length; mu += m;
+    // Paced one by one inside a call (backend's sizing): MangaUpdates, and an
+    // AniList comic (its latest comes from MangaUpdates by stored id), share ≤ 20;
+    // TMDB / TVmaze share ≤ 20. AniList anime and MangaDex only count toward 50.
+    const s = cs.filter((c) => c.source === 'mangaupdates' || (c.source === 'anilist' && isReadingType(r.type))).length;
+    const t = cs.filter((c) => c.source === 'tmdb' || c.source === 'tvmaze').length;
+    if (checks + cs.length > DETAIL_BATCH_MAX || slow + s > DETAIL_BATCH_MU_MAX || screen + t > DETAIL_BATCH_SCREEN_MAX) break;
+    group.push(r); checks += cs.length; slow += s; screen += t;
   }
   return { group, next: i };
 }

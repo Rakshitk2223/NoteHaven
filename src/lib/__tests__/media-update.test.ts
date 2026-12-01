@@ -405,12 +405,23 @@ describe('takeBatch', () => {
     expect(takeBatch([first, a], 0).group).toEqual([]);
   });
   it('at most 50 checks and 20 MangaUpdates a call', () => {
-    const many = Array.from({ length: 60 }, () => row({ latest_checked_at: checked }));
+    const many = Array.from({ length: 60 }, () => row({ type: 'Anime', status: 'Watching', latest_checked_at: checked }));
     expect(takeBatch(many, 0).group).toHaveLength(50);
     const mu = Array.from({ length: 30 }, () => row({ source: 'mangaupdates', latest_checked_at: checked }));
     const out = takeBatch(mu, 0);
     expect(out).toMatchObject({ next: 20 });
     expect(out.group).toHaveLength(20);
+  });
+  it('AniList comics count with MangaUpdates (≤ 20); AniList anime up to 50; TMDB / TVmaze ≤ 20', () => {
+    const comics = Array.from({ length: 30 }, () => row({ type: 'Manhwa', source: 'anilist', latest_checked_at: checked }));
+    expect(takeBatch(comics, 0).group).toHaveLength(20);
+    const anime = Array.from({ length: 60 }, () => row({ type: 'Anime', status: 'Watching', source: 'anilist', latest_checked_at: checked }));
+    expect(takeBatch(anime, 0).group).toHaveLength(50);
+    const shows = Array.from({ length: 30 }, () => row({ type: 'Series', status: 'Watching', source: 'tmdb', latest_checked_at: checked }));
+    expect(takeBatch(shows, 0).group).toHaveLength(20);
+    const mixed = [...Array.from({ length: 15 }, () => row({ type: 'Manhwa', source: 'anilist', latest_checked_at: checked })),
+      ...Array.from({ length: 10 }, () => row({ source: 'mangaupdates', latest_checked_at: checked }))];
+    expect(takeBatch(mixed, 0).group).toHaveLength(20);
   });
 });
 
