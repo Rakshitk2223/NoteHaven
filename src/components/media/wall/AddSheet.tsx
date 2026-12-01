@@ -11,7 +11,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, PencilLine, Plus, RotateCcw, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
@@ -23,6 +22,7 @@ import { SOURCE_LABEL } from '@/lib/media-sources';
 import type { MediaItem } from '@/components/media/types';
 import { posterLabel } from './wall-view';
 
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const GROUP_LABEL: Record<ResultGroup['family'], string> = { comic: 'Comics', anime: 'Anime', screen: 'TV and films' };
 const COUNTRY: Record<string, string> = { JP: 'Japan', KR: 'Korea', CN: 'China', TW: 'Taiwan', HK: 'Hong Kong', US: 'USA', GB: 'UK' };
 
@@ -135,9 +135,10 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
         <form onSubmit={(e) => { e.preventDefault(); if (!searchable || !results.length) void saveTyped(); }}
           className="flex h-12 items-center gap-2 rounded-xl border border-primary/70 bg-card pl-3.5 pr-1.5 focus-within:ring-2 focus-within:ring-ring">
           <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <Input ref={input} value={box.query} onChange={(e) => box.setQuery(e.target.value)} placeholder="Title"
+          {/* A bare input: the box around it is the field (no box inside a box). */}
+          <input ref={input} type="text" value={box.query} onChange={(e) => box.setQuery(e.target.value)} placeholder="Title"
             aria-label="Title" autoComplete="off" spellCheck={false} enterKeyHint="search"
-            className="h-full flex-1 border-0 bg-transparent px-0 text-base shadow-none focus-visible:ring-0" />
+            className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
           {searchable && (
             <ScopePill scope={box.scope} target={target} onChange={(s: SearchScope) => box.setScope(s)} />
           )}
@@ -183,15 +184,16 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle }: Add
                               {[landIn(c) ?? c.format, c.country ? COUNTRY[c.country] ?? c.country : null, c.year].filter(Boolean).join(' · ')}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
-                              {c.seasons ? `${c.seasons} part${c.seasons === 1 ? '' : 's'}` : c.chapters ? `${c.chapters} chapters` : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? `${c.episodes} episodes` : SOURCE_LABEL[c.source]}
+                              {/* The parts count lives on the expander; this line says what the source counts. */}
+                              {c.chapters ? plural(c.chapters, 'chapter') : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? plural(c.episodes, 'episode') : (c.parts?.length ?? 0) < 2 && c.seasons ? plural(c.seasons, 'part') : SOURCE_LABEL[c.source]}
                             </p>
                             {!!c.alsoOn?.length && <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]} · also on {c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}</p>}
                             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
                             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
-                            {!!c.parts?.length && (
+                            {(c.parts?.length ?? 0) >= 2 && (
                               <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
                                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
-                                {c.parts.length} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                                {c.parts!.length} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                               </button>
                             )}
                           </div>

@@ -1,5 +1,5 @@
 // /media: the poster wall (approved Figma page 29:2; 30:3 desktop, 40:2 at 390).
-// The old page stays reachable at /media/classic ("Old Media page" in the menu)
+// The old page stays reachable at /media/classic ("Old media page" in the menu)
 // until he confirms the swap.
 //
 // An UPDATING page: hero (+1 / Caught up / Start S4), "New for you" (only when
@@ -36,7 +36,6 @@ import { CategorySheet } from '@/components/media/wall/CategorySheet';
 import { ImportSheet } from '@/components/media/wall/ImportSheet';
 import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
-import { LinkBar } from '@/components/media/link/LinkBar';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
 import { latestUndoableBatch, undoBatch } from '@/lib/media-bulk';
 import {
@@ -54,8 +53,9 @@ const FILTER_KEY = 'notehaven.mediaWallFilter';
 const readFilter = (): WallFilter => {
   try {
     const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null') as Partial<WallFilter> | null;
-    return { ...DEFAULT_WALL_FILTER, ...(v ?? {}), query: '' };
-  } catch { return DEFAULT_WALL_FILTER; }
+    // First visit: In progress, most recently updated first (the approved frame).
+    return { ...DEFAULT_WALL_FILTER, status: 'active', ...(v ?? {}), query: '' };
+  } catch { return { ...DEFAULT_WALL_FILTER, status: 'active' }; }
 };
 
 /** Which titles the update pass is checking right now (for "Checking the source now"). */
@@ -114,10 +114,19 @@ export default function MediaNext() {
 
   const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
   const strip = useMemo(() => recentStrip(items, ctx), [items, ctx]);
-  const hero = useMemo(() => {
+  // The hero is chosen ONCE per page load: it never jumps while he's looking (the
+  // update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
+  const [heroPick, setHeroPick] = useState<{ id: number; reason: 'new' | 'returned' | 'recent' } | null>(null);
+  useEffect(() => {
+    if (heroPick || !strip.length) return;
     const following = (i: MediaItem) => statusMatches(i.status, 'active') && !!progressFieldOf(i);
-    return strip.find((s) => s.reason !== 'recent') ?? strip.find((s) => following(s.item)) ?? null;
-  }, [strip]);
+    const s = strip.find((x) => x.reason !== 'recent') ?? strip.find((x) => following(x.item));
+    if (s) setHeroPick({ id: s.item.id, reason: s.reason });
+  }, [strip, heroPick]);
+  const hero = useMemo(() => {
+    const item = heroPick ? items.find((i) => i.id === heroPick.id) : undefined;
+    return item && heroPick ? { item, reason: heroPick.reason } : null;
+  }, [heroPick, items]);
   const newRow = useMemo(() => strip.filter((s) => s.reason !== 'recent' && s.item.id !== hero?.item.id), [strip, hero]);
 
   const chips = useMemo(() => categoryChips(items, ownNames), [items, ownNames]);
@@ -229,6 +238,15 @@ export default function MediaNext() {
         <DropdownMenuItem disabled={!unlinked} onSelect={() => { linkRun.start(); }}>
           <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
         </DropdownMenuItem>
+        {linkRun.queue.length > 0 && (
+          <DropdownMenuItem onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
+        )}
+        {linkRun.autoMatched.length > 0 && (
+          <DropdownMenuItem onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
+        )}
+        {linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state) && (
+          <DropdownMenuItem onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` · ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · pause</DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
@@ -239,7 +257,7 @@ export default function MediaNext() {
           <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})` : 'No bulk change to undo'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild><Link to="/media/classic"><History className="h-4 w-4" /> Old Media page</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link to="/media/classic"><History className="h-4 w-4" /> Old media page</Link></DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -260,8 +278,6 @@ export default function MediaNext() {
             Couldn’t load your library. {error.message}
           </p>
         )}
-
-        <LinkBar run={linkRun} onOpenQueue={() => setQueueOpen(true)} onOpenAuto={() => setAutoOpen(true)} />
 
         {hero && !filter.query && (
           <WallHero item={hero.item} reason={hero.reason} busy={updatingIds.has(hero.item.id)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
