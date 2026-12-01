@@ -165,6 +165,29 @@ describe('planWeekly + summarizeWeekly', () => {
   });
 });
 
+describe('a shelf status (new titles only)', () => {
+  const PLANNED: ShelfRules = { ...RULES, [B.name]: { kind: 'category', category: 'Manga', status: 'Plan to Read' } };
+  it('a new title on that shelf gets the shelf\'s status, even if he started it', () => {
+    const w = planWeekly({ titles: [reader('started', { categories: [B], read_max: 4 })], rows: [], map: [], rules: PLANNED });
+    expect(summarizeWeekly(w).lines.new).toEqual([expect.objectContaining({ category: 'Manga', status: 'Plan to Read', chapter: 4 })]);
+  });
+  it('no status on the rule: as before (Reading if started, else Plan to Read)', () => {
+    const w = planWeekly({ titles: [reader('s', { read_max: 3 }), reader('u', { read_max: null })], rows: [], map: [], rules: RULES });
+    expect(summarizeWeekly(w).lines.new.map((n) => n.status)).toEqual(['Reading', 'Plan to Read']);
+  });
+  it('an existing title never takes the shelf\'s status', () => {
+    const rows = [row(30, '[audit] Mine', { status: 'Reading', current_chapter: 1 })];
+    const w = planWeekly({ titles: [reader('m', { categories: [B], read_max: 3 })], rows, map: [mapped('m', 30)], rules: PLANNED });
+    const s = summarizeWeekly(w);
+    expect(s.lines.updated[0]).not.toHaveProperty('status');
+    expect(s.lines.new).toEqual([]);
+  });
+  it('ruleFor carries the status; a rule with an unknown status is not valid', () => {
+    expect(ruleFor({ categories: [B] }, PLANNED)).toEqual({ kind: 'category', category: 'Manga', status: 'Plan to Read' });
+    expect(ruleFor({ categories: [B] }, { [B.name]: { kind: 'category', category: 'Manga', status: 'Watching' as never } })).toEqual({ kind: 'unknown' });
+  });
+});
+
 describe('the synthetic fixture, end to end', () => {
   let SQL: SqlJsStatic;
   let titles: ReaderTitle[];

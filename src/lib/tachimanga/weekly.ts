@@ -33,7 +33,11 @@ export const NO_SHELF = '\u0000no-shelf';
 /** Adding more than this many titles in one run asks once first (a first import, or a wrong rule). */
 export const BIG_ADD_CONFIRM = 50;
 
-export type ShelfRule = { kind: 'category'; category: string } | { kind: 'never' };
+/** A status a shelf can give its NEW titles (an existing title's status is always his). */
+export type ShelfStatus = 'Reading' | 'Plan to Read' | 'Completed' | 'On Hold';
+export const SHELF_STATUSES: readonly ShelfStatus[] = ['Reading', 'Plan to Read', 'Completed', 'On Hold'];
+/** `status` unset = as before: Reading if he's read any of it, else Plan to Read. */
+export type ShelfRule = { kind: 'category'; category: string; status?: ShelfStatus } | { kind: 'never' };
 export type ShelfRules = Record<string, ShelfRule>;
 /** origin_key → what he answered for a fuzzy tie (a pick becomes an import-map key instead). */
 export type TieMemory = Record<string, 'new' | 'skip'>;
@@ -44,7 +48,8 @@ export const shelfCategories = (): string[] =>
 
 /** A rule still usable: Never, or a category that still exists and counts chapters. */
 export const ruleIsValid = (r: ShelfRule | undefined): r is ShelfRule =>
-  !!r && (r.kind === 'never' || (r.kind === 'category' && isKnownType(r.category) && isReadingType(r.category)));
+  !!r && (r.kind === 'never' || (r.kind === 'category' && isKnownType(r.category) && isReadingType(r.category)
+    && (r.status === undefined || SHELF_STATUSES.includes(r.status))));
 
 /** The rule keys a title sits under: its shelves by order, or NO_SHELF. */
 export const shelfKeysOf = (t: Pick<ReaderTitle, 'categories'>): string[] =>
@@ -54,12 +59,12 @@ export const shelfKeysOf = (t: Pick<ReaderTitle, 'categories'>): string[] =>
  * Where a title goes: never (any shelf says Never), a category (the first shelf
  * by order with a valid category rule), or unknown (no shelf of it has a rule yet).
  */
-export function ruleFor(t: Pick<ReaderTitle, 'categories'>, rules: ShelfRules): { kind: 'never' } | { kind: 'category'; category: string } | { kind: 'unknown' } {
+export function ruleFor(t: Pick<ReaderTitle, 'categories'>, rules: ShelfRules): { kind: 'never' } | { kind: 'category'; category: string; status?: ShelfStatus } | { kind: 'unknown' } {
   const keys = shelfKeysOf(t);
   const valid = keys.map((k) => rules[k]).filter(ruleIsValid);
   if (valid.some((r) => r.kind === 'never')) return { kind: 'never' };
   const cat = valid.find((r): r is Extract<ShelfRule, { kind: 'category' }> => r.kind === 'category');
-  return cat ? { kind: 'category', category: cat.category } : { kind: 'unknown' };
+  return cat ? { kind: 'category', category: cat.category, ...(cat.status ? { status: cat.status } : {}) } : { kind: 'unknown' };
 }
 
 export interface ShelfToAsk {
@@ -175,7 +180,8 @@ export function planWeekly(input: WeeklyInput): WeeklyPlan {
   const noRule: NewTitleRow[] = [];
   for (const n of [...plan.notInNoteHaven, ...tieAsNew]) {
     const r = ruleFor(n.reader, input.rules);
-    if (r.kind === 'category') adds.push({ ...n, category: r.category }); else noRule.push(n);
+    // A shelf's status applies to NEW titles only; none set → as before (Reading if started).
+    if (r.kind === 'category') adds.push({ ...n, category: r.category, ...(r.status ? { status: r.status } : {}) }); else noRule.push(n);
   }
 
   const aheadKept = plan.noteHavenAhead.filter((r) => setBack.has(r.media_id));

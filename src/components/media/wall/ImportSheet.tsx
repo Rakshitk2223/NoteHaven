@@ -11,9 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useReaderImport } from '@/hooks/media/useReaderImport';
-import { shelfCategories, BIG_ADD_CONFIRM, type WeeklySummary } from '@/lib/tachimanga/weekly';
+import { shelfCategories, BIG_ADD_CONFIRM, type ShelfStatus, type WeeklySummary } from '@/lib/tachimanga/weekly';
 
 const NEVER = '\u0000never';
+/** A shelf's status for its NEW titles. 'auto' (no status on the rule) = Reading if started, else Plan to Read. */
+const STATUS_CHOICES: Array<{ id: ShelfStatus | 'auto'; label: string }> = [
+  { id: 'auto', label: 'Reading' }, { id: 'Plan to Read', label: 'Planned' }, { id: 'Completed', label: 'Completed' }, { id: 'On Hold', label: 'On hold' },
+];
 const STAGE: Record<string, string> = { unzipping: 'Opening the backup…', opening: 'Reading its library…', reading: 'Reading titles…', hashing: 'Almost there…' };
 
 export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -50,10 +54,13 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
               {p.shelves.map((s) => {
                 const rule = p.draft[s.key];
                 const value = rule ? (rule.kind === 'never' ? NEVER : rule.category) : '';
+                const status = rule?.kind === 'category' ? rule.status ?? 'auto' : 'auto';
+                const setStatus = (v: string) => { if (rule?.kind === 'category') imp.setRule(s.key, { kind: 'category', category: rule.category, ...(v === 'auto' ? {} : { status: v as ShelfStatus }) }); };
                 return (
                   <li key={s.key} className="flex flex-col gap-2 py-3">
                     <p className="text-sm"><span className="font-bold text-foreground">{s.name ?? 'Not on a shelf'}</span> <span className="text-xs text-muted-foreground">{s.count} title{s.count === 1 ? '' : 's'}</span></p>
-                    <Select value={value} onValueChange={(v) => imp.setRule(s.key, v === NEVER ? { kind: 'never' } : { kind: 'category', category: v })}>
+                    <div className={cn('grid gap-2', value && value !== NEVER ? 'grid-cols-2' : 'grid-cols-1')}>
+                    <Select value={value} onValueChange={(v) => imp.setRule(s.key, v === NEVER ? { kind: 'never' } : { kind: 'category', category: v, ...(rule?.kind === 'category' && rule.status ? { status: rule.status } : {}) })}>
                       <SelectTrigger aria-label={`Where ${s.name ?? 'titles not on a shelf'} go`}
                         className={cn('h-12 rounded-xl', value === NEVER && 'border-warning/60 bg-warning/10 text-warning')}>
                         <SelectValue placeholder="Choose a category" />
@@ -63,6 +70,13 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
                         <SelectItem value={NEVER}>Never import</SelectItem>
                       </SelectContent>
                     </Select>
+                    {value && value !== NEVER && (
+                      <Select value={status} onValueChange={setStatus}>
+                        <SelectTrigger aria-label={`Status for new titles from ${s.name ?? 'no shelf'}`} className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
+                        <SelectContent>{STATUS_CHOICES.map((c) => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    )}
+                    </div>
                   </li>
                 );
               })}
