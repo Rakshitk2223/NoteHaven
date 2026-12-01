@@ -6,13 +6,19 @@
 //
 // getSession() reads the cached JWT synchronously from storage — unlike
 // getUser(), it does not hit /auth/v1/user on every call.
+//
+// Two ways in:
+//   mediaSearchCall  says WHY a call failed (timeout, busy, signed out, down…),
+//                    with a default 8 s timeout and one retry for blips.
+//   mediaSearchGet   the old shape (data or null) for the existing callers,
+//                    built on the same call: no retry, a long timeout.
 
 import { supabase } from '@/integrations/supabase/client';
 
 const PROD_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/media-search`;
 
 // Dev-only: `npm run edge:dev` serves the function locally (scripts/edge-dev/serve.ts).
-// Set VITE_MEDIA_SEARCH_URL=http://127.0.0.1:8787 in .env.local to use it.
+// Set VITE_MEDIA_SEARCH_URL=http://127.0.0.1:8787 in the dev process env to use it.
 // import.meta.env.DEV is a build-time constant, so a production build folds
 // this to PROD_BASE and the override (and its URL) never ship.
 const BASE: string =
@@ -34,8 +40,7 @@ export function mediaSearchUrl(params: Record<string, string | number | undefine
  * Headers for a media-search call, or null when there is no signed-in user.
  *
  * The function rejects the anon key (it is public, so it proves nothing), so
- * falling back to it would just produce a guaranteed 401. Every caller is behind
- * a ProtectedRoute anyway — no session means there is nothing to fetch covers for.
+ * falling back to it would just produce a guaranteed 401.
  */
 async function authHeaders(): Promise<HeadersInit | null> {
   const { data } = await supabase.auth.getSession();
@@ -47,22 +52,143 @@ async function authHeaders(): Promise<HeadersInit | null> {
   };
 }
 
+// ---------------------------------------------------------------------------
+// mediaSearchCall
+// ---------------------------------------------------------------------------
+
+export type EdgeFailure =
+  /** No session, or the function said 401/403. Signing in again fixes it. */
+  | 'unauthenticated'
+  /** No answer within the timeout (after the retry). */
+  | 'timeout'
+  /** 429: the function or a source upstream is rate-limiting; see retryAfterMs. */
+  | 'rate_limited'
+  /** Any other non-2xx, or a body that isn't JSON. */
+  | 'server'
+  /** fetch itself failed: offline, DNS, CORS, the connection dropped. */
+  | 'network'
+  /** The CALLER cancelled (a newer keystroke, the sheet closed). Never show this as an error. */
+  | 'aborted';
+
+export type EdgeResult =
+  | { ok: true; data: unknown }
+  | { ok: false; reason: EdgeFailure; status: number | null; retryAfterMs?: number };
+
+export interface EdgeCallOptions {
+  signal?: AbortSignal;
+  /** Per attempt. Default 8000. */
+  timeoutMs?: number;
+  /** One automatic retry for timeout / 5xx / network (never 401, 429 or an abort). Default true. */
+  retry?: boolean;
+  /** Pause before the retry. Default 600. */
+  retryDelayMs?: number;
+}
+
+export const EDGE_TIMEOUT_MS = 8000;
+const RETRY_DELAY_MS = 600;
+
+/** Retry-After as milliseconds: delta-seconds or an HTTP date; undefined when absent or junk. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (!value) return undefined;
+  const v = value.trim();
+  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(parseFloat(v) * 1000);
+  const at = Date.parse(v);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
+/** One signal that fires on the caller's abort OR the timeout; `timedOut()` says which. */
+function withTimeout(caller: AbortSignal | undefined, ms: number) {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, ms);
+  const onAbort = () => ctrl.abort();
+  if (caller) {
+    if (caller.aborted) ctrl.abort();
+    else caller.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    signal: ctrl.signal,
+    timedOut: () => timedOut,
+    done: () => { clearTimeout(timer); caller?.removeEventListener('abort', onAbort); },
+  };
+}
+
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal?.aborted) { resolve(); return; }
+  const t = setTimeout(resolve, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+});
+
+async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | undefined, timeoutMs: number): Promise<EdgeResult> {
+  const t = withTimeout(caller, timeoutMs);
+  try {
+    const res = await fetch(url, { headers, signal: t.signal });
+    if (res.status === 401 || res.status === 403) return { ok: false, reason: 'unauthenticated', status: res.status };
+    if (res.status === 429) {
+      const retryAfterMs = parseRetryAfter(res.headers.get('Retry-After'));
+      return { ok: false, reason: 'rate_limited', status: 429, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
+    }
+    if (!res.ok) return { ok: false, reason: 'server', status: res.status };
+    try {
+      return { ok: true, data: await res.json() };
+    } catch {
+      if (caller?.aborted) return { ok: false, reason: 'aborted', status: null };
+      if (t.timedOut()) return { ok: false, reason: 'timeout', status: null };
+      return { ok: false, reason: 'server', status: res.status };
+    }
+  } catch {
+    if (caller?.aborted) return { ok: false, reason: 'aborted', status: null };
+    if (t.timedOut()) return { ok: false, reason: 'timeout', status: null };
+    return { ok: false, reason: 'network', status: null };
+  } finally {
+    t.done();
+  }
+}
+
+// `ok === false`, not `!ok`: tsconfig.app.json has strict off, which stops `!ok` narrowing the union.
+const retryable = (r: EdgeResult) =>
+  r.ok === false && (r.reason === 'timeout' || r.reason === 'network' || (r.reason === 'server' && (r.status ?? 0) >= 500));
+
+/** GET the media-search function and say exactly how it went. Never throws. */
+export async function mediaSearchCall(
+  params: Record<string, string | number | undefined>,
+  opts: EdgeCallOptions = {},
+): Promise<EdgeResult> {
+  const { signal, timeoutMs = EDGE_TIMEOUT_MS, retry = true, retryDelayMs = RETRY_DELAY_MS } = opts;
+  if (signal?.aborted) return { ok: false, reason: 'aborted', status: null };
+  let headers: HeadersInit | null;
+  let url: string;
+  try {
+    headers = await authHeaders();
+    url = mediaSearchUrl(params);
+  } catch {
+    return { ok: false, reason: signal?.aborted ? 'aborted' : 'network', status: null };
+  }
+  if (!headers) return { ok: false, reason: 'unauthenticated', status: null };
+
+  const first = await attempt(url, headers, signal, timeoutMs);
+  if (!retry || !retryable(first)) return first;
+  await sleep(retryDelayMs, signal);
+  if (signal?.aborted) return { ok: false, reason: 'aborted', status: null };
+  return attempt(url, headers, signal, timeoutMs);
+}
+
+// ---------------------------------------------------------------------------
+// mediaSearchGet (legacy shape)
+// ---------------------------------------------------------------------------
+
+/** Long enough for a detail or batch call queued behind the edge's source pacing. */
+const LEGACY_TIMEOUT_MS = 30_000;
+
 /**
  * GET the media-search function with the current session token attached.
- * Returns null on any non-2xx response, missing session, or network failure —
- * every caller treats a missing cover as "not found" rather than an error.
+ * Returns null on any failure (non-2xx, no session, network, timeout). No retry:
+ * its callers are background loops that pace themselves and try again later.
  */
 export async function mediaSearchGet(
   params: Record<string, string | number | undefined>,
   signal?: AbortSignal,
 ): Promise<unknown | null> {
-  try {
-    const headers = await authHeaders();
-    if (!headers) return null;
-    const res = await fetch(mediaSearchUrl(params), { headers, signal });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
+  const r = await mediaSearchCall(params, { signal, timeoutMs: LEGACY_TIMEOUT_MS, retry: false });
+  return r.ok ? r.data : null;
 }
