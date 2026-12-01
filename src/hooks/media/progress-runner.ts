@@ -30,7 +30,8 @@ export interface RunnerDeps {
   isOffline: () => boolean;
 }
 
-const LIST_KEYS = ['mediaItems', 'mediaRails', 'mediaWall'];
+/** Every cache that shows a title's progress: the old lists, the wall, and the Dashboard's Media door. */
+export const LIST_KEYS = ['mediaItems', 'mediaRails', 'mediaWall', 'dashboardMediaDoor'];
 
 export function createProgressRunner(d: RunnerDeps) {
   const chain = new Map<number, Promise<unknown>>();
@@ -106,4 +107,4 @@ export function createProgressRunner(d: RunnerDeps) {
 }
 
 /** The failure toast in his words. */
-export const failedText = (offline: boolean): string => (offline ? 'Couldn’t save · you’re offline' : 'Couldn’t save · try again');
+export { failedText } from './save-text';

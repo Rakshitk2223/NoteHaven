@@ -60,3 +60,27 @@ describe('a failed write rolls back at once (J04)', () => {
     expect(failedText(false)).toBe('Couldn’t save · try again');
   });
 });
+
+describe('a write landing (first try or Retry) reaches every copy, the Dashboard door included', () => {
+  it('the door\'s cache is among the keys refreshed after a saved write', async () => {
+    const { LIST_KEYS } = await import('@/hooks/media/progress-runner');
+    expect(LIST_KEYS).toContain('dashboardMediaDoor');
+    const invalidated: string[] = [];
+    let fail = true;
+    const r = createProgressRunner({
+      write: async (_i, base, plan) => {
+        if (fail) throw new TypeError('Failed to fetch');
+        const p = plan(base); const after = { ...base, ...p.patch };
+        return { result: { field: p.field, from: base[p.field], to: after[p.field] ?? 0, before: base, after, clamped: false, rolledOver: false }, wrote: true, confirmed: after };
+      },
+      patch: () => {}, invalidate: (k) => invalidated.push(k), cancel: () => {}, setBusy: () => {},
+      notify: (n) => { if (n.kind === 'failed') retry = n.retry; }, isOffline: () => true,
+    });
+    let retry: (() => Promise<unknown>) | null = null;
+    await r.run(item, step(1), { explicit: false });
+    invalidated.length = 0;
+    fail = false;
+    await retry!();
+    expect(invalidated).toEqual(expect.arrayContaining(['mediaWall', 'dashboardMediaDoor']));
+  });
+});

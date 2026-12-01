@@ -61,6 +61,10 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
     queryClient.setQueryData<MediaItem[]>(['mediaWall'], (old) =>
       old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
     );
+    // The Dashboard's Media door keeps its own short list: a write from anywhere (a Retry too) lands there.
+    queryClient.setQueryData<MediaItem[]>(['dashboardMediaDoor'], (old) =>
+      old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
+    );
     setEditingItem((prev) => (prev && prev.id === id ? ({ ...prev, ...patch } as MediaItem) : prev));
   }, [queryClient, setEditingItem]);
 

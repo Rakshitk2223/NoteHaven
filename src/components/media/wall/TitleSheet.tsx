@@ -27,7 +27,7 @@ import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 import { barPercent, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
-import { failedText } from '@/hooks/media/progress-runner';
+import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
 import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
 import { pickCover } from '@/components/media/cover-row';
@@ -104,32 +104,31 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const value = reading ? item.current_chapter ?? 0 : item.current_episode ?? 0;
   const season = item.current_season || 1;
 
-  /** His status, guarded on the one he saw (compare-and-swap), with an Undo that is guarded the same way. */
-  const writeStatus = async (from: string, to: string): Promise<boolean> => {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.user) return false;
-    qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: to } : i)));
-    const { data, error } = await supabase.from('media_tracker').update({ status: to }).eq('id', item.id).eq('user_id', session.user.id).eq('status', from).select('id');
-    if (error || !data?.length) {
-      qc.setQueryData<MediaItem[]>(WALL_KEY, (old) => old?.map((i) => (i.id === item.id ? { ...i, status: from } : i)));
-      void qc.invalidateQueries({ queryKey: WALL_KEY });
-      toast({
-        title: error ? failedText(typeof navigator !== 'undefined' && navigator.onLine === false) : 'Couldn’t change the status',
-        description: error ? 'The status is as it was.' : 'It changed since.',
-        variant: 'destructive',
-      });
-      return false;
-    }
-    return true;
-  };
-  const setStatus = async (status: string) => {
-    const prev = item.status;
-    if (status === prev || !(await writeStatus(prev, status))) return;
-    toast({
-      title: `${prev} → ${status}`, description: item.title,
-      action: <ToastAction altText="Undo" onClick={() => { void writeStatus(status, prev); }}>Undo</ToastAction>,
-    });
-  };
+  /** His status, guarded on the one he saw: rolled back with Retry when it fails, Undo when it saves (status-writer). */
+  const statusWriter = createStatusWriter({
+    update: async (id, from, to) => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return false;
+      const { data, error } = await supabase.from('media_tracker').update({ status: to }).eq('id', id).eq('user_id', session.user.id).eq('status', from).select('id');
+      if (error) throw error;
+      return (data ?? []).length > 0;
+    },
+    patch: (id, status) => {
+      for (const key of [WALL_KEY, ['dashboardMediaDoor'] as const]) qc.setQueryData<MediaItem[]>(key, (old) => old?.map((i) => (i.id === id ? { ...i, status } : i)));
+    },
+    isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
+    notify: (n) => {
+      if (n.kind === 'saved') {
+        toast({ title: `${n.from} → ${n.to}`, description: item.title, action: <ToastAction altText="Undo" onClick={() => { void n.undo(); }}>Undo</ToastAction> });
+      } else if (n.kind === 'failed') {
+        toast({ title: n.text, description: 'The status is as it was.', variant: 'destructive', action: <ToastAction altText="Retry" onClick={() => { void n.retry(); }}>Retry</ToastAction> });
+      } else {
+        void qc.invalidateQueries({ queryKey: WALL_KEY });
+        toast({ title: 'Couldn’t change the status', description: 'It changed since.', variant: 'destructive' });
+      }
+    },
+  });
+  const setStatus = (status: string) => { void statusWriter.write(item.id, item.status, status); };
 
   const parts = show.data?.parts ?? [];
   const hasParts = watching && parts.length > 0;
@@ -137,6 +136,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   // Asked the source for its seasons and it had none to give: say so, the counter still works.
   const noSeasons = watching && !hasParts && askedParts === item.id && !checking.has(item.id) && show.isFetched && !show.isFetching;
   const shownPart = hasParts && partKey ? parts.find((p) => p.key === partKey) ?? null : null;
+  // A linked show whose seasons are still being read: no counter yet (never a big "0" that's about to change).
+  const partsPending = watching && item.link_status === 'linked' && !hasParts && (show.isLoading || loadingSeasons);
 
   /** "Use this poster on the wall": his cover pick (copy first, then pinned), with Undo. */
   const applyPoster = async (url: string) => {
@@ -229,7 +230,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </p>
         )}
 
-        {(reading || watching) && !hasParts && (
+        {(reading || watching) && !hasParts && !partsPending && (
           <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center justify-between text-sm">
               <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : value === 0 ? (isPlanTo(item.status) ? `Season ${season} · not started` : `Season ${season}`) : `Season ${season} · Episode`}</span>
@@ -274,7 +275,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </div>
         )}
 
-        {hasParts ? null : actions.startSeason ? (
+        {hasParts || partsPending ? null : actions.startSeason ? (
           <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch)}>
             <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
           </Button>
