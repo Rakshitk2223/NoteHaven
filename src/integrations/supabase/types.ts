@@ -936,6 +936,8 @@ export type Database = {
           latest_chapter: number | null
           medium: string | null
           next_airing: Json | null
+          parts: Json | null
+          parts_complete: boolean | null
           runtime: number | null
           score: number | null
           seasons: Json | null
@@ -965,6 +967,8 @@ export type Database = {
           latest_chapter?: number | null
           medium?: string | null
           next_airing?: Json | null
+          parts?: Json | null
+          parts_complete?: boolean | null
           runtime?: number | null
           score?: number | null
           seasons?: Json | null
@@ -994,6 +998,8 @@ export type Database = {
           latest_chapter?: number | null
           medium?: string | null
           next_airing?: Json | null
+          parts?: Json | null
+          parts_complete?: boolean | null
           runtime?: number | null
           score?: number | null
           seasons?: Json | null
