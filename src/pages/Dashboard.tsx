@@ -1009,7 +1009,7 @@ const Dashboard = () => {
           variant="ghost"
           onClick={toggleMore}
           aria-expanded={moreOpen}
-          className="h-11 gap-2 px-2 text-sm font-semibold"
+          className="h-[44px] gap-2 px-2 text-sm font-semibold"
         >
           <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden />
           {moreOpen ? 'Hide your widgets' : 'More: your widgets, countdowns and stats'}

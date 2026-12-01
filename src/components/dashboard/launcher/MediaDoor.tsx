@@ -140,7 +140,7 @@ export function MediaDoor() {
               {item && updatable && (
                 <Button
                   onClick={() => void plusOne(item).then((r) => saved(item, r))}
-                  className={cn('h-11 rounded-xl bg-foreground px-5 text-[15px] font-semibold text-background hover:bg-foreground/90 lg:h-12', busy && 'opacity-80')}
+                  className={cn('h-[44px] rounded-xl bg-foreground px-5 text-[15px] font-semibold text-background hover:bg-foreground/90 lg:h-12', busy && 'opacity-80')}
                 >
                   +1 · {unit(item, ((field && item[field]) ?? 0) + 1)}
                 </Button>
@@ -149,7 +149,7 @@ export function MediaDoor() {
                 <Button
                   variant="secondary"
                   onClick={() => void caughtUp(item, target).then((r) => saved(item, r))}
-                  className="glass h-11 rounded-xl border border-foreground/20 px-4 text-[15px] font-semibold text-foreground lg:h-12"
+                  className="glass h-[44px] rounded-xl border border-foreground/20 px-4 text-[15px] font-semibold text-foreground lg:h-12"
                 >
                   <Check className="h-4 w-4" aria-hidden />
                   Caught up · {isChapters(item) ? target : `E${target}`}
@@ -159,7 +159,7 @@ export function MediaDoor() {
                 variant="ghost"
                 onClick={() => openMedia(item && !updatable ? item.id : undefined)}
                 className={cn(
-                  'h-11 rounded-xl px-3 text-[15px] font-semibold text-foreground lg:h-12',
+                  'h-[44px] rounded-xl px-3 text-[15px] font-semibold text-foreground lg:h-12',
                   updatable ? 'hidden sm:inline-flex' : 'col-span-2 bg-foreground/10',
                 )}
               >

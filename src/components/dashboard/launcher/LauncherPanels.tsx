@@ -82,7 +82,7 @@ export function PinnedCommands() {
               <Button
                 variant="outline"
                 onClick={() => void copy(c.id, c.label, c.command)}
-                className="h-11 shrink-0 gap-1.5 rounded-xl px-3 text-[13px] font-semibold"
+                className="h-[44px] shrink-0 gap-1.5 rounded-xl px-3 text-[13px] font-semibold"
                 aria-label={`Copy ${c.label}`}
               >
                 {copiedId === c.id ? <Check className="h-4 w-4 text-success" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
@@ -128,12 +128,12 @@ export function NotesDoor({ note, loading }: { note?: NotesDoorNote; loading: bo
       )}
       <div className="mt-auto flex gap-2 pt-1">
         {note && (
-          <Button variant="outline" onClick={() => navigate(`/notes?note=${note.id}`)} className="h-11 flex-1 rounded-xl font-semibold sm:flex-none">
+          <Button variant="outline" onClick={() => navigate(`/notes?note=${note.id}`)} className="h-[44px] flex-1 rounded-xl font-semibold sm:flex-none">
             <PenLine className="h-4 w-4" aria-hidden />
             Continue writing
           </Button>
         )}
-        <Button variant="ghost" onClick={() => navigate('/notes?new=1')} className="h-11 rounded-xl px-3 font-semibold text-foreground" aria-label="New note">
+        <Button variant="ghost" onClick={() => navigate('/notes?new=1')} className="h-[44px] rounded-xl px-3 font-semibold text-foreground" aria-label="New note">
           <Plus className="h-4 w-4" aria-hidden />
           <span className={cn(note && 'hidden sm:inline')}>New note</span>
         </Button>
@@ -159,7 +159,7 @@ export function QuietLinks({ links }: { links: QuietLink[] }) {
           key={l.label}
           type="button"
           onClick={() => navigate(l.to)}
-          className="flex h-11 items-center gap-2.5 border-b border-border text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-auto lg:border-0"
+          className="flex h-[44px] items-center gap-2.5 border-b border-border text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-auto lg:border-0"
         >
           <l.icon className="h-4 w-4 shrink-0 text-muted-foreground/70" aria-hidden />
           <span className="font-bold text-muted-foreground">{l.label}</span>
