@@ -27,7 +27,31 @@ import { statusOptionsFor } from '@/components/media/types';
  * come from (migration 31). The edge's collapsed-show shape is backend's; this
  * is the one field the add flow needs from it.
  */
-export type AddableCandidate = Candidate & { structure?: StructureLink | null };
+export type AddableCandidate = Candidate & { structure?: StructureLink | null; parts?: unknown[] };
+
+// The search row's parts (a show's seasons / films, from find), kept per title so
+// its first open shows the watch order at once instead of waiting ~5 s for the
+// parts walk. Read by useShowParts until the walk is stored; small and local.
+const FIND_PARTS_KEY = 'notehaven.mediaFindParts:v1';
+const FIND_PARTS_MAX = 60;
+
+export function rememberFindParts(id: number, parts: unknown[] | undefined): void {
+  if (!parts?.length) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(FIND_PARTS_KEY) ?? '{}') as Record<string, unknown[]>;
+    all[String(id)] = parts;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - FIND_PARTS_MAX))) delete all[k];
+    localStorage.setItem(FIND_PARTS_KEY, JSON.stringify(all));
+  } catch { /* the walk still fills them */ }
+}
+
+export function findPartsOf(id: number): unknown[] | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(FIND_PARTS_KEY) ?? '{}') as Record<string, unknown[]>;
+    return Array.isArray(all[String(id)]) ? all[String(id)] : null;
+  } catch { return null; }
+}
 
 // ---------------------------------------------------------------------------
 // Link jobs
@@ -151,6 +175,7 @@ export async function undoLink(id: number): Promise<boolean> {
 export const canUndoLink = (id: number): boolean => linkUndos.has(id);
 
 async function runLink(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false) {
+  rememberFindParts(id, candidate.parts);
   const base = { id, title, candidate, ...(existing ? { existing: true } : {}) };
   setJob(id, { ...base, state: 'linking', at: Date.now() });
   const hold = `media-add-link-${id}`;

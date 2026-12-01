@@ -312,3 +312,14 @@ describe('a single link has its own Undo', () => {
     expect(m.getLinkJob(78)).toMatchObject({ state: 'failed' });
   });
 });
+
+describe('the search row\'s parts are kept for the first open', () => {
+  it('adding a show row stores its parts by the new title\'s id', async () => {
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });
+    const parts = [{ key: 'anilist:1', order: 1, source: 'anilist', source_id: '1', title: '[audit] Sky Song', episodes: 12 }];
+    await m.addEntry({ title: '[audit] Sky Song', type: 'Anime', candidate: { ...cand({ medium: 'anime' }), parts } as never });
+    await settle();
+    expect(m.findPartsOf(100)).toEqual(parts);
+    expect(m.findPartsOf(999)).toBeNull();
+  });
+});

@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import type { MediaItem } from '@/components/media/types';
 import {
-  aheadSummary, cursorIndex, episodeLine, linkedIndex, nextPart, partViews, partsSummary, pastListedSeasons,
+  aheadSummary, cursorIndex, episodeLine, linkedIndex, nextPart, partOwnName, partViews, partsSummary, pastListedSeasons,
   type Cursor, type PartView, type ShowPart,
 } from '@/lib/show-parts';
 import {
@@ -68,6 +68,9 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   const ambiguous = at < 0;
   const summary = ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
   const sel = views.find((v) => v.key === selected) ?? mine;
+  // "Season 2", not "Season 2 · <Show> 2": a part's name only when it says something of its own.
+  const showNames = [item.title, views[0]?.title ?? ''];
+  const ownName = (v: PartView) => partOwnName(v.title, showNames);
 
   // He's shown on his own season's part, but the entry still points at another: offer once to point it there.
   const li = linkedIndex(views, cursor);
@@ -134,7 +137,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
     <div className="flex flex-col gap-4">
       {sel && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-sm font-semibold text-accent-2">Showing {sel.label} · {sel.title}</p>
+          <p className="text-sm font-semibold text-accent-2">Showing {sel.label}{ownName(sel) ? ` · ${ownName(sel)}` : ''}</p>
           {sel.cover && sel.cover !== item.cover_image && (
             <button type="button" onClick={() => onUsePoster(sel.cover!)} className="flex items-center gap-1.5 text-sm font-semibold text-primary">
               <ImageIcon className="h-4 w-4" aria-hidden="true" /> Use this poster on the wall
@@ -190,7 +193,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
                     <CoverArt src={v.cover} title={v.title} initials={1} letterClassName="text-xs" lazy />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm"><b className="text-foreground">{v.label}</b> <span className="text-muted-foreground">· {v.title}</span></span>
+                    <span className="block truncate text-sm"><b className="text-foreground">{v.label}</b>{ownName(v) && <span className="text-muted-foreground"> · {ownName(v)}</span>}</span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {[v.kind === 'movie' ? 'Film' : v.episodes != null ? `${v.episodes} episode${v.episodes === 1 ? '' : 's'}` : null, v.year].filter(Boolean).join(' · ')}
                     </span>

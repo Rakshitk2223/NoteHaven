@@ -215,3 +215,55 @@ export function parseParts(raw: unknown): ShowPart[] {
   }
   return out.sort((a, b) => a.order - b.order);
 }
+
+// ---------------------------------------------------------------------------
+// Which list of parts to show, and how to name a part
+// ---------------------------------------------------------------------------
+
+export interface PartsChoice { parts: ShowPart[]; complete: boolean; from: 'primary' | 'cached' | 'structure' | 'none' }
+
+/**
+ * ONE rule for where a show's watch order comes from (pure):
+ *   1. his linked entry's stored walk (media_source_meta.parts of the primary);
+ *   2. for an AniList-linked show not walked yet: the parts the search row
+ *      already carried when he added it (instant; "more parts loading" until the
+ *      walk is stored) — and NEVER the TMDB season list, which can disagree
+ *      (TMDB lists one season where AniList links five entries);
+ *   3. only for a title linked elsewhere: its structure show's seasons.
+ */
+export function chooseParts(input: {
+  linkedSource: string | null | undefined;
+  primary: { parts: ShowPart[]; complete: boolean } | null;
+  cached: ShowPart[] | null | undefined;
+  structure: { parts: ShowPart[]; complete: boolean } | null;
+}): PartsChoice {
+  if (input.primary?.parts.length) return { parts: input.primary.parts, complete: input.primary.complete, from: 'primary' };
+  if (input.linkedSource === 'anilist') {
+    return input.cached?.length ? { parts: input.cached, complete: false, from: 'cached' } : { parts: [], complete: false, from: 'none' };
+  }
+  if (input.structure?.parts.length) return { parts: input.structure.parts, complete: input.structure.complete, from: 'structure' };
+  return { parts: [], complete: true, from: 'none' };
+}
+
+const ROMAN: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+const fold = (t: string) => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * A part's own name, unless it's just the show's name plus a number ("Show 2",
+ * "Show Season 2", "Show II", "Show 2nd Season"): then null, and the row reads
+ * "Season 2" alone (pure).
+ */
+export function partOwnName(partTitle: string, showTitles: readonly string[]): string | null {
+  const t = fold(partTitle);
+  if (!t) return null;
+  for (const show of showTitles.map(fold).filter(Boolean)) {
+    if (t === show) return null;
+    if (!t.startsWith(show)) continue;
+    const rest = t.slice(show.length).trim();
+    if (/^(season|part|cour)?\s*(\d+|[ivx]+)(st|nd|rd|th)?(\s*(season|part|cour))?$/.test(rest)) {
+      const roman = rest.match(/^(season\s*)?([ivx]+)$/);
+      if (!roman || ROMAN[roman[2]]) return null;
+    }
+  }
+  return partTitle;
+}

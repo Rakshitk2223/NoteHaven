@@ -2,7 +2,8 @@
 // (media_source_meta.parts, migration 32), else its structure show's seasons.
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { parseParts } from '@/lib/show-parts';
+import { chooseParts, parseParts } from '@/lib/show-parts';
+import { findPartsOf } from '@/lib/media-add';
 import type { PartProgressMap } from '@/lib/media-progress-write';
 import type { MediaItem } from '@/components/media/types';
 
@@ -12,7 +13,7 @@ export type ShowItem = MediaItem & {
 };
 
 
-/** The show's parts: the linked entry's stored walk, else its structure show's seasons. */
+/** The show's parts, by show-parts chooseParts: the stored walk, the add-time parts, or (linked elsewhere) the structure's seasons. */
 export function useShowParts(item: ShowItem | null) {
   return useQuery({
     queryKey: ['showParts', item?.source, item?.source_id, item?.structure_source, item?.structure_id],
@@ -24,9 +25,18 @@ export function useShowParts(item: ShowItem | null) {
         if (error) return null; // migration 32 not pasted, or no row yet: no parts view
         return data as { parts: unknown; parts_complete: boolean | null } | null;
       };
-      let m = await read(item!.source!, item!.source_id!);
-      if (!parseParts(m?.parts).length && item!.structure_source && item!.structure_id) m = await read(item!.structure_source, item!.structure_id);
-      return { parts: parseParts(m?.parts), complete: m?.parts_complete !== false };
+      const p = await read(item!.source!, item!.source_id!);
+      const primary = p ? { parts: parseParts(p.parts), complete: p.parts_complete !== false } : null;
+      // TMDB's season list only for a title linked elsewhere (AniList and TMDB can disagree on a show's shape).
+      const st = !primary?.parts.length && item!.source !== 'anilist' && item!.structure_source && item!.structure_id
+        ? await read(item!.structure_source, item!.structure_id) : null;
+      const choice = chooseParts({
+        linkedSource: item!.source,
+        primary,
+        cached: parseParts(findPartsOf(item!.id)),
+        structure: st ? { parts: parseParts(st.parts), complete: st.parts_complete !== false } : null,
+      });
+      return { parts: choice.parts, complete: choice.complete };
     },
   });
 }

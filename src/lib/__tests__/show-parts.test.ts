@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aheadOfParts, aheadSummary, cursorPart, episodeLine, linkedIndex, nextPart, parseParts, partKind, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
+import { aheadOfParts, aheadSummary, chooseParts, cursorPart, episodeLine, linkedIndex, nextPart, parseParts, partKind, partOwnName, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
 
 let o = 0;
 const part = (format: string, title: string, episodes: number | null, over: Partial<ShowPart> = {}): ShowPart => {
@@ -120,5 +120,38 @@ describe('his number is the truth (never a season other than his stored one)', (
     const c = { current_season: 2, current_episode: 30 };
     expect(cursorPart(partViews(AIRING, c, null), c)?.title).toBe('[audit] S2 (airing)');
     expect(nextPart(partViews(AIRING, c, null), c)).toBeNull();
+  });
+});
+
+describe('chooseParts: one rule for where the watch order comes from', () => {
+  // A real shape: TMDB lists the show as ONE season, AniList as five linked entries.
+  o = 0;
+  const ANILIST5 = [1, 2, 3, 4, 5].map((n) => part('ONA', n === 1 ? '[audit] Sky Song' : `[audit] Sky Song ${n}`, 12));
+  const TMDB1: ShowPart[] = [{ key: 'tmdb:s1', order: 1, source: 'tmdb', source_id: '900', title: 'Season 1', year: 2020, episodes: 60, format: null, status: 'finished', cover: null, url: null }];
+  it('the stored AniList walk wins', () => {
+    expect(chooseParts({ linkedSource: 'anilist', primary: { parts: ANILIST5, complete: true }, cached: null, structure: { parts: TMDB1, complete: true } }))
+      .toMatchObject({ from: 'primary', complete: true, parts: ANILIST5 });
+  });
+  it('not walked yet: the find row\'s parts at once (more loading), never TMDB\'s one season', () => {
+    expect(chooseParts({ linkedSource: 'anilist', primary: null, cached: ANILIST5, structure: { parts: TMDB1, complete: true } }))
+      .toMatchObject({ from: 'cached', complete: false, parts: ANILIST5 });
+    expect(chooseParts({ linkedSource: 'anilist', primary: null, cached: null, structure: { parts: TMDB1, complete: true } }))
+      .toEqual({ parts: [], complete: false, from: 'none' });
+  });
+  it('a title linked elsewhere may use its structure show\'s seasons', () => {
+    expect(chooseParts({ linkedSource: 'tvmaze', primary: null, cached: null, structure: { parts: TMDB1, complete: true } })).toMatchObject({ from: 'structure' });
+  });
+});
+
+describe('partOwnName: "Season 2", not "Season 2 · Show 2"', () => {
+  it('drops a name that is only the show\'s name plus a number', () => {
+    const show = ['[audit] Sky Song'];
+    expect(partOwnName('[audit] Sky Song', show)).toBeNull();
+    expect(partOwnName('[audit] Sky Song 2', show)).toBeNull();
+    expect(partOwnName('[audit] Sky Song Season 3', show)).toBeNull();
+    expect(partOwnName('[audit] Sky Song II', show)).toBeNull();
+    expect(partOwnName('[audit] Sky Song 2nd Season', show)).toBeNull();
+    expect(partOwnName('[audit] Sky Song: Wind Trials', show)).toBe('[audit] Sky Song: Wind Trials');
+    expect(partOwnName('[audit] Other Show 2', show)).toBe('[audit] Other Show 2');
   });
 });
