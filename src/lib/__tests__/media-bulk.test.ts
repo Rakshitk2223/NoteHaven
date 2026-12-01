@@ -151,3 +151,20 @@ describe('bulk journal + undo', () => {
     expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'fix', kind: 'cover', rows: 2 });
   });
 });
+
+describe('undoPrompt names the batch (G12: no silent fall-through)', () => {
+  it('names kind, time and count; an older batch after an undo says so', async () => {
+    const { undoPrompt } = await import('@/lib/media-bulk');
+    const fmt = (iso: string) => iso.slice(11, 16);
+    // an insert-only import (21:40) was undone: its journal rows went with its titles,
+    // so the "latest" batch is now an older link batch (19:05)
+    const link = { batch_id: 'b-link', kind: 'link' as const, created_at: '2026-12-01T19:05:00Z', rows: 3 };
+    const p = undoPrompt(link, '2026-12-01T21:40:00Z', fmt);
+    expect(p.older).toBe(true);
+    expect(p.title).toBe('Undo the linking from 19:05?');
+    expect(p.body).toMatch(/^This is an OLDER change than the one you just undid: Linking, 3 titles, 19:05/);
+    // nothing undone yet this session: the plain naming
+    const imp = { batch_id: 'b-imp', kind: 'import' as const, created_at: '2026-12-01T21:40:00Z', rows: 1 };
+    expect(undoPrompt(imp, null, fmt)).toEqual({ title: 'Undo the reader import from 21:40?', body: 'Reader import · 1 title · 21:40. Titles changed since are left alone.', older: false });
+  });
+});

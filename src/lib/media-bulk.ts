@@ -246,3 +246,33 @@ export async function undoBatch(batchId: string): Promise<UndoOutcome> {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Naming the batch an Undo will undo (no silent fall-through to an older one)
+// ---------------------------------------------------------------------------
+
+const KIND_LABEL: Record<BulkKind, string> = { import: 'Reader import', link: 'Linking', cover: 'Cover change', category: 'Category move' };
+
+export interface UndoPrompt {
+  title: string;
+  body: string;
+  /** This batch is OLDER than one already undone this session (an insert-only batch leaves no rows after its undo). */
+  older: boolean;
+}
+
+/**
+ * What the Undo confirm says (pure): the kind, the date and time, how many
+ * titles; and, when an Undo earlier this session already took a newer change
+ * back, that this one is the change BEFORE it.
+ */
+export function undoPrompt(b: BulkBatch, lastUndoneAt: string | null, fmt: (iso: string) => string): UndoPrompt {
+  const n = `${b.rows} title${b.rows === 1 ? '' : 's'}`;
+  const older = !!lastUndoneAt && Date.parse(b.created_at) < Date.parse(lastUndoneAt);
+  return {
+    title: `Undo the ${KIND_LABEL[b.kind].toLowerCase()} from ${fmt(b.created_at)}?`,
+    body: older
+      ? `This is an OLDER change than the one you just undid: ${KIND_LABEL[b.kind]}, ${n}, ${fmt(b.created_at)}. Titles changed since are left alone.`
+      : `${KIND_LABEL[b.kind]} · ${n} · ${fmt(b.created_at)}. Titles changed since are left alone.`,
+    older,
+  };
+}

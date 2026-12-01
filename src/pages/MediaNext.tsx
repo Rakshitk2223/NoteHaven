@@ -38,7 +38,9 @@ import { ImportSheet } from '@/components/media/wall/ImportSheet';
 import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
-import { latestUndoableBatch, undoBatch } from '@/lib/media-bulk';
+import { latestUndoableBatch, undoBatch, undoPrompt } from '@/lib/media-bulk';
+import { format } from 'date-fns';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { undoCategoryRename } from '@/lib/media-categories';
 import { watchLinked } from '@/lib/media-add';
 import {
@@ -191,11 +193,18 @@ export default function MediaNext() {
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
 
+  // The Undo confirm names the batch; an Undo earlier this session is remembered so an
+  // OLDER batch that surfaces next (an insert-only batch leaves no rows) is never undone silently.
+  const [confirmUndo, setConfirmUndo] = useState(false);
+  const lastUndoneAt = (() => { try { return sessionStorage.getItem('notehaven.lastUndoneAt'); } catch { return null; } })();
+  const prompt = bulk.data ? undoPrompt(bulk.data, lastUndoneAt, (iso) => format(new Date(iso), 'EEE d MMM, HH:mm')) : null;
+
   const undoLastBulk = async () => {
     const b = bulk.data;
     if (!b) return;
     try {
       const u = await undoBatch(b.batch_id);
+      try { sessionStorage.setItem('notehaven.lastUndoneAt', b.created_at); } catch { /* ignore */ }
       // A category rename: the category's own name goes back too.
       if (b.kind === 'category' && await undoCategoryRename(b.batch_id)) void queryClient.invalidateQueries({ queryKey: ['mediaCategories'] });
       for (const key of [WALL_KEY[0], 'mediaBulkLatest', 'mediaHistory']) void queryClient.invalidateQueries({ queryKey: [key] });
@@ -259,8 +268,8 @@ export default function MediaNext() {
         {ownSelected && (
           <DropdownMenuItem onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
         )}
-        <DropdownMenuItem disabled={!bulk.data} onSelect={() => void undoLastBulk()}>
-          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})` : 'No bulk change to undo'}
+        <DropdownMenuItem disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
+          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : 'No bulk change to undo'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild><Link to="/media/classic"><History className="h-4 w-4" /> Old media page</Link></DropdownMenuItem>
@@ -385,6 +394,18 @@ export default function MediaNext() {
         </section>
       </div>
 
+      <AlertDialog open={confirmUndo && !!prompt} onOpenChange={setConfirmUndo}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{prompt?.title}</AlertDialogTitle>
+            <AlertDialogDescription className={cn(prompt?.older && 'text-warning')}>{prompt?.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmUndo(false); void undoLastBulk(); }}>{prompt?.older ? 'Undo this older change' : 'Undo'}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <TitleSheet item={openItem} checking={checking} busy={openItem ? updatingIds.has(openItem.id) : false}
         onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink} />
       <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items}
