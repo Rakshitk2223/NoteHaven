@@ -189,3 +189,19 @@ export function positionText(
   if (field === 'current_episode' && showSeason && (p.current_episode ?? 0) > 0 && (p.current_season ?? 1) <= 1) return `S${p.current_season ?? 1} · E${p.current_episode}`;
   return text || 'Nothing logged';
 }
+
+/**
+ * What a category move does to his numbers, said BEFORE he confirms (pure). The
+ * numbers are never dropped: each lives in its own column (chapter; season +
+ * episode) and stays there; only what the counter shows changes. Null when the
+ * count type doesn't change.
+ */
+export function categoryMoveNote(item: Pick<MediaItem, 'type' | 'current_chapter' | 'current_season' | 'current_episode'>, to: string): string | null {
+  const from = kindOf(item.type), next = kindOf(to);
+  if (from === next) return null;
+  const ch = item.current_chapter ?? 0, ep = item.current_episode ?? 0, s = item.current_season ?? 1;
+  const mine = from === 'chapters' ? (ch > 0 ? `chapter ${ch}` : null) : from === 'episodes' ? (ep > 0 ? `S${s} · E${ep}` : null) : null;
+  const shows = next === 'chapters' ? `chapters${ch > 0 ? ` (Ch ${ch})` : ''}` : next === 'episodes' ? `seasons and episodes${ep > 0 ? ` (S${s} · E${ep})` : ''}` : 'watched / not watched';
+  const kept = mine ? `Your ${mine} is kept, not shown there; moving back shows it again.` : 'Nothing logged is lost.';
+  return `${to} counts ${shows}. ${kept}`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, canMarkWatched, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, suspectLink } from '@/components/media/wall/wall-view';
+import { barPercent, canMarkWatched, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -182,5 +182,21 @@ describe('a film: one button, Watched', () => {
     expect(posterControls(item({ type: 'Movie', status: 'Completed' }), 'wall')).toBeNull();
     expect(canMarkWatched(item({ type: 'Movie', status: 'Dropped' }))).toBe(false);
     expect(canMarkWatched(item({ type: 'Series', status: 'Watching' }))).toBe(false);
+  });
+});
+
+describe('changing category says what happens to his numbers first', () => {
+  it('same count type: nothing to say', () => {
+    expect(categoryMoveNote(item({ type: 'Manga', current_chapter: 40 }), 'Manhwa')).toBeNull();
+    expect(categoryMoveNote(item({ type: 'Anime', current_season: 2, current_episode: 5 }), 'Series')).toBeNull();
+  });
+  it('chapters → seasons: his chapter is kept, not shown; never dropped', () => {
+    expect(categoryMoveNote(item({ type: 'Manhwa', current_chapter: 40 }), 'Anime'))
+      .toBe('Anime counts seasons and episodes. Your chapter 40 is kept, not shown there; moving back shows it again.');
+  });
+  it('a show → a film; nothing logged → nothing lost', () => {
+    expect(categoryMoveNote(item({ type: 'Series', current_season: 2, current_episode: 5 }), 'Movie'))
+      .toBe('Movie counts watched / not watched. Your S2 · E5 is kept, not shown there; moving back shows it again.');
+    expect(categoryMoveNote(item({ type: 'Movie' }), 'Series')).toBe('Series counts seasons and episodes. Nothing logged is lost.');
   });
 });

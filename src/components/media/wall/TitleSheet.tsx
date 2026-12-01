@@ -8,7 +8,10 @@
 // casProgressWrite). Status is his own field, saved straight to his row.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, ImageIcon, Link2, Minus, MoreHorizontal, Pin, Play, Plus, RefreshCw, Unlink, Upload } from 'lucide-react';
+import { Check, ExternalLink, FolderInput, ImageIcon, Link2, Minus, MoreHorizontal, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
+import { removeAdded } from '@/lib/media-add';
+import { moveTitles } from '@/lib/media-category-move';
+import { typeNames } from '@/lib/media-types';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -30,7 +33,7 @@ import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } fr
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, canMarkWatched, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
+import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
@@ -92,7 +95,9 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   // The ⋯ menu: fix a wrong title by hand (cover, link).
   const [coverOpen, setCoverOpen] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
-  useEffect(() => { setEditing(false); setCoverOpen(false); setConfirmUnlink(false); }, [id]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moveTo, setMoveTo] = useState<string | null>(null);
+  useEffect(() => { setEditing(false); setCoverOpen(false); setConfirmUnlink(false); setConfirmDelete(false); setMoveTo(null); }, [id]);
   // Escape still closes the sheet while an Undo toast is up.
   useEffect(() => (id == null ? undefined : closeOnEscapeOverToasts(onClose)), [id, onClose]);
   useEffect(() => { setWalkFailed(false); return id == null ? undefined : watchWalkFailed(id, setWalkFailed); }, [id]);
@@ -167,6 +172,29 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     });
   };
 
+  /** Delete: the guarded delete the add flow uses; there is no undo (the confirm says so). */
+  const deleteTitle = async () => {
+    const name = item.title;
+    const ok = await removeAdded(item.id);
+    refreshLists();
+    if (!ok) { toast({ title: 'Couldn’t delete it', description: navigator.onLine === false ? 'You’re offline. Try again when you’re back.' : 'Nothing changed. Try again.', variant: 'destructive' }); return; }
+    toast({ title: 'Deleted', description: name });
+    onClose();
+  };
+
+  /** Change category: the journaled category writer (type only, guarded on the one he saw), with Undo. */
+  const changeCategory = async (to: string) => {
+    const from = item.type;
+    const out = await moveTitles([{ row: { id: item.id, title: item.title, type: from }, to }]).catch(() => null);
+    refreshLists();
+    void qc.invalidateQueries({ queryKey: ['mediaBulkLatest'] });
+    if (!out || !out.moved) { toast({ title: 'Couldn’t move it', description: out?.skipped ? 'It changed since.' : 'Nothing changed. Try again.', variant: 'destructive' }); return; }
+    toast({
+      title: `Moved to ${to}`, description: item.title,
+      action: <ToastAction altText="Undo" onClick={() => { void undoBatch(out.batchId).then(refreshLists).catch(() => toast({ title: 'Couldn’t undo', variant: 'destructive' })); }}>Undo</ToastAction>,
+    });
+  };
+
   /** A pinned cover can't be changed until it's unpinned (the Change cover dialog says so): one tap here. */
   const unpinCover = async () => {
     const res = await setCoverPinned(item.id, false);
@@ -212,7 +240,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">{item.type}</span>
+              <button type="button" onClick={() => setMoveTo(item.type)} aria-label={`Category ${item.type}. Change category`}
+                className="h-8 rounded-full border border-border bg-secondary px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{item.type}</button>
               <Select value={item.status} onValueChange={(v) => void setStatus(v)}>
                 <SelectTrigger aria-label="Status" className="h-8 w-auto gap-1.5 rounded-full border-primary/50 bg-primary/15 px-3 text-xs font-semibold"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -234,6 +263,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                   {linked && (
                     <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive" onSelect={() => setConfirmUnlink(true)}><Unlink className="h-4 w-4" /> Remove link</DropdownMenuItem>
                   )}
+                  <DropdownMenuItem className="min-h-11" onSelect={() => setMoveTo(item.type)}><FolderInput className="h-4 w-4" /> Change category…</DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive" onSelect={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Delete title…</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -393,6 +424,43 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {item.title} · {item.type}?</AlertDialogTitle>
+              <AlertDialogDescription>Its progress and history go too. This can’t be undone.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep it</AlertDialogCancel>
+              <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { setConfirmDelete(false); void deleteTitle(); }}>Delete</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <Dialog open={moveTo != null} onOpenChange={(o) => { if (!o) setMoveTo(null); }}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogTitle className="pr-12 text-xl font-bold text-foreground">Change category</DialogTitle>
+            <DialogDescription className="truncate text-sm text-muted-foreground">{item.title}</DialogDescription>
+            <div role="radiogroup" aria-label="Category" className="flex max-h-[45dvh] flex-col gap-1.5 overflow-y-auto">
+              {typeNames().map((n) => (
+                <button key={n} type="button" role="radio" aria-checked={moveTo === n} onClick={() => setMoveTo(n)}
+                  className={cn('flex h-11 items-center justify-between rounded-xl border px-4 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    moveTo === n ? 'border-primary/60 bg-primary/15 font-semibold text-foreground' : 'border-border bg-card text-muted-foreground hover:text-foreground')}>
+                  {n}{n === item.type && <span className="text-xs text-faint">now</span>}
+                </button>
+              ))}
+            </div>
+            {moveTo && moveTo !== item.type && categoryMoveNote(item, moveTo) && (
+              <p role="status" className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm text-foreground">{categoryMoveNote(item, moveTo)}</p>
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="h-12 flex-1" onClick={() => setMoveTo(null)}>Cancel</Button>
+              <Button type="button" className="h-12 flex-1" disabled={!moveTo || moveTo === item.type}
+                onClick={() => { const to = moveTo!; setMoveTo(null); void changeCategory(to); }}>Move</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
 
         {editing && (reading || watching) && (
           <PositionEditor title={item.title} mode={reading ? 'chapter' : 'episode'} at={item}
