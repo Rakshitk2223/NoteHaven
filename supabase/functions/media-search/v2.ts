@@ -1130,7 +1130,15 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
         const { match: _close, ...rest } = row;
         return { ...rest, exact: true };
       });
-      const ordered = [...marked.filter((c) => c.exact), ...marked.filter((c) => !c.exact)];
+      // Among exact rows, his text as the row's OWN title beats a match found
+      // only through an alias (a 2016 commercial listing the film's name as a
+      // synonym must not sit above the film itself).
+      const ownTitle = (c: FindCandidate) => relaxNorm(c.title) === relaxNorm(q);
+      const ordered = [
+        ...marked.filter((c) => c.exact && ownTitle(c)),
+        ...marked.filter((c) => c.exact && !ownTitle(c)),
+        ...marked.filter((c) => !c.exact),
+      ];
       out[leg] = { candidates: ordered, sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
     }
     // Each source once, for the status code: answered (even "nothing") or why not.

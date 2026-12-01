@@ -115,10 +115,13 @@ describe('find: exact titles first, and no second pass when one is already found
       { id: 502, title: { english: 'Your Name.' }, format: 'MOVIE', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
     ] });
     const r = await find(u.d as never, 'Your Name', ['anime'], 6);
-    // Both carry the typed name (one only as a synonym); the source's order breaks the tie.
+    // Both carry the typed name, one only as a synonym (the production case on v32):
+    // the row whose OWN title it is comes first, whatever the source's order.
     expect(r.legs.anime!.candidates.every((c) => c.exact === true)).toBe(true);
+    expect(r.legs.anime!.candidates.map((c) => c.source_id)).toEqual(['502', '501']);
+    resetFindCache();
     const r2 = await find(u.d as never, 'your name.', ['anime'], 6);
-    expect(r2.legs.anime!.candidates.map((c) => c.source_id)).toEqual(['501', '502']);
+    expect(r2.legs.anime!.candidates.map((c) => c.source_id)).toEqual(['502', '501']);
     const only = anilistStub({ anime: [
       { id: 501, title: { english: 'Mountain Spring Water Special' }, format: 'SPECIAL', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
       { id: 502, title: { english: 'Your Name.' }, format: 'MOVIE', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2016 } },
