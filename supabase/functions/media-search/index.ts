@@ -1,6 +1,7 @@
 // Optimized media search with parallel APIs and proper timeout handling
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { handleV2 } from './v2.ts';
+import { createSourceFetch } from './source-fetch.ts';
 import { hasAdultGenre, MU_EXCLUDE_GENRES } from './adult.ts';
 import { CACHE_COLUMNS, mergeCacheRows, STATUS_GUESS, type CacheRow } from './cache-merge.ts';
 import { COVER_BUCKET, copyCovers, coverCopyAllowed, MAX_ITEMS as MAX_COVER_ITEMS, type CopyDeps } from './cover-copy.ts';
@@ -915,72 +916,11 @@ function typeMatchScore(resultType: string, requested: string | null): number {
 }
 
 // ---------------------------------------------------------------------------
-// Per-source rate limiting + 429 handling
+// Per-source pacing, timeout, 429 handling and breaker: source-fetch.ts
 // ---------------------------------------------------------------------------
-//
-// The client sweeps the library with 5 concurrent workers, all of which hit the
-// same upstream API for a given media type. AniList's free tier is 1 request per
-// second, so five workers were running five times over the limit — and because
-// nothing inspected the status code, a 429 fell through the generic `!res.ok`
-// branch and was reported to the user as "no match". Titles looked missing from
-// the source when they had simply been throttled.
-//
-// Each source gets a minimum spacing between calls (serialised per isolate) and
-// one retry that honours Retry-After.
-
-/** Minimum ms between requests to each upstream. */
-const SOURCE_SPACING_MS: Record<string, number> = {
-  anilist: 2100,   // AniList runs at a reduced 30 req/min (live header, 2026-09-28): ≥2 s apart
-  jikan: 400,      // ~3 req/s and 60/min
-  mangadex: 250,
-  mangaupdates: 250,
-  tvmaze: 250,
-  tmdb: 60,        // generous, but do not hammer it
-  wikidata: 300,
-  fanart: 250,
-};
-
-const lastCallAt: Record<string, number> = {};
-/** The next free start time per source. Reserved synchronously, so calls made at the
- * same moment (a batch search) queue up `spacing` apart instead of firing together. */
-const nextSlotAt: Record<string, number> = {};
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-/** Wait for this source's next free slot (each caller gets its own, `spacing` apart). */
-async function paceSource(source: string): Promise<void> {
-  const spacing = SOURCE_SPACING_MS[source] ?? 200;
-  const now = Date.now();
-  const slot = Math.max(now, nextSlotAt[source] ?? 0, (lastCallAt[source] ?? 0) + spacing);
-  nextSlotAt[source] = slot + spacing;
-  if (slot > now) await sleep(slot - now);
-  lastCallAt[source] = Date.now();
-}
-
-/**
- * fetch() with per-source pacing and a single Retry-After-aware retry on 429.
- * Returns the Response either way — callers keep their existing !res.ok checks,
- * but now only see a 429 if the retry also failed.
- */
-async function pacedFetch(source: string, input: string, init?: RequestInit): Promise<Response> {
-  await paceSource(source);
-  let res = await fetch(input, init);
-
-  if (res.status === 429) {
-    const header = res.headers.get('Retry-After');
-    const headerMs = header ? Number(header) * 1000 : NaN;
-    // Cap the wait: an upstream asking for a minute would stall the whole sweep.
-    const backoff = Math.min(Number.isFinite(headerMs) ? headerMs : 2000, 5000);
-    console.warn(`${source}: 429, retrying in ${backoff}ms`);
-    await sleep(backoff);
-    lastCallAt[source] = Date.now();
-    nextSlotAt[source] = Math.max(nextSlotAt[source] ?? 0, Date.now() + (SOURCE_SPACING_MS[source] ?? 200));
-    res = await fetch(input, init);
-    if (res.status === 429) console.warn(`${source}: still rate-limited after retry`);
-  }
-
-  return res;
-}
+// Every upstream call (v2 actions and the legacy paths below) goes through this
+// one instance, so they share one queue and one breaker per source per isolate.
+const pacedFetch = createSourceFetch();
 
 // Polite delay between Jikan calls (Jikan rate-limits ~3 req/s).
 const jikanSleep = () => new Promise<void>((r) => setTimeout(r, 350));
@@ -1537,7 +1477,8 @@ Deno.serve(async (req) => {
 
     // Media v2 actions (search | detail). The legacy q= / source= /
     // batch paths below stay as they were: unlinked entries still use them.
-    const v2Deps = { supabase, pacedFetch, env: (k: string) => Deno.env.get(k) || '', cacheWrites: CACHE_WRITES };
+    // req.signal: when the caller goes away, its upstream calls stop too.
+    const v2Deps = { supabase, pacedFetch, env: (k: string) => Deno.env.get(k) || '', cacheWrites: CACHE_WRITES, signal: req.signal };
     const action = searchParams.get('action');
     if (action) {
       return await handleV2(action, new URL(req.url), corsHeaders, v2Deps);

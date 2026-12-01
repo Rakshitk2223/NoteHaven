@@ -9,6 +9,7 @@
 //   entries excluded at the source, MangaDex covers never hotlinked (null).
 
 import { hasAdultGenre, MU_EXCLUDE_GENRES } from './adult.ts';
+import { SourceDown, SourceTimeout } from './source-fetch.ts';
 
 type Json = Record<string, unknown>;
 // Upstream API payloads are untyped JSON with source-specific shapes; each
@@ -25,7 +26,21 @@ export interface V2Deps {
   env: (key: string) => string;
   /** false under `npm run edge:dev` (EDGE_CACHE_WRITES=0): never write media_source_meta. */
   cacheWrites?: boolean;
+  /** The incoming request's signal: when the caller goes away, upstream calls stop. */
+  signal?: AbortSignal;
+  /** Tests only: shorter budgets (ms) than the defaults below. */
+  budgets?: Partial<Record<'search' | 'batch' | 'detail', number>>;
 }
+
+// Whole-action time budgets. A source still running when its action's budget
+// ends is cut off (its calls are aborted) and reported as timed out; whatever
+// has arrived is returned. Each single call also has its own timeout
+// (SOURCE_TIMEOUT_MS, source-fetch.ts).
+export const SEARCH_BUDGET_MS = 6000;
+export const BATCH_BUDGET_MS = 20_000;  // 10 titles queue behind per-source pacing
+export const DETAIL_BUDGET_MS = 10_000; // AniList detail + the MangaUpdates cross-lookup
+/** After the budget aborts, how long a source gets to hand back what it already has. */
+const BUDGET_GRACE_MS = 250;
 
 type Source = 'anilist' | 'mangaupdates' | 'mangadex' | 'jikan' | 'tmdb' | 'tvmaze';
 type Status = 'ongoing' | 'completed' | 'hiatus' | 'cancelled' | 'upcoming' | null;
@@ -79,15 +94,32 @@ interface Detail extends Candidate {
 }
 
 type SourceState = 'ok' | 'empty' | 'error' | 'rate_limited' | 'unavailable';
+/**
+ * Why a source failed, beside its state. Timeouts are reported as
+ * state 'error' + reason 'timeout' (not a new state) because the deployed
+ * client's resolver only treats error / rate_limited / unavailable as "this
+ * source failed": a new state would let a timed-out title be settled as "not found".
+ */
+type SourceReason = 'timeout' | 'breaker_open';
+interface SourceResult { source: Source; state: SourceState; count: number; reason?: SourceReason; retry_after?: number }
 
-class RateLimited extends Error {}
+class RateLimited extends Error {
+  constructor(source: string, readonly retryAfterSec: number | null = null) { super(source); }
+}
 class Unavailable extends Error {}
+/** The action's time budget ran out before this source answered. */
+class BudgetExceeded extends Error {
+  constructor() { super('budget exceeded'); this.name = 'BudgetExceeded'; }
+}
 
+// Jikan is out of search (2026-12-01): it accepted connections and never
+// answered (~130 s), and every anime and manga search waited for it. It stays
+// as a detail source for titles already linked to it.
 const SOURCES_FOR: Record<TType, Source[]> = {
   manhwa: ['anilist', 'mangaupdates', 'mangadex'],
   manhua: ['mangaupdates', 'anilist', 'mangadex'],
-  manga: ['anilist', 'jikan', 'mangaupdates'],
-  anime: ['anilist', 'jikan'],
+  manga: ['anilist', 'mangaupdates', 'mangadex'],
+  anime: ['anilist'],
   series: ['tmdb', 'tvmaze'],
   kdrama: ['tmdb', 'tvmaze'],
   jdrama: ['tmdb', 'tvmaze'],
@@ -185,7 +217,10 @@ const normTitle = (s: string | null | undefined) => (s || '')
 // ---------------------------------------------------------------------------
 
 async function ok(res: Response, source: Source): Promise<Json | Json[]> {
-  if (res.status === 429) throw new RateLimited(source);
+  if (res.status === 429) {
+    const s = Number(res.headers.get('Retry-After'));
+    throw new RateLimited(source, Number.isFinite(s) && s > 0 ? Math.ceil(s) : null);
+  }
   if (res.status === 404) return {};
   if (!res.ok) throw new Error(`${source} HTTP ${res.status}`);
   return await res.json();
@@ -463,22 +498,85 @@ async function searchOne(d: V2Deps, source: Source, q: string, type: TType, limi
   }
 }
 
+// ---------------------------------------------------------------------------
+// Time budgets
+// ---------------------------------------------------------------------------
+
+/**
+ * Run `fn` with deps whose every upstream call carries one signal that aborts
+ * when the budget ends or the caller goes away. The timer is always cleared.
+ */
+async function withBudget<T>(d: V2Deps, ms: number, fn: (dd: V2Deps, signal: AbortSignal) => Promise<T>): Promise<T> {
+  const budget = new AbortController();
+  const timer = setTimeout(() => budget.abort(new BudgetExceeded()), ms);
+  const signal = d.signal ? AbortSignal.any([d.signal, budget.signal]) : budget.signal;
+  const dd: V2Deps = {
+    ...d,
+    signal,
+    pacedFetch: (source, input, init) =>
+      d.pacedFetch(source, input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
+  };
+  try {
+    return await fn(dd, signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * `p`, or a rejection once `signal` has aborted and BUDGET_GRACE_MS has passed.
+ * Belt and braces: every call already aborts on the signal, but this keeps the
+ * promise from outliving the budget whatever a source adapter does.
+ */
+function deadline<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => { t = setTimeout(() => reject(signal.reason ?? new BudgetExceeded()), BUDGET_GRACE_MS); };
+    if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
+    const done = () => { clearTimeout(t); signal.removeEventListener('abort', onAbort); };
+    p.then((v) => { done(); resolve(v); }, (e) => { done(); reject(e); });
+  });
+}
+
+const isAbort = (e: unknown) => e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
+
+/** One source's outcome for the response's `sources` list. */
+function sourceResult(source: Source, r: { ok: true; value: Candidate[] } | { ok: false; error: unknown }): SourceResult {
+  if (r.ok) return { source, state: r.value.length ? 'ok' : 'empty', count: r.value.length };
+  const e = r.error;
+  if (e instanceof RateLimited) return { source, state: 'rate_limited', count: 0, ...(e.retryAfterSec ? { retry_after: e.retryAfterSec } : {}) };
+  if (e instanceof Unavailable) return { source, state: 'unavailable', count: 0 };
+  if (e instanceof SourceDown) return { source, state: 'unavailable', count: 0, reason: 'breaker_open' };
+  if (e instanceof SourceTimeout || e instanceof BudgetExceeded || isAbort(e)) return { source, state: 'error', count: 0, reason: 'timeout' };
+  console.error(`search ${source} failed:`, e instanceof Error ? e.message : e);
+  return { source, state: 'error', count: 0 };
+}
+
+/**
+ * The HTTP status for a search: 200 when any source answered (even "nothing
+ * found"), 429 + Retry-After when every source was rate-limited, 503 when none
+ * answered for any other reason. Per-source detail stays in the body either way.
+ */
+export function searchStatus(sources: SourceResult[]): { status: number; retryAfter?: number } {
+  if (sources.some((s) => s.state === 'ok' || s.state === 'empty')) return { status: 200 };
+  if (sources.length && sources.every((s) => s.state === 'rate_limited')) {
+    const asked = Math.max(...sources.map((s) => s.retry_after ?? 30));
+    return { status: 429, retryAfter: Math.min(Math.max(asked, 1), 120) };
+  }
+  return { status: 503 };
+}
+
 export async function searchAll(d: V2Deps, q: string, type: TType, limit: number) {
   const sources = SOURCES_FOR[type];
-  const settled = await Promise.allSettled(sources.map((s) => searchOne(d, s, q, type, limit)));
-  const candidates: Candidate[] = [];
-  const states = settled.map((r, i) => {
-    const source = sources[i];
-    if (r.status === 'fulfilled') {
-      candidates.push(...r.value);
-      return { source, state: (r.value.length ? 'ok' : 'empty') as SourceState, count: r.value.length };
-    }
-    const e = r.reason;
-    const state: SourceState = e instanceof RateLimited ? 'rate_limited' : e instanceof Unavailable ? 'unavailable' : 'error';
-    if (state === 'error') console.error(`search ${source} failed:`, e instanceof Error ? e.message : e);
-    return { source, state, count: 0 };
+  return withBudget(d, d.budgets?.search ?? SEARCH_BUDGET_MS, async (dd, signal) => {
+    const settled = await Promise.all(sources.map((s) => settle(deadline(searchOne(dd, s, q, type, limit), signal))));
+    const candidates: Candidate[] = [];
+    const states = settled.map((r, i) => {
+      if (r.ok) candidates.push(...r.value);
+      return sourceResult(sources[i], r);
+    });
+    return { candidates, sources: states };
   });
-  return { candidates, sources: states };
 }
 
 // ---------------------------------------------------------------------------
@@ -527,38 +625,34 @@ async function aniListMany(d: V2Deps, items: Array<{ q: string; type: TType }>, 
   return items.map((_, i) => ((data?.data?.[`a${i}`]?.media || []) as Json[]).map(anilistCandidate).filter((c) => c.title));
 }
 
-type Settled = { ok: true; value: Candidate[] } | { ok: false; error: unknown };
-const settle = (p: Promise<Candidate[]>): Promise<Settled> => p.then((value) => ({ ok: true as const, value }), (error) => ({ ok: false as const, error }));
+type Settled<T = Candidate[]> = { ok: true; value: T } | { ok: false; error: unknown };
+const settle = <T>(p: Promise<T>): Promise<Settled<T>> => p.then((value) => ({ ok: true as const, value }), (error) => ({ ok: false as const, error }));
 
 /** Per title, exactly what action=search returns: { candidates, sources }. */
 export async function searchBatch(d: V2Deps, items: Array<{ q: string; type: TType }>, limit: number) {
   const bySource = new Map<Source, number[]>();
   items.forEach((it, i) => { for (const s of SOURCES_FOR[it.type]) bySource.set(s, [...(bySource.get(s) ?? []), i]); });
   const got = items.map(() => new Map<Source, Settled>());
-  await Promise.all([...bySource.entries()].map(async ([source, idx]) => {
-    if (source === 'anilist') {
-      try {
-        const all = await aniListMany(d, idx.map((i) => items[i]), limit);
-        idx.forEach((i, k) => got[i].set(source, { ok: true, value: all[k] ?? [] }));
-      } catch (error) {
-        idx.forEach((i) => got[i].set(source, { ok: false, error }));
+  await withBudget(d, d.budgets?.batch ?? BATCH_BUDGET_MS, async (dd, signal) => {
+    await Promise.all([...bySource.entries()].map(async ([source, idx]) => {
+      if (source === 'anilist') {
+        const r = await settle(deadline(aniListMany(dd, idx.map((i) => items[i]), limit), signal));
+        idx.forEach((i, k) => got[i].set(source, r.ok ? { ok: true, value: r.value[k] ?? [] } : r));
+        return;
       }
-      return;
-    }
-    // One search per title, all at once: pacedFetch hands each call its own slot, `spacing` apart.
-    // MangaUpdates looks up only its top hit in a batch (2 calls a title, not 4).
-    await Promise.all(idx.map((i) =>
-      settle(searchOne(d, source, items[i].q, items[i].type, limit, { muEnrich: 1 })).then((r) => { got[i].set(source, r); })));
-  }));
+      // One search per title, all at once: pacedFetch hands each call its own slot, `spacing` apart.
+      // MangaUpdates looks up only its top hit in a batch (2 calls a title, not 4).
+      await Promise.all(idx.map((i) =>
+        settle(deadline(searchOne(dd, source, items[i].q, items[i].type, limit, { muEnrich: 1 }), signal))
+          .then((r) => { got[i].set(source, r); })));
+    }));
+  });
   return items.map((it, i) => {
     const candidates: Candidate[] = [];
     const sources = SOURCES_FOR[it.type].map((source) => {
-      const r = got[i].get(source);
-      if (r?.ok) { candidates.push(...r.value); return { source, state: (r.value.length ? 'ok' : 'empty') as SourceState, count: r.value.length }; }
-      const e = r?.error;
-      const state: SourceState = e instanceof RateLimited ? 'rate_limited' : e instanceof Unavailable ? 'unavailable' : 'error';
-      if (state === 'error') console.error(`search ${source} failed:`, e instanceof Error ? e.message : e);
-      return { source, state, count: 0 };
+      const r = got[i].get(source) ?? { ok: false as const, error: new BudgetExceeded() };
+      if (r.ok) candidates.push(...r.value);
+      return sourceResult(source, r);
     });
     return { query: it.q, type: it.type, candidates, sources };
   });
@@ -830,8 +924,8 @@ const ID_RE: Record<Source, RegExp> = {
   mangadex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
 };
 
-const json = (body: unknown, cors: Record<string, string>, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+const json = (body: unknown, cors: Record<string, string>, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', ...extra } });
 
 const asType = (t: string | null): TType | null => {
   const x = (t || '').toLowerCase() as TType;
@@ -850,7 +944,12 @@ export async function handleV2(
     if (!q || !type) return json({ action, error: 'q and a valid type are required' }, cors, 400);
     const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '8', 10) || 8, 1), 10);
     const { candidates, sources } = await searchAll(d, q, type, limit);
-    return json({ action, query: q, type, candidates, sources }, cors);
+    const { status, retryAfter } = searchStatus(sources);
+    // Retry-After isn't a CORS-safelisted header: expose it, and put it in the body too.
+    const extra: Record<string, string> = retryAfter
+      ? { 'Retry-After': String(retryAfter), 'Access-Control-Expose-Headers': 'Retry-After' }
+      : {};
+    return json({ action, query: q, type, candidates, sources, ...(retryAfter ? { retry_after: retryAfter } : {}) }, cors, status, extra);
   }
 
   // GET ?action=search_batch&items=[{"q","type"},…]&limit — up to 10 titles, one AniList request.
@@ -868,6 +967,8 @@ export async function handleV2(
       items.push({ q, type });
     }
     const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '5', 10) || 5, 1), 10);
+    // Always 200: per-title states carry the failures. A non-2xx here makes the
+    // deployed client fall back to ten single searches, which is the opposite of easing off.
     return json({ action, results: await searchBatch(d, items, limit) }, cors);
   }
 
@@ -878,8 +979,11 @@ export async function handleV2(
     if (!SOURCE_SET.has(source) || !ID_RE[source].test(id) || !type) {
       return json({ action, error: 'source, a valid id for it, and type are required' }, cors, 400);
     }
+    // Stays 200 with an error code (the deployed client reads `detail: null` as
+    // "try later"); the budget and per-call timeouts are what changed.
     try {
-      const detail = await detailOne(d, source, id, type);
+      const detail = await withBudget(d, d.budgets?.detail ?? DETAIL_BUDGET_MS,
+        (dd, signal) => deadline(detailOne(dd, source, id, type), signal));
       if (!detail) return json({ action, detail: null, error: 'not_found' }, cors);
       if (d.cacheWrites !== false) {
         const { error } = await d.supabase.from('media_source_meta').upsert(metaRow(detail), { onConflict: 'source,source_id' });
@@ -887,9 +991,9 @@ export async function handleV2(
       }
       return json({ action, detail }, cors);
     } catch (e) {
-      const code = e instanceof RateLimited ? 'rate_limited' : e instanceof Unavailable ? 'unavailable' : 'error';
-      if (code === 'error') console.error(`detail ${source}/${id} failed:`, e instanceof Error ? e.message : e);
-      return json({ action, detail: null, error: code }, cors);
+      const r = sourceResult(source, { ok: false, error: e });
+      const code = r.state === 'rate_limited' ? 'rate_limited' : r.state === 'unavailable' ? 'unavailable' : 'error';
+      return json({ action, detail: null, error: code, ...(r.reason ? { reason: r.reason } : {}) }, cors);
     }
   }
 
