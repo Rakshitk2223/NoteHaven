@@ -57,6 +57,7 @@ const supabase = createClient(supabaseUrl, (serviceKey || anonKey)!, {
 const USER_SCOPED = new Set([
   'media_tracker', 'media_tags', 'media_progress_log',
   'media_import_map', 'media_link_proposals', 'media_bulk_journal', 'media_cover_copies',
+  'media_source_meta', // signed-in read only: the anon key sees nothing
 ]);
 
 // Everything that would be painful or impossible to reconstruct.
@@ -70,6 +71,9 @@ const TABLES = [
   'media_import_map', 'media_link_proposals', 'media_bulk_journal',
   // Migration 30: the cover-copy log (where each stored cover came from).
   'media_cover_copies',
+  // Migration 28: what the sources know about each linked title. Rebuildable by
+  // id, but only at the sources' pace (one call a title), so it is kept too.
+  'media_source_meta',
 ] as const;
 
 // Migration-29 tables don't exist until he pastes 29, and that's "not set up
@@ -210,6 +214,14 @@ Append-only rows (\`media_id\` → \`media_tracker.id\`, from → to, \`created_
 Keep \`created_at\`: it is the History. Remap \`media_id\` to the restored
 tracker ids and drop rows whose title wasn't restored (\`media_id\` is NOT NULL).
 Never delete or rewrite live rows; Undo entries are their own \`kind = 'undo'\` rows.
+
+## media_source_meta (safe to restore wholesale)
+
+What the sources know about each linked title, keyed \`(source, source_id)\`; no
+\`user_id\`. The edge function refills it by id (\`action=detail\`) as the update
+pass runs, so restoring only skips that wait: insert with
+\`ON CONFLICT (source, source_id) DO NOTHING\`, in the SQL editor (the app has no
+write access to this table).
 
 ## Verifying this backup
 
