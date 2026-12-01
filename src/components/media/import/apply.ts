@@ -37,7 +37,9 @@ export interface ApplyOutcome {
 }
 
 // Rows written before their journal entry lands: a small crash window (iOS can
-// kill a backgrounded tab mid-chunk).
+// kill a backgrounded tab mid-chunk). The rows of one chunk are written side by
+// side (they're different titles), then journaled together: a weekly import is
+// round trips, not work, so this is what makes it quick.
 const CHUNK = 5;
 
 type Guarded = {
@@ -193,7 +195,13 @@ async function upsertMap(writes: ImportMapWrite[], userId: string): Promise<numb
  * Apply the ticked plan. `plan` must already include his "Needs a match" picks
  * (re-planned with them as import-map entries); `rows` is the snapshot it was built from.
  */
-export async function applyImport(plan: ImportPlan, sel: ImportSelection, rows: PlanTrackerRow[]): Promise<ApplyOutcome> {
+export async function applyImport(
+  plan: ImportPlan,
+  sel: ImportSelection,
+  rows: PlanTrackerRow[],
+  /** Keys saved whatever their row writes (the weekly path's tie picks). */
+  alwaysMap: ImportMapWrite[] = [],
+): Promise<ApplyOutcome> {
   const { data: { session } } = await supabase.auth.getSession();
   const userId = session?.user?.id;
   if (!userId) throw new Error('Not signed in');
@@ -227,8 +235,10 @@ export async function applyImport(plan: ImportPlan, sel: ImportSelection, rows: 
 
   for (let i = 0; i < todo.length; i += CHUNK) {
     const entries: JournalEntry[] = [];
-    for (const r of todo.slice(i, i + CHUNK)) {
-      const res = await applyRow(r, snap.get(r.media_id), sel, userId, batchId);
+    const chunk = todo.slice(i, i + CHUNK);
+    const results = await Promise.all(chunk.map((r) => applyRow(r, snap.get(r.media_id), sel, userId, batchId)));
+    for (const [j, r] of chunk.entries()) {
+      const res = results[j];
       out.skipped += res.skipped;
       // Journal whatever landed, even when a later part of the row failed.
       if (res.entry) { entries.push(res.entry); if (!res.error) out.updated += 1; }
@@ -243,7 +253,7 @@ export async function applyImport(plan: ImportPlan, sel: ImportSelection, rows: 
   const adds = plan.notInNoteHaven.filter((n) => sel.adds.get(n.reader.origin_key));
   for (let i = 0; i < adds.length; i += CHUNK) {
     const entries: JournalEntry[] = [];
-    for (const n of adds.slice(i, i + CHUNK)) {
+    await Promise.all(adds.slice(i, i + CHUNK).map(async (n) => {
       const now = new Date().toISOString();
       const row = {
         user_id: userId,
@@ -257,7 +267,7 @@ export async function applyImport(plan: ImportPlan, sel: ImportSelection, rows: 
         ...(n.reader.last_read_at ? { last_activity_at: n.reader.last_read_at } : {}),
       };
       const { data, error } = await supabase.from('media_tracker').insert([row as never]).select('id').single();
-      if (error || !data) { out.failed += 1; continue; }
+      if (error || !data) { out.failed += 1; return; }
       const id = (data as { id: number }).id;
       // Undo removes it only while it's exactly as added: not rated, pinned, linked
       // or covered since (media-bulk also refuses if it has tags).
@@ -270,10 +280,11 @@ export async function applyImport(plan: ImportPlan, sel: ImportSelection, rows: 
       });
       out.added += 1;
       mapWrites.push({ origin_key: n.reader.origin_key, media_id: id, reader_cover: n.reader.thumbnail_url });
-    }
+    }));
     if (!(await flush(entries))) return out;
   }
 
-  out.mapNotSaved = await upsertMap(mapWrites, userId);
+  const seen = new Set(mapWrites.map((w) => w.origin_key));
+  out.mapNotSaved = await upsertMap([...mapWrites, ...alwaysMap.filter((w) => !seen.has(w.origin_key))], userId);
   return out;
 }

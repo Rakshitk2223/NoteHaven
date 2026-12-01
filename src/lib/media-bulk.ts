@@ -59,6 +59,20 @@ export const hasGuard = (after: Record<string, unknown>): boolean =>
 
 export const newBatchId = (): string => crypto.randomUUID();
 
+/**
+ * Can this session write the journal right now? The weekly import's safeguard
+ * instead of a manual export: no journal, no apply (every change it makes must
+ * have its Undo). A cheap read of his own rows; false on any error.
+ */
+export async function journalReachable(): Promise<boolean> {
+  try {
+    const { error } = await supabase.from('media_bulk_journal' as never).select('id').limit(1);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 /** Record a bulk change. Throws on failure: a change that can't be undone must not be reported as done. */
 export async function writeJournal(batchId: string, kind: BulkKind, entries: JournalEntry[]): Promise<void> {
   const unguarded = entries.filter((e) => !hasGuard(e.after));

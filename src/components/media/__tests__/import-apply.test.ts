@@ -13,6 +13,18 @@ let failUpdate: ((patch: Row) => boolean) | null = null;
 const mediaTags: Row[] = [];
 let nextId = 100;
 
+// Optional per-request latency (the timing test), with a count of requests and
+// the most in flight at once. 0 = answer at once (every other test).
+let latencyMs = 0;
+const traffic = { requests: 0, inFlight: 0, maxInFlight: 0 };
+function later<T>(v: T): Promise<T> {
+  traffic.requests += 1;
+  if (!latencyMs) return Promise.resolve(v);
+  traffic.inFlight += 1;
+  traffic.maxInFlight = Math.max(traffic.maxInFlight, traffic.inFlight);
+  return new Promise((r) => setTimeout(() => { traffic.inFlight -= 1; r(v); }, latencyMs));
+}
+
 function builder(table: string) {
   const q = {
     _op: 'select' as 'select' | 'update' | 'delete' | 'insert',
@@ -23,15 +35,15 @@ function builder(table: string) {
     update(p: Row) { q._op = 'update'; q._patch = p; return q; },
     delete() { q._op = 'delete'; return q; },
     insert(rows: Row[]) {
-      if (table === 'media_progress_log') { logs.push(...rows); return Promise.resolve({ error: null }); }
+      if (table === 'media_progress_log') { logs.push(...rows); return later({ error: null }); }
       if (table === 'media_bulk_journal') {
-        if (failJournal) return Promise.resolve({ error: { message: 'journal down' } });
+        if (failJournal) return later({ error: { message: 'journal down' } });
         journal.push(...rows.map((r, i) => ({ id: journal.length + i + 1, undone_at: null, ...r })));
-        return Promise.resolve({ error: null });
+        return later({ error: null });
       }
       q._op = 'insert'; q._rows = rows; return q;
     },
-    upsert(rows: Row[]) { if (failMap) return Promise.resolve({ error: { message: 'map down' } }); importMap.push(...rows); return Promise.resolve({ error: null }); },
+    upsert(rows: Row[]) { if (failMap) return later({ error: { message: 'map down' } }); importMap.push(...rows); return later({ error: null }); },
     eq(c: string, v: unknown) { q._filters.push(['eq', c, v]); return q; },
     is(c: string, v: unknown) { q._filters.push(['is', c, v]); return q; },
     in(c: string, v: unknown[]) { q._in = [c, v]; return q.run(); },
@@ -39,34 +51,34 @@ function builder(table: string) {
     range() { return q.run(); },
     maybeSingle() {
       const id = Number(q._filters.find(([, c]) => c === 'id')?.[2]);
-      return Promise.resolve({ data: tracker.get(id) ?? null, error: null });
+      return later({ data: tracker.get(id) ?? null, error: null });
     },
     single() {
       // The table's defaults, as Postgres fills them on insert.
       const r = { id: nextId++, rating: null, cover_image: null, cover_pinned: false, link_status: 'unlinked', ...q._rows[0] };
       tracker.set(r.id as number, r);
-      return Promise.resolve({ data: { id: r.id }, error: null });
+      return later({ data: { id: r.id }, error: null });
     },
     select() {
       if (table === 'media_tags') {
         const res = () => ({ count: mediaTags.filter((t) => q.matches(t)).length, error: null });
-        return { eq: (c: string, v: unknown) => { q._filters.push(['eq', c, v]); return Promise.resolve(res()); } };
+        return { eq: (c: string, v: unknown) => { q._filters.push(['eq', c, v]); return later(res()); } };
       }
       return q._op === 'select' || q._op === 'insert' ? q : q.run();
     },
     matches(r: Row) { return q._filters.every(([op, c, v]) => (op === 'is' ? (r[c] ?? null) === v : r[c] === v)); },
     run() {
       if (table === 'media_bulk_journal') {
-        if (q._op === 'update' && q._in) { for (const r of journal) if ((q._in[1] as number[]).includes(r.id as number)) Object.assign(r, q._patch); return Promise.resolve({ error: null }); }
-        return Promise.resolve({ data: journal.filter((r) => q.matches(r)), error: null });
+        if (q._op === 'update' && q._in) { for (const r of journal) if ((q._in[1] as number[]).includes(r.id as number)) Object.assign(r, q._patch); return later({ error: null }); }
+        return later({ data: journal.filter((r) => q.matches(r)), error: null });
       }
-      if (q._op === 'update' && failUpdate?.(q._patch!)) return Promise.resolve({ data: null, error: { message: 'network' } });
+      if (q._op === 'update' && failUpdate?.(q._patch!)) return later({ data: null, error: { message: 'network' } });
       const hit = [...tracker.values()].filter((r) => q.matches(r));
       for (const r of hit) {
         if (q._op === 'update') tracker.set(r.id as number, { ...r, ...q._patch });
         if (q._op === 'delete') tracker.delete(r.id as number);
       }
-      return Promise.resolve({ data: hit.map((r) => ({ id: r.id })), error: null });
+      return later({ data: hit.map((r) => ({ id: r.id })), error: null });
     },
   };
   return q;
@@ -99,6 +111,8 @@ vi.mock('@/integrations/supabase/client', () => ({
 const { applyImport } = await import('../import/apply');
 const { initialSelection } = await import('../import/selection');
 const { undoBatch } = await import('@/lib/media-bulk');
+const { applyWeekly } = await import('../import/weekly-apply');
+const { planWeekly, summarizeWeekly, NO_SHELF } = await import('@/lib/tachimanga/weekly');
 
 const reader = (key: string, over: Partial<ReaderTitle> = {}): ReaderTitle => ({
   origin_key: key.padEnd(64, '0'), title: '[audit] New', alt: [], source_name: 'Src', source_lang: 'ko', nsfw: false,
@@ -119,7 +133,7 @@ const plan = (over: Partial<ImportPlan> = {}): ImportPlan => ({
 });
 const put = (s: PlanTrackerRow) => tracker.set(s.id, { ...s, user_id: 'u', current_season: null, current_episode: null });
 
-beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; importMap.length = 0; mediaTags.length = 0; coverCalls.length = 0; copyTo = null; failJournal = false; failMap = false; failUpdate = null; });
+beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; importMap.length = 0; mediaTags.length = 0; coverCalls.length = 0; copyTo = null; failJournal = false; failMap = false; failUpdate = null; latencyMs = 0; Object.assign(traffic, { requests: 0, inFlight: 0, maxInFlight: 0 }); });
 
 describe('applyImport', () => {
   it('moves progress forward with the reader latest in the same write, journals it, logs History and maps the key', async () => {
@@ -293,5 +307,88 @@ describe('applyImport', () => {
     await applyImport(p, initialSelection(p), [s1]);
     expect(coverCalls[0].changes[0]).toMatchObject({ url: copyTo, origin: 'reader' });
     expect(tracker.get(1)!.cover_image).toBe(copyTo);
+  });
+});
+
+
+// ---- the weekly path, against the same stub -------------------------------------
+describe('applyWeekly', () => {
+  const SHELF = { id: 1, name: '[audit] Shelf', order: 1 };
+  const rules = { [SHELF.name]: { kind: 'category' as const, category: 'Manhwa' }, [NO_SHELF]: { kind: 'category' as const, category: 'Manga' } };
+  /** n matched titles one chapter behind the reader (by import-map key), plus m new ones. */
+  function scenario(n: number, m: number) {
+    const rows: PlanTrackerRow[] = [];
+    const map: Array<{ origin_key: string; media_id: number; reader_cover: string | null }> = [];
+    const titles: ReaderTitle[] = [];
+    for (let i = 0; i < n; i++) {
+      const s = snap(i + 1, { title: `[audit] Matched ${i}`, current_chapter: 10, reader_latest_chapter: 12, platform: 'Src' });
+      rows.push(s); put(s);
+      map.push({ origin_key: `m${i}x`.padEnd(64, '0'), media_id: i + 1, reader_cover: null });
+      titles.push(reader(`m${i}x`, { title: `[audit] Matched ${i}`, read_max: 11, latest_max: 12, categories: [SHELF] }));
+    }
+    for (let j = 0; j < m; j++) titles.push(reader(`n${j}x`, { title: `[audit] Qx${j} new ${j * 7919}`, read_max: j % 2 ? 4 : null, categories: j % 3 ? [SHELF] : [] }));
+    return { rows, map, titles };
+  }
+
+  it('does exactly what the summary said: updated and added counts match, all journaled, Undo takes it back', async () => {
+    const { rows, map, titles } = scenario(7, 3);
+    const w = planWeekly({ titles, rows, map, rules });
+    const before = summarizeWeekly(w);
+    expect(before).toMatchObject({ updated: 7, new: 3, skipped: 0 });
+    const r = await applyWeekly(w, rows, { preflight: async () => true });
+    if (r.ok === false) throw new Error(r.reason);
+    expect(r.summary).toEqual(before);
+    expect(r.outcome).toMatchObject({ updated: before.updated, added: before.new, failed: 0, skipped: 0, stoppedEarly: false });
+    expect([...tracker.values()].filter((t) => (t.id as number) <= 7).every((t) => t.current_chapter === 11)).toBe(true);
+    const added = [...tracker.values()].filter((t) => (t.id as number) >= 100);
+    expect(added.map((t) => t.type).sort()).toEqual(['Manga', 'Manhwa', 'Manhwa']);
+    expect(journal.reduce((n, j) => n + ((j.entries as unknown[] | undefined)?.length ?? 1), 0)).toBeGreaterThan(0);
+    const u = await undoBatch(r.outcome.batchId);
+    expect(u.restored + u.removed).toBe(10);
+    expect([...tracker.values()].filter((t) => (t.id as number) <= 7).every((t) => t.current_chapter === 10)).toBe(true);
+  });
+
+  it('refuses before writing anything when the journal can’t be reached', async () => {
+    const { rows, map, titles } = scenario(2, 1);
+    const r = await applyWeekly(planWeekly({ titles, rows, map, rules }), rows, { preflight: async () => false });
+    expect(r).toEqual({ ok: false, reason: 'journal-unreachable' });
+    expect(traffic.requests).toBe(0);
+    expect([...tracker.values()].every((t) => t.current_chapter === 10)).toBe(true);
+  });
+
+  it('asks once before adding more than the big-add line, and does nothing when there’s nothing to do', async () => {
+    const big = scenario(0, 51);
+    expect(await applyWeekly(planWeekly({ ...big, rules }), [], { preflight: async () => true })).toEqual({ ok: false, reason: 'needs-confirm' });
+    const r = await applyWeekly(planWeekly({ ...big, rules }), [], { preflight: async () => true, confirmBigAdd: true });
+    expect(r.ok && r.outcome.added).toBe(51);
+    const same = scenario(1, 0);
+    tracker.set(1, { ...tracker.get(1)!, current_chapter: 11 });
+    same.rows[0].current_chapter = 11;
+    expect(await applyWeekly(planWeekly({ ...same, rules }), same.rows, { preflight: async () => true })).toEqual({ ok: false, reason: 'nothing-to-do' });
+  });
+
+  it('a tie pick is remembered as an import-map key even when its row writes nothing', async () => {
+    const s = snap(1, { title: '[audit] Twin Alpha', current_chapter: 8, reader_latest_chapter: 12, platform: 'Src' });
+    const t = snap(2, { title: '[audit] Twin Alphas', current_chapter: 3, reader_latest_chapter: 12, platform: 'Src' });
+    put(s); put(t);
+    const tie = reader('tie', { title: '[audit] Twin Alph', read_max: 8, latest_max: 12, categories: [SHELF] });
+    const w = planWeekly({ titles: [tie, reader('other', { title: '[audit] Zz Unrelated 99', categories: [SHELF] })], rows: [s, t], map: [], rules, picks: new Map([[tie.origin_key, 1]]) });
+    const r = await applyWeekly(w, [s, t], { preflight: async () => true });
+    expect(r.ok).toBe(true);
+    expect(importMap.some((m) => m.origin_key === tie.origin_key && m.media_id === 1)).toBe(true);
+  });
+
+  it('timing: a 40-title week, chunks written side by side (measured against a stub with latency)', async () => {
+    const { rows, map, titles } = scenario(40, 0);
+    latencyMs = 20;
+    const t0 = Date.now();
+    const r = await applyWeekly(planWeekly({ titles, rows, map, rules }), rows, { preflight: async () => true });
+    const ms = Date.now() - t0;
+    expect(r.ok && r.outcome.updated).toBe(40);
+    // Round trips on the critical path vs all requests: the serial version waited on every one.
+    const depth = Math.round(ms / latencyMs);
+    console.info(`[timing] 40 titles: ${traffic.requests} requests, ~${depth} sequential round trips (${ms} ms at ${latencyMs} ms each), max ${traffic.maxInFlight} in flight`);
+    expect(traffic.maxInFlight).toBeGreaterThanOrEqual(5);
+    expect(depth).toBeLessThan(traffic.requests / 2);
   });
 });

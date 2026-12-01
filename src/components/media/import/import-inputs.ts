@@ -8,6 +8,7 @@ import type {
   CategoryMap, ImportPlan, PlanImportMapRow, PlanOptions, PlanTrackerRow, ReaderTitle,
 } from '@/lib/tachimanga/types';
 import { readingTypeNames } from '@/lib/media-types';
+import type { ShelfRule, ShelfRules, TieMemory } from '@/lib/tachimanga/weekly';
 
 const PAGE = 1000;
 
@@ -122,4 +123,51 @@ export async function loadFullExport(): Promise<FullExport | null> {
   } catch {
     return null;
   }
+}
+
+// ---- the weekly path: shelf rules and tie answers (device-only) ----------------------
+// Shelf NAMES are private: these live in this browser's localStorage only.
+// The old category → status map above stays as it is for the old dialog; the
+// weekly path doesn't set status from shelves.
+const SHELF_RULES_KEY = 'mediaImportShelfRules:v1';
+const TIE_MEMORY_KEY = 'mediaImportTies:v1';
+
+const readJson = (key: string): Record<string, unknown> => {
+  try {
+    const raw = localStorage.getItem(key);
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+};
+const writeJson = (key: string, v: Record<string, unknown>) => {
+  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode / quota: not remembered */ }
+};
+
+/** His shelf rules; malformed entries are dropped (the shelf is simply asked again). */
+export function readShelfRules(): ShelfRules {
+  const out: ShelfRules = {};
+  for (const [k, v] of Object.entries(readJson(SHELF_RULES_KEY))) {
+    const r = v as Partial<ShelfRule> & { category?: unknown };
+    if (r?.kind === 'never') out[k] = { kind: 'never' };
+    else if (r?.kind === 'category' && typeof r.category === 'string' && r.category) out[k] = { kind: 'category', category: r.category };
+  }
+  return out;
+}
+
+/** Merge these rules into the remembered ones (shelves not mentioned keep theirs). */
+export function saveShelfRules(rules: ShelfRules): void {
+  writeJson(SHELF_RULES_KEY, { ...readShelfRules(), ...rules });
+}
+
+export function readTieMemory(): TieMemory {
+  const out: TieMemory = {};
+  for (const [k, v] of Object.entries(readJson(TIE_MEMORY_KEY))) if (v === 'new' || v === 'skip') out[k] = v;
+  return out;
+}
+
+/** Remember tie answers (origin_key → new | skip). Keys are hashes; no title is stored. */
+export function rememberTies(answers: TieMemory): void {
+  if (Object.keys(answers).length) writeJson(TIE_MEMORY_KEY, { ...readTieMemory(), ...answers });
 }

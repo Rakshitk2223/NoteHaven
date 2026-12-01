@@ -4,7 +4,8 @@
 import type { ImportPlan, NewTitleRow, PlanRow } from '@/lib/tachimanga/types';
 import { rowWrites } from '@/lib/tachimanga/plan';
 
-export type NewTitleType = 'Manga' | 'Manhwa' | 'Manhua';
+/** A reading category name (Manga / Manhwa / Manhua, or one of his own). */
+export type NewTitleType = string;
 
 export interface ImportSelection {
   /** media_id → apply the progress change (forward: ticked; NoteHaven ahead: "Set back", off). */
