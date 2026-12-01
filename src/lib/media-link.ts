@@ -470,7 +470,7 @@ type StructureRow = {
  * Before migration 31: { ok: false, reason: 'needs-migration' }, nothing written.
  */
 export async function setStructure(trackerId: number, link: StructureLink | null): Promise<LinkOutcome> {
-  const { data, error } = await supabase.from('media_tracker').select(STRUCTURE_COLS as never).eq('id', trackerId).maybeSingle();
+  const { data, error } = await supabase.from('media_tracker').select(STRUCTURE_COLS).eq('id', trackerId).maybeSingle();
   if (error) return { ok: false, reason: isMissing(error) ? 'needs-migration' : 'error', message: error.message };
   if (!data) return { ok: false, reason: 'not-found' };
   const before = data as unknown as StructureRow;
@@ -490,13 +490,13 @@ export async function setStructure(trackerId: number, link: StructureLink | null
     g = row.structure_id == null ? g.is('structure_id', null) : g.eq('structure_id', row.structure_id);
     return g.select('id');
   };
-  const res = await guard(supabase.from('media_tracker').update(patch as never).eq('id', trackerId), before);
+  const res = await guard(supabase.from('media_tracker').update(patch).eq('id', trackerId), before);
   if (res.error) return { ok: false, reason: isMissing(res.error) ? 'needs-migration' : 'error', message: (res.error as { message?: string }).message };
   if (!res.data?.length) return { ok: false, reason: 'changed' };
   return {
     ok: true,
     undo: async () => {
-      const back = await guard(supabase.from('media_tracker').update(before as never).eq('id', trackerId), patch);
+      const back = await guard(supabase.from('media_tracker').update(before).eq('id', trackerId), patch);
       return !back.error && !!back.data?.length;
     },
   };
