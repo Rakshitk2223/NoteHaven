@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   BUILTIN_TYPE_NAMES, familyOf, findType, isKnownType, isReadingType, isWatchingType, kindOf,
-  readingTypeNames, setCustomTypes, sourcesFor, toneOf, typeDef, typeNames,
+  inferType, readingTypeNames, setCustomTypes, sourcesFor, toneOf, typeDef, typeNames,
 } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { coverFitsType } from '@/lib/cover-medium';
@@ -109,5 +109,31 @@ describe('typeFit for the built-ins (unchanged)', () => {
     expect(typeFit({ medium: 'screen', format: 'Movie', country: 'US' }, 'Movie')).toBe('exact');
     expect(typeFit({ medium: 'screen', format: 'TV', country: 'US' }, 'Movie')).toBe('family');
     expect(typeFit({ medium: 'anime', format: 'Movie', country: 'JP' }, 'Movie')).toBe('mismatch');
+  });
+});
+
+describe('inferType', () => {
+  it('comics by format, then country', () => {
+    expect(inferType({ medium: 'comic', format: 'Manhwa', country: null })).toBe('Manhwa');
+    expect(inferType({ medium: 'comic', format: 'Manga', country: 'KR' })).toBe('Manga');
+    expect(inferType({ medium: 'comic', format: null, country: 'CN' })).toBe('Manhua');
+    expect(inferType({ medium: 'comic', format: null, country: 'JP' })).toBe('Manga');
+  });
+  it('anime is Anime, unless he has a category for its country', () => {
+    expect(inferType({ medium: 'anime', format: 'ONA', country: 'CN' })).toBe('Anime');
+    setCustomTypes([{ name: 'Donghua', kind: 'episodes', family: 'anime', origin: ['CN'] }]);
+    expect(inferType({ medium: 'anime', format: 'ONA', country: 'CN' })).toBe('Donghua');
+    expect(inferType({ medium: 'anime', format: 'TV', country: 'JP' })).toBe('Anime');
+  });
+  it('screen: films are Movie, shows go by country', () => {
+    expect(inferType({ medium: 'screen', format: 'Movie', country: 'KR' })).toBe('Movie');
+    expect(inferType({ medium: 'screen', format: 'TV', country: 'KR' })).toBe('KDrama');
+    expect(inferType({ medium: 'screen', format: 'TV', country: 'JP' })).toBe('JDrama');
+    expect(inferType({ medium: 'screen', format: 'TV', country: 'US' })).toBe('Series');
+    expect(inferType({ medium: 'screen', format: 'TV', country: null })).toBe('Series');
+  });
+  it('a medium no category takes is null (the UI asks)', () => {
+    expect(inferType({ medium: 'novel', format: 'Novel', country: 'KR' })).toBeNull();
+    expect(inferType({ medium: 'other', format: null, country: null })).toBeNull();
   });
 });

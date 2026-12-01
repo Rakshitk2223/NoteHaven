@@ -1,0 +1,249 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createAddSearch, matchLibrary, type LibraryEntry } from '@/lib/media-add-search';
+import type { Candidate, LegOutcome, MediaSource, SearchLeg, TypelessSearchAdapter } from '@/lib/media-sources';
+import { setCustomTypes } from '@/lib/media-types';
+
+// ---- a hand-driven adapter and clock ----------------------------------------
+const SOURCES: Record<SearchLeg, MediaSource[]> = {
+  comic: ['anilist', 'mangaupdates', 'mangadex'],
+  anime: ['anilist', 'jikan'],
+  tv: ['tmdb', 'tvmaze'],
+  film: ['tmdb'],
+};
+type Call = { q: string; leg: SearchLeg; signal: AbortSignal; answer: (o: LegOutcome) => void };
+
+function harness(opts: { library?: LibraryEntry[] } = {}) {
+  const calls: Call[] = [];
+  const timers: Array<{ fn: () => void; cancelled: boolean }> = [];
+  let holds = 0;
+  const adapter: TypelessSearchAdapter = {
+    sourcesOf: (leg) => SOURCES[leg],
+    search: (q, legs, { signal, onLeg }) => new Promise<void>((done) => {
+      let left = legs.length;
+      for (const leg of legs) {
+        calls.push({ q, leg, signal, answer: (o) => { onLeg(leg, o); if (--left === 0) done(); } });
+      }
+    }),
+  };
+  const s = createAddSearch({
+    adapter,
+    defaultCategory: () => 'Manhwa',
+    schedule: (fn) => { const t = { fn, cancelled: false }; timers.push(t); return () => { t.cancelled = true; }; },
+    holdSources: () => { holds += 1; let done = false; return () => { if (!done) { done = true; holds -= 1; } }; },
+  });
+  if (opts.library) s.setLibrary(opts.library);
+  return {
+    s,
+    calls,
+    flush: () => { for (const t of timers.splice(0)) if (!t.cancelled) t.fn(); },
+    holds: () => holds,
+    leg: (leg: SearchLeg, q?: string) => calls.filter((c) => c.leg === leg && (q === undefined || c.q === q)).at(-1)!,
+  };
+}
+
+const cand = (over: Partial<Candidate>): Omit<Candidate, 'fit'> => ({
+  source: 'anilist', source_id: '1', title: 'T', alt_titles: [], cover: null, year: null, authors: [],
+  format: null, medium: 'comic', country: null, status: null, chapters: null, episodes: null,
+  latest_chapter: null, score: null, url: null, ...over,
+});
+const ok = (candidates: Array<Omit<Candidate, 'fit'>>, sources: Array<[MediaSource, 'ok' | 'empty' | 'error' | 'rate_limited' | 'unavailable']>): LegOutcome =>
+  ({ ok: true, candidates, sources: sources.map(([source, state]) => ({ source, state, count: candidates.filter((c) => c.source === source).length })) });
+const answerAllEmpty = (h: ReturnType<typeof harness>, q?: string) => {
+  for (const leg of ['comic', 'anime', 'tv', 'film'] as SearchLeg[]) {
+    h.leg(leg, q).answer(ok([], SOURCES[leg].map((src) => [src, 'empty'])));
+  }
+};
+
+afterEach(() => setCustomTypes([]));
+
+describe('matchLibrary', () => {
+  const rows = [
+    { id: 1, title: 'My Solo Leveling Side', type: 'Manhwa' },
+    { id: 2, title: 'Solo Leveling', type: 'Manhwa' },
+    { id: 3, title: 'Sólo Leveling: Ragnarok', type: 'Manhwa' },
+    { id: 4, title: 'Frieren', type: 'Anime' },
+  ];
+  it('starts-with first (shortest first), then contains; ignores case and accents', () => {
+    expect(matchLibrary(rows, 'solo lev').map((r) => r.id)).toEqual([2, 3, 1]);
+    expect(matchLibrary(rows, 'FRIE').map((r) => r.id)).toEqual([4]);
+    expect(matchLibrary(rows, '  ')).toEqual([]);
+    expect(matchLibrary(rows, 'l', 2)).toHaveLength(2);
+  });
+});
+
+describe('createAddSearch', () => {
+  it('one character: library matches and the bare row at once, no source call', () => {
+    const h = harness({ library: [{ id: 9, title: 'Omniscient Reader', type: 'Manhwa' }] });
+    h.s.setQuery('o');
+    h.flush();
+    expect(h.calls).toHaveLength(0);
+    expect(h.s.getState()).toMatchObject({ phase: 'short', lanes: [], bare: { title: 'o', category: 'Manhwa' } });
+    expect(h.s.getState().library.map((r) => r.id)).toEqual([9]);
+    expect(h.holds()).toBe(0);
+  });
+
+  it('empty box is idle with nothing to save', () => {
+    const h = harness();
+    h.s.setQuery('ab'); h.s.setQuery('   ');
+    expect(h.s.getState()).toMatchObject({ phase: 'idle', bare: null, lanes: [], results: [] });
+  });
+
+  it('two characters: every family is asked once, after the pause', () => {
+    const h = harness();
+    h.s.setQuery('so');
+    expect(h.calls).toHaveLength(0);
+    expect(h.s.getState().phase).toBe('searching');
+    expect(h.s.getState().lanes.map((l) => l.id)).toEqual([
+      'comic:anilist', 'comic:mangaupdates', 'comic:mangadex', 'anime:anilist', 'anime:jikan', 'tv:tmdb', 'tv:tvmaze', 'film:tmdb',
+    ]);
+    expect(h.s.getState().lanes.every((l) => l.status === 'searching')).toBe(true);
+    h.flush();
+    expect(h.calls.map((c) => c.leg).sort()).toEqual(['anime', 'comic', 'film', 'tv']);
+  });
+
+  it('a pause only fires for the last thing typed', () => {
+    const h = harness();
+    h.s.setQuery('so'); h.s.setQuery('sol'); h.s.setQuery('solo');
+    h.flush();
+    expect(new Set(h.calls.map((c) => c.q))).toEqual(new Set(['solo']));
+    expect(h.calls).toHaveLength(4);
+  });
+
+  it('holds the sources from the first keystroke until every lane answered', () => {
+    const h = harness();
+    h.s.setQuery('solo');
+    expect(h.holds()).toBe(1);
+    h.flush();
+    h.leg('comic').answer(ok([], [['anilist', 'empty'], ['mangaupdates', 'empty'], ['mangadex', 'empty']]));
+    expect(h.holds()).toBe(1);
+    answerAllEmpty(h);
+    expect(h.s.getState().phase).toBe('settled');
+    expect(h.holds()).toBe(0);
+  });
+
+  it('maps each answer to lane states and infers the category of each result', () => {
+    setCustomTypes([{ name: 'Donghua', kind: 'episodes', family: 'anime', origin: ['CN'] }]);
+    const h = harness();
+    h.s.setQuery('solo');
+    h.flush();
+    h.leg('comic').answer(ok(
+      [cand({ source: 'anilist', source_id: '10', format: 'Manhwa', country: 'KR' }), cand({ source: 'mangadex', source_id: 'x', medium: 'novel', format: 'Novel' })],
+      [['anilist', 'ok'], ['mangaupdates', 'rate_limited'], ['mangadex', 'ok']],
+    ));
+    h.leg('anime').answer(ok([cand({ source: 'anilist', source_id: '20', medium: 'anime', format: 'ONA', country: 'CN' })], [['anilist', 'ok'], ['jikan', 'error']]));
+    h.leg('tv').answer({ ok: false, reason: 'timeout' });
+    h.leg('film').answer({ ok: false, reason: 'rate_limited', retryAfterMs: 9000 });
+    const st = h.s.getState();
+    const lane = (id: string) => st.lanes.find((l) => l.id === id)!;
+    expect(lane('comic:anilist')).toMatchObject({ status: 'found', count: 1 });
+    expect(lane('comic:mangaupdates').status).toBe('busy');
+    expect(lane('anime:jikan').status).toBe('down');
+    expect(lane('tv:tmdb')).toMatchObject({ status: 'timeout', failure: 'timeout' });
+    expect(lane('film:tmdb')).toMatchObject({ status: 'busy', retryAfterMs: 9000 });
+    expect(st.results.map((r) => [r.source_id, r.category, r.fit])).toEqual([
+      ['10', 'Manhwa', 'exact'],
+      ['x', null, 'mismatch'],
+      ['20', 'Donghua', 'exact'],
+    ]);
+    expect(st).toMatchObject({ phase: 'settled', canRetry: true });
+  });
+
+  it('a signed-out call is "down" with the reason, so the UI can say sign in', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.leg('comic').answer({ ok: false, reason: 'unauthenticated' });
+    expect(h.s.getState().lanes.find((l) => l.id === 'comic:anilist')).toMatchObject({ status: 'down', failure: 'unauthenticated' });
+  });
+
+  it('results never carry across queries, and a late answer for an older query never paints', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.leg('comic', 'solo').answer(ok([cand({ source_id: '1' })], [['anilist', 'ok'], ['mangaupdates', 'empty'], ['mangadex', 'empty']]));
+    expect(h.s.getState().results).toHaveLength(1);
+    const old = h.leg('anime', 'solo');
+    h.s.setQuery('solo lev');
+    expect(h.s.getState().results).toEqual([]);
+    expect(old.signal.aborted).toBe(true);
+    old.answer(ok([cand({ source_id: 'late', medium: 'anime' })], [['anilist', 'ok'], ['jikan', 'empty']]));
+    expect(h.s.getState().results).toEqual([]);
+    expect(h.s.getState().lanes.every((l) => l.status === 'searching')).toBe(true);
+  });
+
+  it('an "aborted" outcome is ignored, never shown as a failure', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.leg('comic').answer({ ok: false, reason: 'aborted' });
+    expect(h.s.getState().lanes.filter((l) => l.leg === 'comic').every((l) => l.status === 'searching')).toBe(true);
+  });
+
+  it('retry re-asks only the failed legs and keeps what worked', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.leg('comic').answer(ok([cand({ source: 'anilist', source_id: '1' })], [['anilist', 'ok'], ['mangaupdates', 'error'], ['mangadex', 'empty']]));
+    h.leg('anime').answer(ok([], [['anilist', 'empty'], ['jikan', 'empty']]));
+    h.leg('tv').answer({ ok: false, reason: 'timeout' });
+    h.leg('film').answer(ok([], [['tmdb', 'empty']]));
+    expect(h.s.getState().canRetry).toBe(true);
+    const before = h.calls.length;
+    h.s.retry();
+    expect(h.calls.slice(before).map((c) => c.leg).sort()).toEqual(['comic', 'tv']);
+    const st = h.s.getState();
+    expect(st.phase).toBe('searching');
+    expect(st.lanes.find((l) => l.id === 'comic:anilist')!.status).toBe('found');
+    expect(st.lanes.find((l) => l.id === 'comic:mangaupdates')!.status).toBe('searching');
+    expect(st.results.map((r) => r.source_id)).toEqual(['1']);
+    expect(h.holds()).toBe(1);
+
+    // AniList fails this time: its earlier results stay; MangaUpdates now answers.
+    h.leg('comic').answer(ok([cand({ source: 'mangaupdates', source_id: 'mu9' })], [['anilist', 'error'], ['mangaupdates', 'ok'], ['mangadex', 'empty']]));
+    h.leg('tv').answer(ok([cand({ source: 'tmdb', source_id: 't1', medium: 'screen', format: 'TV', country: 'KR' })], [['tmdb', 'ok'], ['tvmaze', 'empty']]));
+    const end = h.s.getState();
+    expect(end.lanes.find((l) => l.id === 'comic:anilist')!.status).toBe('found');
+    expect(end.lanes.find((l) => l.id === 'comic:mangaupdates')!.status).toBe('found');
+    expect(end.results.map((r) => [r.source_id, r.category])).toEqual([['1', 'Manhwa'], ['mu9', 'Manhwa'], ['t1', 'KDrama']]);
+    expect(end).toMatchObject({ phase: 'settled', canRetry: false });
+    expect(h.holds()).toBe(0);
+  });
+
+  it('retry does nothing while searching or when nothing failed', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    h.s.retry();
+    expect(h.calls).toHaveLength(4);
+    answerAllEmpty(h);
+    h.s.retry();
+    expect(h.calls).toHaveLength(4);
+  });
+
+  it('marks results he already tracks, by source id or by title in the same category', () => {
+    const h = harness({ library: [
+      { id: 5, title: 'Linked One', type: 'Manhwa', source: 'anilist', source_id: '10' },
+      { id: 6, title: 'Solo Leveling', type: 'Manhwa' },
+      { id: 7, title: 'Solo Leveling', type: 'Anime' },
+    ] });
+    h.s.setQuery('solo'); h.flush();
+    h.leg('comic').answer(ok([
+      cand({ source: 'anilist', source_id: '10', title: 'Other name', format: 'Manhwa' }),
+      cand({ source: 'mangaupdates', source_id: '11', title: 'Na Honjaman Level-up', alt_titles: ['Solo Leveling'], country: 'KR' }),
+      cand({ source: 'mangadex', source_id: '12', title: 'Solo Leveling', country: 'JP' }),
+    ], [['anilist', 'ok'], ['mangaupdates', 'ok'], ['mangadex', 'ok']]));
+    expect(h.s.getState().results.map((r) => r.inLibraryId)).toEqual([5, 6, undefined]);
+    h.s.setLibrary([]);
+    expect(h.s.getState().results.every((r) => r.inLibraryId === undefined)).toBe(true);
+  });
+
+  it('dispose stops calls, drops answers and lets go of the sources', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    const c = h.leg('comic');
+    h.s.dispose();
+    expect(c.signal.aborted).toBe(true);
+    expect(h.holds()).toBe(0);
+  });
+
+  it('the bare row collapses spaces and follows the default category', () => {
+    const h = harness();
+    h.s.setQuery('  solo   leveling ');
+    expect(h.s.getState().bare).toEqual({ title: 'solo leveling', category: 'Manhwa' });
+  });
+});

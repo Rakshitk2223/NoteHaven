@@ -51,7 +51,7 @@ export function UpdatesView({ onOpen }: { onOpen: (id: number) => void }) {
   const state = progress?.state ?? 'idle';
   const checking = state === 'running' || state === 'waiting';
   const status = state === 'running' ? `Checking for new chapters and episodes · ${progress!.done}/${progress!.total}`
-    : state === 'waiting' ? (progress!.waitingFor === 'offline' ? 'Waiting for a connection' : 'Paused while this tab is hidden')
+    : state === 'waiting' ? (progress!.waitingFor === 'offline' ? 'Waiting for a connection' : progress!.waitingFor === 'search' ? 'Waiting while you search' : 'Paused while this tab is hidden')
     : state === 'busy' ? 'Linking is using the sources right now; updates check after it.'
     : state === 'failed' ? (progress!.message ?? 'The check stopped.')
     : null;

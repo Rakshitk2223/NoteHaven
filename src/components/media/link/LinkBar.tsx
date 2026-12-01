@@ -23,6 +23,7 @@ export function LinkBar({ run, onOpenQueue, onOpenAuto }: { run: LinkRun; onOpen
   else if (state === 'waiting') {
     label = p?.waitingFor === 'offline' ? `Waiting for a connection · ${counts}`
       : p?.waitingFor === 'rate_limited' ? `Sources are busy, slowing down · ${counts}`
+      : p?.waitingFor === 'search' ? `Waiting while you search · ${counts}`
       : `Paused while this tab is hidden · ${counts}`;
   } else if (live) label = `Linking · ${counts}`;
   else if (paused) label = `Linking paused · ${counts}`;

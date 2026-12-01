@@ -13,7 +13,7 @@
 //   - Only type-correct sources are asked (see sourcesForType).
 //   - Adult entries are excluded at the source; covers are never MangaDex hotlinks.
 
-import { mediaSearchGet } from '@/lib/edge-function';
+import { mediaSearchCall, mediaSearchGet, type EdgeFailure } from '@/lib/edge-function';
 import { typeFit } from '@/lib/media-match';
 import { sourcesFor } from '@/lib/media-types';
 import type { SeasonInfo, EpisodeDetail, CastMember } from '@/lib/media-progress';
@@ -206,3 +206,61 @@ export async function fetchSourceDetail(
   if (!data || data.action !== 'detail') return null;
   return data.detail ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// Typeless search (the add box): every family at once
+// ---------------------------------------------------------------------------
+// The edge's action=search wants a type, and a type picks the sources and the
+// AniList medium (ANIME vs MANGA) and TMDB endpoint (tv vs movie). So "search
+// everything" is four legs today, one edge call each, answered as they land.
+// When the edge gets a one-call typeless action, write a second adapter with
+// the same shape and swap it in (typelessSearch); nothing above it changes.
+
+export type SearchLeg = 'comic' | 'anime' | 'tv' | 'film';
+
+/** Each leg, and the tracker type whose edge routing it borrows. */
+export const SEARCH_LEGS: ReadonlyArray<{ leg: SearchLeg; via: TrackerType }> = [
+  { leg: 'comic', via: 'Manhwa' }, // AniList (MANGA), MangaUpdates, MangaDex
+  { leg: 'anime', via: 'Anime' },  // AniList (ANIME), MyAnimeList
+  { leg: 'tv', via: 'Series' },    // TMDB (tv), TVmaze
+  { leg: 'film', via: 'Movie' },   // TMDB (movie)
+];
+
+export type LegOutcome =
+  | { ok: true; candidates: Array<Omit<Candidate, 'fit'>>; sources: SearchResult['sources'] }
+  | { ok: false; reason: EdgeFailure; retryAfterMs?: number };
+
+export interface TypelessSearchAdapter {
+  /** The sources each leg asks, in display order. */
+  sourcesOf(leg: SearchLeg): MediaSource[];
+  /**
+   * Search `legs` for `q`; `onLeg` fires once per leg as each answers (in any
+   * order). Resolves when every leg has answered. Never throws.
+   */
+  search(q: string, legs: readonly SearchLeg[], opts: {
+    signal?: AbortSignal;
+    limit?: number;
+    onLeg: (leg: SearchLeg, outcome: LegOutcome) => void;
+  }): Promise<void>;
+}
+
+const viaOf = (leg: SearchLeg) => SEARCH_LEGS.find((l) => l.leg === leg)!.via;
+
+/** Today's adapter: one action=search call per leg, side by side. */
+export const fanOutSearch: TypelessSearchAdapter = {
+  sourcesOf: (leg) => sourcesForType(viaOf(leg)),
+  async search(q, legs, { signal, limit = 6, onLeg }) {
+    await Promise.all(legs.map(async (leg) => {
+      const via = viaOf(leg);
+      const r = await mediaSearchCall({ action: 'search', q: q.trim(), type: via.toLowerCase(), limit }, { signal });
+      if (r.ok === false) { onLeg(leg, { ok: false, reason: r.reason, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) }); return; }
+      const data = r.data as EdgeSearch | null;
+      // A 200 that isn't a search answer: an edge from before action=search.
+      if (!data || data.action !== 'search' || !Array.isArray(data.candidates)) { onLeg(leg, { ok: false, reason: 'server' }); return; }
+      onLeg(leg, { ok: true, candidates: data.candidates, sources: Array.isArray(data.sources) ? data.sources : [] });
+    }));
+  },
+};
+
+/** The adapter the add box uses. Swap for the one-call adapter when the edge has it. */
+export const typelessSearch: TypelessSearchAdapter = fanOutSearch;

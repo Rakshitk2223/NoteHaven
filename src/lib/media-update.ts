@@ -36,6 +36,7 @@ import type { MediaItem } from '@/components/media/types';
 import type { MediaMeta } from '@/lib/media-metadata';
 import { SOURCE_TRAFFIC_LOCK, onTakeOver } from '@/lib/media-resolve';
 import { isReadingType, isWatchingType } from '@/lib/media-types';
+import { sourcesYielding } from '@/lib/source-yield';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -100,7 +101,8 @@ export interface UpdateProgress {
   grew: number;
   /** Titles the source couldn't answer for (left as they were). */
   failed: number;
-  waitingFor: 'hidden' | 'offline' | null;
+  /** search: he's typing a search in the add sheet; the pass waits for him (source-yield.ts). */
+  waitingFor: 'hidden' | 'offline' | 'search' | null;
   /** state 'failed': a plain sentence. state 'busy': another pass or the resolver holds the source lock. */
   message: string | null;
 }
@@ -114,6 +116,8 @@ export interface UpdateDeps {
   now: () => number;
   isHidden: () => boolean;
   isOffline: () => boolean;
+  /** A user search holds the sources right now. */
+  userSearching: () => boolean;
 }
 
 export const UPDATE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
@@ -311,6 +315,7 @@ const defaultDeps: UpdateDeps = {
   now: () => Date.now(),
   isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
   isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
+  userSearching: () => sourcesYielding(),
 };
 
 /** Titles whose latest grew since `since` (ISO), grouped by local day, for the Updates tab. */
@@ -361,7 +366,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
     for (const row of rows) {
       for (;;) { // wait while hidden / offline
         if (cancelled) return;
-        const why = d.isOffline() ? 'offline' : d.isHidden() ? 'hidden' : null;
+        const why = d.isOffline() ? 'offline' : d.isHidden() ? 'hidden' : d.userSearching() ? 'search' : null;
         if (!why) break;
         if (progress.waitingFor !== why) emit({ state: 'waiting', waitingFor: why });
         await d.sleep(pollMs);

@@ -144,6 +144,7 @@ function harness(rows: UpdateRow[], over: Partial<UpdateDeps> = {}) {
     now: () => clock,
     isHidden: () => false,
     isOffline: () => false,
+    userSearching: () => false,
     ...over,
   };
   return { updater: createUpdater(deps, { paceMs: 2500, pollMs: 2000 }), writes, fetched, sleeps };
@@ -187,6 +188,16 @@ describe('createUpdater', () => {
     await h.updater.run();
     expect(seen).toContain('waiting:hidden');
     expect(h.fetched).toHaveLength(1);
+  });
+
+  it('waits while he is typing a search, then continues (he never waits for it)', async () => {
+    let polls = 0;
+    const h = harness([row(), row()], { userSearching: () => polls++ < 3 });
+    const seen: string[] = [];
+    h.updater.subscribe((p) => seen.push(`${p.state}:${p.waitingFor ?? ''}`));
+    await h.updater.run();
+    expect(seen).toContain('waiting:search');
+    expect(h.fetched).toHaveLength(2);
   });
 
   it('a load failure fails plainly', async () => {

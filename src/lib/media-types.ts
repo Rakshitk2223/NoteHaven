@@ -105,3 +105,43 @@ export function sourcesFor(type: string | null | undefined): TypeSource[] {
   const d = typeDef(type);
   return [...(d.sources ?? (d.family ? FAMILY_SOURCES[d.family] : UNKNOWN_SOURCES))];
 }
+
+/** The parts of a search candidate inferType reads (media-sources Candidate fits). */
+export interface InferInput {
+  /** What the source says it is: comic | novel | anime | screen | other. */
+  medium: string;
+  format: string | null;
+  country: string | null;
+}
+
+const MEDIUM_FAMILY: Record<string, TypeFamily> = { comic: 'comic', anime: 'anime', screen: 'screen' };
+
+/**
+ * The category a tapped search result most likely belongs in, from the defined
+ * types (custom ones included): its family first, then a format named like the
+ * type, then a type made in the candidate's country over a generic one. Anime
+ * from CN is "Donghua" if he has that category, else "Anime". Null when no type
+ * fits the medium (a light novel): the caller asks.
+ */
+export function inferType(c: InferInput): string | null {
+  const family = MEDIUM_FAMILY[c.medium];
+  if (!family) return null;
+  const format = (c.format ?? '').trim().toLowerCase();
+  const country = (c.country ?? '').trim().toUpperCase();
+  const film = format === 'movie';
+  let best: { name: string; score: number } | null = null;
+  for (const d of defs) {
+    if (d.family !== family) continue;
+    // A film is a one-shot and a show isn't, whatever the country says.
+    if (family === 'screen' && film !== (d.kind === 'one-shot')) continue;
+    let score = 0;
+    if (format && format === d.name.toLowerCase()) score += 4;
+    if (d.origin?.length) {
+      if (country && d.origin.includes(country)) score += 2;
+    } else {
+      score += 1;
+    }
+    if (!best || score > best.score) best = { name: d.name, score };
+  }
+  return best?.name ?? null;
+}

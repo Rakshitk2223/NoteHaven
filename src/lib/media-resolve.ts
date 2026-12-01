@@ -29,6 +29,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { pickLink, sameWork } from '@/lib/media-match';
 import { isReadingType } from '@/lib/media-types';
+import { sourcesYielding } from '@/lib/source-yield';
 import { searchSources, searchSourcesBatch, typeFit, type Candidate, type SearchResult, type TrackerType } from '@/lib/media-sources';
 
 // ---------------------------------------------------------------------------
@@ -82,7 +83,8 @@ export interface ResolverProgress {
   /** band 'error': a source failed; retried at the end of the run and on the next start. */
   errors: number;
   /** Why it's waiting (state 'waiting'). */
-  waitingFor: 'hidden' | 'offline' | 'rate_limited' | null;
+  /** search: he's typing a search in the add sheet; linking waits for him (source-yield.ts). */
+  waitingFor: 'hidden' | 'offline' | 'rate_limited' | 'search' | null;
   /** Another tab or device is already running it (Web Locks), so this one didn't start. */
   runningElsewhere: boolean;
   /** For state 'failed': a plain sentence (never a title). */
@@ -123,6 +125,8 @@ export interface ResolverDeps {
   /** Is the page hidden / offline? (Default: document / navigator; false when absent.) */
   isHidden: () => boolean;
   isOffline: () => boolean;
+  /** A user search holds the sources right now. */
+  userSearching: () => boolean;
 }
 
 export const RESOLVE_PACE_MS = 2500;
@@ -267,6 +271,7 @@ const defaultDeps: ResolverDeps = {
   now: () => Date.now(),
   isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
   isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
+  userSearching: () => sourcesYielding(),
 };
 
 /**
@@ -333,7 +338,7 @@ export function createResolver(
   /** Sleep, but return early on pause/cancel/resume. */
   const nap = (ms: number) => Promise.race([d.sleep(ms), new Promise<void>((r) => { wake = r; })]);
 
-  /** Block while paused, hidden or offline. 'stop' = cancelled; 'handoff' = hidden too long, let go. */
+  /** Block while paused, hidden, offline or while he searches. 'stop' = cancelled; 'handoff' = hidden too long, let go. */
   async function gate(): Promise<'go' | 'stop' | 'handoff'> {
     let hiddenSince: number | null = null;
     for (;;) {
@@ -345,7 +350,8 @@ export function createResolver(
       } else hiddenSince = null;
       const wait: Pick<ResolverProgress, 'state' | 'waitingFor'> | null = paused ? { state: 'paused', waitingFor: null }
         : d.isOffline() ? { state: 'waiting', waitingFor: 'offline' }
-        : d.isHidden() ? { state: 'waiting', waitingFor: 'hidden' } : null;
+        : d.isHidden() ? { state: 'waiting', waitingFor: 'hidden' }
+        : d.userSearching() ? { state: 'waiting', waitingFor: 'search' } : null;
       if (wait) {
         if (progress.state !== wait.state || progress.waitingFor !== wait.waitingFor) emit(wait); // only on a change
         await nap(pollMs);

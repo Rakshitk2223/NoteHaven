@@ -155,6 +155,7 @@ function harness(rows: ResolveRow[], over: Partial<ResolverDeps> = {}, existing:
     now: () => clock,
     isHidden: () => false,
     isOffline: () => false,
+    userSearching: () => false,
     ...over,
   };
   const states: ResolverProgress[] = [];
