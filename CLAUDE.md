@@ -261,7 +261,9 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     are off today, but the edge is still public. Covers on
     outside hosts don't load on his office network (Zscaler); only covers in his storage do ("Move covers
     to my storage" in Media).
-17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|detail|cover_copy` (`search_batch`,
+17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|find|detail|cover_copy`. `find` forgives typos
+    (2026-12-02): when AniList's answer holds nothing near his text, Kitsu (typo-tolerant, a spelling lender only,
+    never a link source), MangaUpdates and TMDB lend their close titles to ONE more AniList request (`relax.ts`). (`search_batch`,
     v5.41.0: up to 10 titles, ONE aliased AniList request, halved and remembered if AniList calls it too big;
     the resolver falls back to single searches if the deployed edge lacks it; `pacedFetch` reserves per-source
     slots so concurrent calls queue instead of bursting), `adult.ts` and the
@@ -275,9 +277,19 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
 19. **Tachimanga backups are personal data** (the repo is public). Docs, commits, tests and fixtures
     describe the import feature only: never a title, shelf name, count or other detail from his backup.
     In code: reader titles and shelf (category) names live **only in browser memory** during an import.
-    Never log them, toast them, put them in an error message, send them to the edge function, or store
-    them. The database gets `media_import_map` (a sha256 `origin_key` + thumbnail URL) and updates to
-    his own rows; the shelf → status map stays in `localStorage`. Parsing runs in a Web Worker
+    Never log them, toast them, put them in an error message or store them. The one thing sent out
+    (his ask, 2026-12-02): a NEW title's name goes to the edge's `search_batch`, exactly as if he typed
+    it in the Add box, to find its match (`components/media/import/match-new.ts`); the edge neither
+    logs nor stores search text on that path, and nothing else from the backup leaves the browser.
+    The database gets `media_import_map` (a sha256 `origin_key` + thumbnail URL) and updates to
+    his own rows; the shelf rules stay in `localStorage` (`mediaImportShelfRules:v1`).
+    **Shelf rules** (2026-12-02): each shelf is a category shelf (its new titles go to that category),
+    a list (favourites / weekly / finished: synced, decides nothing) or Don't sync (left out entirely,
+    even when the title is also on other shelves). Nothing is required: unset shelves default by name
+    (`defaultRule`), the first import shows them pre-filled. A new title's category: his pick → its
+    category shelf → its match's kind/country → the reader's language → Manga. A sure match is linked
+    on Import (`applyLinks`, its own journal batch; Undo takes the links back first, then the import),
+    and a sure match to a work he already has linked updates that title instead of adding a duplicate. Parsing runs in a Web Worker
     (`lib/tachimanga/parse.worker.ts`; sql.js stays off cold load and out of the PWA precache).
     Fixtures are synthetic `[audit]` data from `lib/tachimanga/__fixtures__/make-fixture.ts`; the
     generator refuses paths inside the repo. **Agents never open `backups/tachimanga/`** (his real
@@ -295,7 +307,8 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
 22. **Source traffic is single-flight.** The Link-your-library resolver (`lib/media-resolve.ts`) and the
     library update pass (`lib/media-update.ts`) share one Web Lock, `SOURCE_TRAFFIC_LOCK`
     (`notehaven-source-traffic`), and each paces 2.5 s start to start, so together they stay inside
-    AniList's 30 requests a minute. Anything new that calls the sources in a loop takes the same lock.
+    AniList's 30 requests a minute. Anything new that calls the sources in a loop takes the same lock
+    (the import's new-title matching does, and takes it over: his tap beats the background pass).
     The update pass runs once per Media open (and after a link Approve or a finished run), checks linked
     Watching / Reading titles by id (each at most every 6 h) plus a first look at any title linked since
     its last check, writes bookkeeping columns only, never lowers a stored latest, and stamps
