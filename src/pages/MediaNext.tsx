@@ -120,7 +120,10 @@ export default function MediaNext() {
   const [wrongOpen, setWrongOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // The ⋯ menu renders in two places (desktop header, phone header): each has its own open
+  // state, or opening one opens both (the hidden one pinned top-left over the page).
+  const [menuAt, setMenuAt] = useState<'desk' | 'phone' | null>(null);
+  const menuOpen = menuAt !== null;
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
@@ -362,8 +365,8 @@ export default function MediaNext() {
       <Plus className="h-4 w-4" aria-hidden="true" /> Add
     </Button>
   );
-  const menu = (
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+  const menu = (where: 'desk' | 'phone') => (
+    <DropdownMenu open={menuAt === where} onOpenChange={(o) => setMenuAt(o ? where : null)}>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="outline" className="h-11 w-11 rounded-xl border-border-strong bg-secondary px-0" aria-label="More">
           <MoreHorizontal className="h-4 w-4" />
@@ -414,8 +417,8 @@ export default function MediaNext() {
       title="Media"
       subtitle={loaded ? `${total.toLocaleString()} titles in your library` : status === 'loading' ? 'Loading your library…' : 'Library not loaded'}
       documentTitle="Media"
-      actions={<>{searchBox}{importBtn(false)}{menu}{addBtn}</>}
-      mobileActions={<div className="flex gap-2">{importBtn(true)}{menu}{addBtn}</div>}
+      actions={<>{searchBox}{importBtn(false)}{menu('desk')}{addBtn}</>}
+      mobileActions={<div className="flex gap-2">{importBtn(true)}{menu('phone')}{addBtn}</div>}
       mobileToolbar={searchBox}
       contentClassName="pb-16"
     >
