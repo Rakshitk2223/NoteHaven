@@ -34,6 +34,8 @@ export interface UndoOutcome {
   removed: number;
   /** Changed since the bulk change: left as they are. */
   skipped: number;
+  /** The title itself was deleted since: nothing to put back (not "changed"). */
+  deleted: number;
   failed: number;
 }
 
@@ -229,11 +231,29 @@ export async function restoreEntry(e: JournalEntry, kind: BulkKind, userId: stri
 
 /** Roll back changes that never reached the journal (e.g. its insert failed). Best-effort, CAS. */
 export async function restoreEntries(entries: JournalEntry[], kind: BulkKind, userId: string): Promise<UndoOutcome> {
-  const out: UndoOutcome = { restored: 0, removed: 0, skipped: 0, failed: 0 };
+  const out: UndoOutcome = { restored: 0, removed: 0, skipped: 0, deleted: 0, failed: 0 };
   for (const e of entries) {
     try { out[await restoreEntry(e, kind, userId)] += 1; } catch { out.failed += 1; }
   }
   return out;
+}
+
+/** A skipped entry's title is gone (media_id null since migration 33, or no such row). Unsure = false. */
+async function titleDeleted(mediaId: number | null, userId: string): Promise<boolean> {
+  if (mediaId == null) return true;
+  try {
+    const { data, error } = await supabase.from('media_tracker').select('id').eq('id', mediaId).eq('user_id', userId).limit(1);
+    return !error && Array.isArray(data) && data.length === 0;
+  } catch { return false; }
+}
+
+/** The Undo toast's line (pure): only the parts that happened. */
+export function undoSummary(u: UndoOutcome): string {
+  return [
+    `${u.restored + u.removed} put back`,
+    u.skipped ? `${u.skipped} changed since, left alone` : '',
+    u.deleted ? `${u.deleted} deleted since` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /** Undo one batch, row by row, compare-and-swap. */
@@ -257,13 +277,13 @@ export async function undoBatch(batchId: string): Promise<UndoOutcome> {
     if (page.length < 1000) break;
   }
 
-  const out: UndoOutcome = { restored: 0, removed: 0, skipped: 0, failed: 0 };
+  const out: UndoOutcome = { restored: 0, removed: 0, skipped: 0, deleted: 0, failed: 0 };
   const handled: number[] = [];
   const unlinked: number[] = [];
   for (const e of entries) {
     try {
       const r = await restoreEntry(e, e.kind, userId);
-      out[r] += 1;
+      out[r === 'skipped' && (await titleDeleted(e.media_id, userId)) ? 'deleted' : r] += 1;
       if (r === 'restored' && e.kind === 'link') unlinked.push(e.media_id);
       // A removed title's entry: before migration 33 it went with the row (CASCADE)
       // and this marks nothing; after 33 it stays (media_id null) and is closed here.

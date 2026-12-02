@@ -70,7 +70,7 @@ const fake = {
 };
 vi.mock('@/integrations/supabase/client', () => ({ supabase: fake }));
 
-const { writeJournal, undoBatch, latestUndoableBatch } = await import('../media-bulk');
+const { writeJournal, undoBatch, latestUndoableBatch, undoSummary } = await import('../media-bulk');
 
 beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; setNull = false; });
 
@@ -83,7 +83,7 @@ describe('bulk journal + undo', () => {
       after: { current_chapter: 40, reader_latest_chapter: 45, last_activity_at: '2026-09-01T00:00:00.000Z' }, // timestamp text differs: unguarded
     }]);
     const r = await undoBatch('b1');
-    expect(r).toEqual({ restored: 1, removed: 0, skipped: 0, failed: 0 });
+    expect(r).toEqual({ restored: 1, removed: 0, skipped: 0, deleted: 0, failed: 0 });
     expect(tracker.get(1)).toMatchObject({ current_chapter: 10, reader_latest_chapter: null });
     await Promise.resolve();
     expect(logs[0]).toMatchObject({ media_id: 1, from_value: 40, to_value: 10, kind: 'undo', origin: 'tachimanga' });
@@ -112,7 +112,7 @@ describe('bulk journal + undo', () => {
     expect(tracker.has(8)).toBe(true);
   });
 
-  it('after migration 33 (SET NULL): a removed title’s entry is closed; an entry for a deleted title is skipped', async () => {
+  it('after migration 33 (SET NULL): a removed title’s entry is closed; an entry for a deleted title counts as deleted, not changed', async () => {
     setNull = true;
     tracker.set(7, { id: 7, user_id: 'u', title: 'A', current_chapter: 3 });
     await writeJournal('b5', 'import', [{ media_id: 7, op: 'insert', before: {}, after: { title: 'A', current_chapter: 3 } }]);
@@ -122,8 +122,19 @@ describe('bulk journal + undo', () => {
     // A title he deleted himself: its entry stays, pointing nowhere; Undo skips it and closes it.
     journal.push({ id: 9, batch_id: 'b6', kind: 'cover', op: 'update', media_id: null, before: { cover_image: 'a' }, after: { cover_image: 'b' }, undone_at: null });
     expect(await latestUndoableBatch()).toBeNull();
-    expect(await undoBatch('b6')).toEqual({ restored: 0, removed: 0, skipped: 1, failed: 0 });
+    expect(await undoBatch('b6')).toEqual({ restored: 0, removed: 0, skipped: 0, deleted: 1, failed: 0 });
     expect(journal.find((j) => j.id === 9)!.undone_at).toBeTruthy();
+  });
+
+  it('says "deleted since" for a title that is gone, "changed since" only for one that changed', async () => {
+    tracker.set(1, { id: 1, user_id: 'u', current_chapter: 40 });
+    tracker.set(2, { id: 2, user_id: 'u', current_chapter: 41 }); // a +1 since
+    await writeJournal('b7', 'import', [1, 2, 3].map((media_id) => ({ media_id, op: 'update' as const, before: { current_chapter: 10 }, after: { current_chapter: 40 } })));
+    const u = await undoBatch('b7'); // title 3 no longer exists
+    expect(u).toEqual({ restored: 1, removed: 0, skipped: 1, deleted: 1, failed: 0 });
+    expect(undoSummary(u)).toBe('1 put back · 1 changed since, left alone · 1 deleted since');
+    expect(undoSummary({ ...u, skipped: 0 })).toBe('1 put back · 1 deleted since');
+    expect(undoSummary({ ...u, skipped: 0, deleted: 0 })).toBe('1 put back');
   });
 
   it('refuses to journal an entry with nothing to guard an undo on', async () => {
@@ -156,7 +167,7 @@ describe('bulk journal + undo', () => {
     await undoBatch('new');
     expect(tracker.get(2)!.current_chapter).toBe(20);
     const again = await undoBatch('new');
-    expect(again).toEqual({ restored: 0, removed: 0, skipped: 0, failed: 0 });
+    expect(again).toEqual({ restored: 0, removed: 0, skipped: 0, deleted: 0, failed: 0 });
   });
 
   it('a single cover pick after an import does not take over "Undo last bulk change"', async () => {

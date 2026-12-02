@@ -41,7 +41,7 @@ import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
 import { CoverRestoreSheet } from '@/components/media/wall/CoverRestoreSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
-import { latestUndoableBatch, undoBatch, undoPrompt } from '@/lib/media-bulk';
+import { latestUndoableBatch, undoBatch, undoPrompt, undoSummary } from '@/lib/media-bulk';
 import { format } from 'date-fns';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { undoCategoryRename } from '@/lib/media-categories';
@@ -332,7 +332,7 @@ export default function MediaNext() {
         void queryClient.invalidateQueries({ queryKey: ['mediaCategories'] });
       }
       for (const key of [WALL_KEY[0], 'mediaBulkLatest', 'mediaHistory']) void queryClient.invalidateQueries({ queryKey: [key] });
-      toast({ title: 'Undone', description: `${u.restored + u.removed} put back${u.skipped ? ` · ${u.skipped} changed since, left alone` : ''}` });
+      toast({ title: 'Undone', description: undoSummary(u) });
     } catch (e) {
       toast({ title: 'Couldn’t undo', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
     }
@@ -502,6 +502,7 @@ export default function MediaNext() {
                     className={cn(
                       'flex h-10 shrink-0 items-center gap-[7px] rounded-full border px-3.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       on ? 'border-primary/60 bg-primary/20 font-semibold text-foreground' : 'border-border bg-secondary font-medium text-muted-foreground hover:text-foreground',
+                      c.own && loaded && c.count === 0 && !on && 'opacity-60 hover:opacity-100', // his empty category: dim, still reachable (Edit / Delete in ⋯)
                     )}>
                     {c.label}
                     {c.own && <span aria-label="your category" className="h-1.5 w-1.5 rounded-[3px] bg-accent-2" />}
