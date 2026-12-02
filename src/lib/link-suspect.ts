@@ -2,21 +2,30 @@
 //
 // The rule measured on his library (2026-12-01): title similarity alone almost
 // never catches a wrong link, because the wrong work usually shares his title
-// (a same-name work from another country or format). So four signals:
+// (a same-name work from another country or format). The signals:
 //   title   his title scores < 0.5 against every name the source has for it
+//   medium  the source is another kind of work: a comic / novel / video
+//           mismatch with his category, or a one-shot he's past chapter 1 of
+//   alias   a name collision: his title matches only one of the source's
+//           ALTERNATIVE names (its main name is another work's), and the
+//           source's country or format contradicts his category
 //   origin  the source's country isn't one of his category's countries, or
-//           the source's format names a category that contradicts his
+//           its format names a category that contradicts his. NOT raised when
+//           the source's main name is his title (≥ 0.9): that's the right
+//           work filed under another category (a manhwa kept under Manhua).
+//           His own categories are judged as the built-in they behave like
+//           (edgeTypeOf), so a custom name alone never contradicts.
 //   ahead   he has logged ≥ 10 chapters past the source's latest
 //   new30   the source's latest is ≥ 30 chapters past him while he's Reading
-// SUSPECT = title, OR any two of origin / ahead / new30. One signal alone is
-// not proof (a big "new" count is often honest backlog). Never relink from
-// this: it fills a review sheet, and "New for you" ignores suspects until he
-// confirms.
+// SUSPECT = title, medium or alias alone, OR any two of origin / ahead / new30.
+// One soft signal alone is not proof (a big "new" count is often honest
+// backlog). Never relink from this: it fills a review sheet, and "New for you"
+// ignores suspects until he confirms.
 
 import { normalizeTitle } from '@/lib/title-match';
-import { findType, typeDef } from '@/lib/media-types';
+import { BUILTIN_TYPES, edgeTypeOf, findType, typeDef, type MediaTypeDef } from '@/lib/media-types';
 
-export type SuspectSignal = 'title' | 'origin' | 'ahead' | 'new30';
+export type SuspectSignal = 'title' | 'medium' | 'alias' | 'origin' | 'ahead' | 'new30';
 
 export interface SuspectRow {
   type: string | null;
@@ -44,6 +53,8 @@ export interface LinkSuspect {
 }
 
 export const SUSPECT_TITLE_BELOW = 0.5;
+/** His title against the source's MAIN name at or above this: the same work. */
+export const SAME_NAME_AT = 0.9;
 export const SUSPECT_AHEAD = 10;
 export const SUSPECT_NEW = 30;
 
@@ -82,21 +93,48 @@ export function titleScore(title: string | null | undefined, meta: Pick<SuspectM
   return Math.max(...theirs.map((t) => pairScore(mine, t)));
 }
 
-/** What a source medium means as a family (the source's word for it). */
-const MEDIUM_FAMILY: Record<string, string> = { comic: 'comic', novel: 'novel', anime: 'anime', screen: 'screen' };
+/** His title against the source's main name only; null if either is empty. */
+export function mainScore(title: string | null | undefined, meta: Pick<SuspectMeta, 'title'>): number | null {
+  const mine = normalizeTitle(title), theirs = normalizeTitle(meta.title);
+  return mine && theirs ? pairScore(mine, theirs) : null;
+}
+
+/** What kind of work a family or source medium is: read (comic), novel, or video (anime and screen: TMDB files anime as TV). */
+const KIND: Record<string, 'read' | 'novel' | 'video'> = { comic: 'read', novel: 'novel', anime: 'video', screen: 'video' };
 
 /**
- * The source contradicts his category: its country isn't one of the
- * category's countries (when the category names any), or its format is the
- * name of another category of the same family whose countries don't overlap
- * his (a "Manhwa" format on his Manhua), or its medium is another family.
+ * The source is another KIND of work than his category: a novel or a show on
+ * his comic, a comic on his anime… Or a one-shot when he's past chapter 1.
+ * A category of family 'other' (or none) never contradicts.
+ */
+export function mediumMismatch(type: string | null | undefined, meta: Pick<SuspectMeta, 'format' | 'medium'>, chapter?: number | null): boolean {
+  const def = typeDef(type);
+  const mine = def.family ? KIND[def.family] : undefined;
+  const theirs = meta.medium ? KIND[meta.medium] : undefined;
+  if (mine && theirs && mine !== theirs) return true;
+  return def.kind === 'chapters' && /^one[- ]?shot$/i.test(meta.format ?? '') && (chapter ?? 0) >= 2;
+}
+
+/** His category as the origin rule sees it: one of his own categories counts as the built-in it behaves like. */
+function judgedDef(type: string | null | undefined): MediaTypeDef {
+  const def = typeDef(type);
+  if (BUILTIN_TYPES.some((b) => b.name.toLowerCase() === def.name.toLowerCase())) return def;
+  if (def.family !== 'comic' && def.family !== 'anime' && def.family !== 'screen') return def;
+  const edge = edgeTypeOf(type);
+  return BUILTIN_TYPES.find((b) => b.name.toLowerCase() === edge) ?? def;
+}
+
+/**
+ * The source's country or format contradicts his category: its country isn't
+ * one of the category's countries (when the category names any), or its
+ * format is the name of another category of the same family whose countries
+ * don't overlap his (a "Manhwa" format on his Manhua). Another kind of work
+ * altogether is mediumMismatch, not this.
  */
 export function originMismatch(type: string | null | undefined, meta: Pick<SuspectMeta, 'country' | 'format' | 'medium'>): boolean {
-  const def = typeDef(type);
+  const def = judgedDef(type);
   const country = (meta.country ?? '').toUpperCase();
   if (def.origin?.length && country && !def.origin.includes(country)) return true;
-  const fam = meta.medium ? MEDIUM_FAMILY[meta.medium] : undefined;
-  if (def.family && fam && def.family !== 'other' && fam !== def.family) return true;
   const named = findType(meta.format);
   if (named && def.family && named.family === def.family && named.name !== def.name
     && def.origin?.length && named.origin?.length && !named.origin.some((c) => def.origin!.includes(c))) return true;
@@ -107,15 +145,23 @@ export function originMismatch(type: string | null | undefined, meta: Pick<Suspe
 export function linkSuspect(row: SuspectRow, meta: SuspectMeta | null | undefined): LinkSuspect {
   if (row.link_status !== 'linked' || !meta) return { suspect: false, signals: [], titleScore: null };
   const score = titleScore(row.title, meta);
+  const main = mainScore(row.title, meta);
   const signals: SuspectSignal[] = [];
   if (score !== null && score < SUSPECT_TITLE_BELOW) signals.push('title');
-  if (originMismatch(row.type, meta)) signals.push('origin');
+  if (mediumMismatch(row.type, meta, row.current_chapter)) signals.push('medium');
+  // His title is the source's own main name: the right work, only filed differently.
+  if (originMismatch(row.type, meta) && (main === null || main < SAME_NAME_AT)) {
+    // Matched only through an alternative name, and made elsewhere: another work that shares his title.
+    if (score !== null && score >= SAME_NAME_AT && main !== null && main < SUSPECT_TITLE_BELOW) signals.push('alias');
+    else signals.push('origin');
+  }
   const latest = row.last_known_latest_chapter ?? meta.latest_chapter ?? null;
   const mine = row.current_chapter ?? null;
   if (latest !== null && mine !== null) {
     if (mine >= latest + SUSPECT_AHEAD) signals.push('ahead');
     if (latest - mine >= SUSPECT_NEW && /^reading$/i.test(row.status ?? '')) signals.push('new30');
   }
-  const others = signals.filter((s) => s !== 'title').length;
-  return { suspect: signals.includes('title') || others >= 2, signals, titleScore: score };
+  const hard = signals.some((s) => s === 'title' || s === 'medium' || s === 'alias');
+  const soft = signals.filter((s) => s === 'origin' || s === 'ahead' || s === 'new30').length;
+  return { suspect: hard || soft >= 2, signals, titleScore: score };
 }

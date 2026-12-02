@@ -53,6 +53,8 @@ const UPPER = new Set(['TV', 'ONA', 'OVA']);
 /** link-suspect's SuspectSignal codes, in words. */
 const REASON: Record<string, string> = {
   title: 'Different name',
+  medium: 'Another kind of work',
+  alias: 'Another work with your title',
   origin: 'Another country or format',
   ahead: 'You’re past its latest',
   new30: 'New count looks off',
