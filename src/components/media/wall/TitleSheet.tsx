@@ -8,7 +8,7 @@
 // casProgressWrite). Status is his own field, saved straight to his row.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, FolderInput, ImageIcon, Link2, Minus, MoreHorizontal, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
+import { Check, ExternalLink, FolderInput, ImageIcon, ImageOff, Link2, Minus, MoreHorizontal, Pencil, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
 import { removeAdded } from '@/lib/media-add';
 import { moveTitles } from '@/lib/media-category-move';
 import { kindOf, typeNames } from '@/lib/media-types';
@@ -30,6 +30,7 @@ import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
 import { historyLines, isMissingColumn, originLabel, STATUS_COLS } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
+import { EditDetailsSheet } from './EditDetailsSheet';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalk, type WalkState } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
@@ -98,10 +99,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const [editing, setEditing] = useState(false);
   // The ⋯ menu: fix a wrong title by hand (cover, link).
   const [coverOpen, setCoverOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moveTo, setMoveTo] = useState<string | null>(null);
-  useEffect(() => { setEditing(false); setCoverOpen(false); setConfirmUnlink(false); setConfirmDelete(false); setMoveTo(null); }, [id]);
+  useEffect(() => { setEditing(false); setCoverOpen(false); setDetailsOpen(false); setConfirmUnlink(false); setConfirmDelete(false); setMoveTo(null); }, [id]);
   // Escape still closes the sheet while an Undo toast is up.
   useEffect(() => (id == null ? undefined : closeOnEscapeOverToasts(onClose)), [id, onClose]);
   useEffect(() => { setWalk({ pending: false, ended: false, failed: false }); return id == null ? undefined : watchWalk(id, setWalk); }, [id]);
@@ -215,6 +217,14 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     toast({ title: 'Cover unpinned', description: 'Change cover… can replace it now.', action: <ToastAction altText="Undo" onClick={() => { void res.undo().then(refreshLists); }}>Undo</ToastAction> });
   };
 
+  /** "No cover wanted": pinned with no cover, so no link or fix puts one back. Undo restores it. */
+  const removeCover = async () => {
+    const res = await setCoverPinned(item.id, true, { cover: null });
+    refreshLists();
+    if (res.ok === false) { toast({ title: 'Couldn’t remove the cover', description: navigator.onLine === false ? 'You’re offline. Try again when you’re back.' : 'Nothing changed. Try again.', variant: 'destructive' }); return; }
+    toast({ title: 'Cover removed', description: 'It stays off until you pick one.', action: <ToastAction altText="Undo" onClick={() => { void res.undo().then(refreshLists); }}>Undo</ToastAction> });
+  };
+
   const parts = show.data?.parts ?? [];
   const hasParts = watching && parts.length > 0;
   const loadingSeasons = watching && !hasParts && askedParts === item.id && checking.has(item.id);
@@ -269,7 +279,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-60">
+                  <DropdownMenuItem className="min-h-11" onSelect={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit details…</DropdownMenuItem>
                   <DropdownMenuItem className="min-h-11" onSelect={() => setCoverOpen(true)}><ImageIcon className="h-4 w-4" /> Change cover…</DropdownMenuItem>
+                  {item.cover_image && (
+                    <DropdownMenuItem className="min-h-11" onSelect={() => void removeCover()}><ImageOff className="h-4 w-4" /> Remove cover</DropdownMenuItem>
+                  )}
                   {item.cover_pinned && (
                     <DropdownMenuItem className="min-h-11" onSelect={() => void unpinCover()}><Pin className="h-4 w-4" /> Unpin cover</DropdownMenuItem>
                   )}
@@ -420,6 +434,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </Button>
         )}
 
+        {detailsOpen && <EditDetailsSheet item={item} onClose={() => setDetailsOpen(false)} />}
         {coverOpen && (
           <Suspense fallback={null}>
             <ChangeCover item={item} onOpenChange={(o) => { if (!o) setCoverOpen(false); }} onChanged={() => refreshLists()} />

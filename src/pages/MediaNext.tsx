@@ -10,18 +10,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, ImageDown, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
+import { BarChart3, Clock, History, ImageDown, ImageOff, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
 import PageShell from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useWallLibrary, wallLoadError, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
 import { useProgressMutation, type ProgressResult } from '@/hooks/media/useProgressMutation';
 import { runUpdatePass, watchTitleChecks } from '@/components/media/update-pass';
@@ -58,6 +59,11 @@ import type { ProgressPosition } from '@/lib/media-progress';
 
 const LinkQueue = lazy(() => import('@/components/media/link/LinkQueue'));
 const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
+// Ported from the old page (C1), loaded only when opened.
+const WrongCovers = lazy(() => import('@/components/media/WrongCovers'));
+const HistoryView = lazy(() => import('@/components/media/HistoryView').then((m) => ({ default: m.HistoryView })));
+const LibraryStatsDialog = lazy(() => import('@/components/media/LibraryStatsDialog').then((m) => ({ default: m.LibraryStatsDialog })));
+const NO_META = new Map();
 
 const PAGE = 84; // posters per render step (12 rows of 7 on desktop, 28 rows of 3 on a phone)
 /** Search hits in his other lists shown before "Show more". */
@@ -111,6 +117,10 @@ export default function MediaNext() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [coversOpen, setCoversOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [wrongOpen, setWrongOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
@@ -135,6 +145,11 @@ export default function MediaNext() {
   const { apply, applyPatch, undo } = useProgressMutation({ setEditingItem, setUpdatingIds });
 
   const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000 });
+  // "Wrong covers · N": counted when the ⋯ menu opens (it reads the whole library), never on load.
+  const wrongCount = useQuery({
+    queryKey: ['mediaWrongCovers', 'count'], enabled: menuOpen, staleTime: 5 * 60_000,
+    queryFn: async () => (await (await import('@/lib/media-cover')).loadWrongCovers()).length,
+  });
 
   const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
   const linkCheck = useLinkSuspects(items, loaded && categoriesLoaded);
@@ -348,34 +363,44 @@ export default function MediaNext() {
     </Button>
   );
   const menu = (
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="outline" className="h-11 w-11 rounded-xl border-border-strong bg-secondary px-0" aria-label="More">
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuItem disabled={!unlinked} onSelect={() => { linkRun.start(); }}>
+      <DropdownMenuContent align="end" className="max-h-[80dvh] w-72 overflow-y-auto">
+        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Library</DropdownMenuLabel>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}><Upload className="h-4 w-4" /> Reader import</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" disabled={!unlinked} onSelect={() => { linkRun.start(); }}>
           <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
         </DropdownMenuItem>
         {linkRun.queue.length > 0 && (
-          <DropdownMenuItem onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11" onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
         )}
         {linkRun.autoMatched.length > 0 && (
-          <DropdownMenuItem onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11" onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
         )}
         {linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state) && (
-          <DropdownMenuItem onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` · ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · pause</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11" onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` · ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · pause</DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
         {ownSelected && (
-          <DropdownMenuItem onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11" onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
         )}
-        <DropdownMenuItem disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Covers</DropdownMenuLabel>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setWrongOpen(true)}>
+          <ImageOff className="h-4 w-4" /> Wrong covers{wrongCount.data != null ? ` · ${wrongCount.data.toLocaleString()}` : ''}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="min-h-11" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setStatsOpen(true)}><BarChart3 className="h-4 w-4" /> Library stats</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
           <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : 'No bulk change to undo'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -588,6 +613,31 @@ export default function MediaNext() {
       {moveOpen && <MoveSheet library={items} onClose={() => setMoveOpen(false)} />}
       {coversOpen && <CoverMoveSheet library={items as never} onClose={() => setCoversOpen(false)} />}
       {restoreOpen && <CoverRestoreSheet onClose={() => setRestoreOpen(false)} />}
+      {wrongOpen && (
+        <Suspense fallback={null}>
+          {/* "Change cover" on a row opens that title; its ⋯ has Change cover…. */}
+          <WrongCovers open={wrongOpen} onOpenChange={(o) => { setWrongOpen(o); if (!o) void queryClient.invalidateQueries({ queryKey: ['mediaWrongCovers'] }); }} phone={!tabletUp}
+            onChangeCover={(id) => { setWrongOpen(false); setOpenId(id); }} />
+        </Suspense>
+      )}
+      {historyOpen && (
+        <Dialog open onOpenChange={(o) => { if (!o) setHistoryOpen(false); }}>
+          <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-2xl">
+            <DialogTitle className="pr-12 text-xl font-bold text-foreground">History</DialogTitle>
+            <DialogDescription>What you logged, newest first. Tap a row to open the title.</DialogDescription>
+            <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+              <Suspense fallback={<div className="loading-shimmer h-40 rounded-xl" />}>
+                <HistoryView onOpen={(id) => { setHistoryOpen(false); setOpenId(id); }} />
+              </Suspense>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {statsOpen && (
+        <Suspense fallback={null}>
+          <LibraryStatsDialog open={statsOpen} onOpenChange={setStatsOpen} metaMap={NO_META} onOpenItem={(id) => { setStatsOpen(false); setOpenId(id); }} />
+        </Suspense>
+      )}
       {categoryEdit != null && (
         <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
           ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}
