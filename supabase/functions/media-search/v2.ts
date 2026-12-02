@@ -1029,7 +1029,8 @@ async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
 // Kitsu: a spelling lender, never a link source. Its search is typo-tolerant
 // ("naaruto" → Naruto, "solo levling" → Solo Leveling) where AniList's is not,
 // so the relaxed pass asks Kitsu what he probably meant and then asks AniList
-// for THAT title. Only hits close to his text lend; at most two per kind.
+// for THAT title. Kitsu's top hit for his full text lends, and other hits close
+// to his text; at most two per kind. What comes back is marked close, never exact.
 const KITSU_LENDERS = 2;
 async function kitsuLenders(d: V2Deps, q: string, kinds: Array<'anime' | 'manga'>): Promise<string[]> {
   const words = relaxNorm(q).split(' ').filter(Boolean);
@@ -1047,16 +1048,20 @@ async function kitsuLenders(d: V2Deps, q: string, kinds: Array<'anime' | 'manga'
   }));
   const settled = await Promise.allSettled(calls);
   const out: string[] = [];
-  for (const r of settled) {
-    if (r.status !== 'fulfilled') continue;
+  settled.forEach((r, i) => {
+    if (r.status !== 'fulfilled') return;
     let taken = 0;
-    for (const names of r.value) {
-      if (taken >= KITSU_LENDERS) break;
-      if (!names.length || !isCloseMatch(q, names[0], names.slice(1))) continue;
+    r.value.forEach((names, rank) => {
+      if (taken >= KITSU_LENDERS || !names.length) return;
+      // Kitsu's own #1 for his full text lends even when worded differently ("Skeleton
+      // Soldier from Another World" → Skeleton Knight in Another World): what it finds
+      // is only ever a close match, his to confirm. Other hits must be close to his text.
+      const top = rank === 0 && i % asks.length === 0;
+      if (!top && !isCloseMatch(q, names[0], names.slice(1))) return;
       out.push(...names.filter((n) => /[a-z]/i.test(n)).slice(0, 2));
       taken += 1;
-    }
-  }
+    });
+  });
   return uniq(out);
 }
 

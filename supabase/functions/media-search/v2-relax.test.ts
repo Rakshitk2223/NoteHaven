@@ -204,6 +204,12 @@ describe('find: Kitsu lends the spelling, and unrelated first-pass rows still tr
     expect(ids).toContain('7777:-'); // the first pass's other title is kept, below
   });
 
+  it('Kitsu\'s #1 lends even when his wording differs; it comes back as a close match, never exact', async () => {
+    const u = kitsuStub({ 'Crystal Grove Story': [{ canonicalTitle: 'Glass Orchard', titles: { en: 'Glass Orchard' } }] });
+    const r = await find(u.d as never, 'Crystal Grove Story', ['anime'], 6);
+    expect(r.legs.anime!.candidates.map((c) => `${c.source_id}:${c.match ?? '-'}:${c.exact ?? '-'}`)).toEqual(['9002:close:-']);
+  });
+
   it('Kitsu down: the second pass still runs on the shorter forms alone', async () => {
     const u = upstream(); // answers kitsu with a 404
     const r = await find(u.d as never, 'Lantern Court Chronicels', ['anime'], 6);
