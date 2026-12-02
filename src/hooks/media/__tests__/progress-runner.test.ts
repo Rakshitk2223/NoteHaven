@@ -175,3 +175,36 @@ describe('a failure in the middle of a burst', () => {
     expect(shown.get(1)?.current_chapter).toBe(13);
   });
 });
+
+describe('a typed position, then a +1 burst while it saves', () => {
+  it('rides the same per-title chain: set to 10, then three steps → 13, History null→10, 10→11, 11→12, 12→13', async () => {
+    const db = { current_season: null, current_episode: null, current_chapter: null } as Pos;
+    const log: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const shown = new Map<number, Partial<Pos>>();
+    const r = createProgressRunner({
+      write: async (_i, base, plan, opts) => {
+        await gate; // the typed save is still in flight while he taps
+        if (base.current_chapter !== db.current_chapter) throw new Error(`CAS miss (${opts.explicit ? 'set' : 'step'})`);
+        const p = plan(base);
+        const after = { ...base, ...p.patch };
+        log.push(`${base.current_chapter}→${after.current_chapter}`);
+        db.current_chapter = after.current_chapter;
+        return { result: { field: p.field, from: base[p.field], to: after[p.field] ?? 0, before: base, after, clamped: false, rolledOver: false }, wrote: true, confirmed: { ...after } };
+      },
+      patch: (id, p) => shown.set(id, { ...(shown.get(id) ?? {}), ...p }),
+      invalidate: () => {}, cancel: () => {}, setBusy: () => {}, notify: () => {}, isOffline: () => false,
+    });
+    const fresh = { ...item, current_chapter: null };
+    const runs = [r.run(fresh, setTo(10), { explicit: true })];
+    expect(shown.get(1)?.current_chapter).toBe(10); // the typed number shows at once
+    const at = () => ({ ...item, current_chapter: (shown.get(1)?.current_chapter ?? null) as number });
+    for (let k = 0; k < 3; k++) runs.push(r.run(at(), step(1), { explicit: false }));
+    release();
+    await Promise.all(runs);
+    expect(db.current_chapter).toBe(13);
+    expect(log).toEqual(['null→10', '10→11', '11→12', '12→13']);
+    expect(shown.get(1)?.current_chapter).toBe(13);
+  });
+});
