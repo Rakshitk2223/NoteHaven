@@ -247,10 +247,11 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     → edge `action=cover_copy` → the `media-covers` bucket (content-hashed keys), and the stored URL is
     what `setCover` writes (`lib/cover-copy.ts` `urlToSave`: action unreachable → the original, unless
     it's copy-only art like MangaDex's `cover_copy_from`; any other failure → nothing saved). The action
-    is **allow-listed** (`COVER_COPY_USERS`; unset = nobody), owner-checked, SSRF-guarded, and capped per
-    user, globally and in bytes per day, with every fetch logged in `media_cover_copies` (written only by
-    the service role). Never add a storage policy to `media-covers` (a SELECT policy makes it listable),
-    and never loosen the guards or caps: sign-ups are off today, but the edge is still public. Covers on
+    is **allow-listed** (`COVER_COPY_USERS`; unset = nobody), owner-checked, SSRF-guarded, limited to
+    2 MB per cover and 10 per call, with every fetch logged in `media_cover_copies` (written only by
+    the service role; no daily caps: the owner removed them on 2026-12-02). Never add a storage policy to
+    `media-covers` (a SELECT policy makes it listable), and never loosen the remaining guards: sign-ups
+    are off today, but the edge is still public. Covers on
     outside hosts don't load on his office network (Zscaler); only covers in his storage do ("Move covers
     to my storage" in Media).
 17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|detail|cover_copy` (`search_batch`,
