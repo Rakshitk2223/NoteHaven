@@ -350,10 +350,10 @@ privileges.
 | `30_media_covers_bucket.sql` | E2: the public `media-covers` bucket (settings re-asserted on a re-run, so a hand edit can't widen it) with **no storage policies**, and the `media_cover_copies` log. Needs the SQL editor's elevated role (like `vault` / `avatars`). One transaction; verify SELECT expects 0 storage policies mentioning the bucket and 0 without a `bucket_id` filter | yes |
 | `31_media_categories.sql` | `media_categories` (his own categories), `media_tracker.structure_source` / `structure_id` and `part_progress`, `media_progress_log.part_key`; `type` CHECK opened to any 1–40 character name; journal `kind` gains `category`. One transaction; verify SELECT | yes |
 | `32_media_source_parts.sql` | `media_source_meta.parts` (JSONB array ≤ 200) and `parts_complete`; still edge-only writes. One transaction; verify SELECT | yes |
-| `33_media_history_status.sql` | `media_progress_log.from_status` / `to_status` and `field` CHECK + `status` (a film marked Watched is a History line); `media_bulk_journal.media_id` nullable, FK CASCADE → **SET NULL** (a deleted title keeps its journal entries; Undo skips them). Adds / widens only, no row touched. One transaction; verify SELECT. The app works before and after it | **not yet** |
+| `33_media_history_status.sql` | `media_progress_log.from_status` / `to_status` and `field` CHECK + `status` (a film marked Watched is a History line); `media_bulk_journal.media_id` nullable, FK CASCADE → **SET NULL** (a deleted title keeps its journal entries; Undo skips them). Adds / widens only, no row touched. One transaction; verify SELECT. The app works before and after it | yes |
 
-All of `00`–`32` are applied on production (24–27 with fix batch 1; 28 on 2026-09-28; 29 and 30 on
-2026-09-29, each ahead of the code that uses it). **Next new file: `34_*.sql`.**
+All of `00`–`33` are applied on production (24–27 with fix batch 1; 28 on 2026-09-28; 29 and 30 on
+2026-09-29, each ahead of the code that uses it; 33 on 2026-12-02). **Next new file: `34_*.sql`.**
 
 `00` sections: 01 core tables · 02 tags, ledger, subscriptions, birthdays, countdowns, shared notes,
 snippets, calendar RPC · 03 `media_metadata` · 04 `user_preferences` · 05 `cover_image` + pg_trgm ·
