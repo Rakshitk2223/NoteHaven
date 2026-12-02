@@ -132,6 +132,25 @@ export function cursorIndex(parts: readonly ShowPart[], cursor: Cursor): number 
 export const linkedIndex = (parts: readonly ShowPart[], cursor: Cursor): number =>
   cursor.linkedKey ? parts.findIndex((p) => p.key === cursor.linkedKey) : -1;
 
+/**
+ * An episode counted from the very start of the show: the episodes of the TV-season parts
+ * before `season`, plus `episode` (pure). Null when one of those counts is unknown or the
+ * parts list fewer seasons. How a position in the parts' numbering (S2 · E8) is compared
+ * with a source that numbers the show as one long season (S1 · E111).
+ */
+export function absoluteEpisode(parts: readonly ShowPart[], season: number | null | undefined, episode: number | null | undefined): number | null {
+  const s = Math.max(1, season ?? 1);
+  const kinds = kindsOf(parts);
+  const tv = parts.filter((_, i) => kinds[i] === 'season');
+  if (s - 1 > tv.length) return null;
+  let before = 0;
+  for (const p of tv.slice(0, s - 1)) {
+    if (p.episodes == null) return null;
+    before += p.episodes;
+  }
+  return before + Math.max(0, episode ?? 0);
+}
+
 /** His season is more than the source lists (a new season it doesn't know yet). */
 export const pastListedSeasons = (parts: readonly ShowPart[], cursor: Cursor): boolean =>
   Math.max(1, cursor.current_season ?? 1) > kindsOf(parts).filter((k) => k === 'season').length;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aheadOfParts, aheadSummary, chooseParts, cursorPart, kindsOf, showFacts, episodeLine, linkedIndex, nextPart, parseParts, partKind, partOwnName, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
+import { absoluteEpisode, aheadOfParts, aheadSummary, chooseParts, cursorPart, kindsOf, showFacts, episodeLine, linkedIndex, nextPart, parseParts, partKind, partOwnName, partViews, partsSummary, pastListedSeasons, type ShowPart } from '@/lib/show-parts';
 
 let o = 0;
 const part = (format: string, title: string, episodes: number | null, over: Partial<ShowPart> = {}): ShowPart => {
@@ -274,5 +274,20 @@ describe('partsCountLabel: the link row and the sheet agree', async () => {
     expect(partsCountLabel(5, undefined)).toBe('5');
     expect(partsCountLabel(5, null, { count: 8 })).toBe('8'); // the sheet walked to 8
     expect(partsCountLabel(5, null, { count: 0 })).toBe('5+'); // the sheet knows nothing yet
+  });
+});
+
+describe('absoluteEpisode (episodes from the start of the show)', () => {
+  const tv = (n: number, episodes: number | null) => ({ key: `tmdb:s${n}`, order: n, source: 'tmdb', source_id: '1', title: `Season ${n}`, year: 2020, episodes, format: 'TV', status: 'finished', cover: null, url: null });
+  it('adds the earlier seasons\' episodes to his', () => {
+    const parts = [tv(1, 26), tv(2, 26), tv(3, 26)];
+    expect(absoluteEpisode(parts, 1, 5)).toBe(5);
+    expect(absoluteEpisode(parts, 2, 8)).toBe(34);
+    expect(absoluteEpisode(parts, 3, 0)).toBe(52);
+  });
+  it('unknown when a needed count is unknown, or he is past the listed seasons', () => {
+    expect(absoluteEpisode([tv(1, null), tv(2, 26)], 2, 8)).toBeNull();
+    expect(absoluteEpisode([tv(1, 26)], 3, 1)).toBeNull();
+    expect(absoluteEpisode([tv(1, null)], 1, 4)).toBe(4); // season 1 needs no earlier count
   });
 });

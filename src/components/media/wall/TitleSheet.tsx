@@ -33,6 +33,7 @@ import { PositionEditor } from './PositionEditor';
 import { EditDetailsSheet } from './EditDetailsSheet';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalk, type WalkState } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
+import { absoluteEpisode } from '@/lib/show-parts';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
@@ -132,7 +133,6 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const actions = heroActions(item);
   const latest = latestOf(item, null);
   const bar = barPercent(item);
-  const ahead = item.link_status === 'linked' && aheadOfLatest(item as never, item);
   const resume = cleanResumeUrl(item.resume_url);
   const value = reading ? item.current_chapter ?? 0 : item.current_episode ?? 0;
   const season = item.current_season || 1;
@@ -226,6 +226,9 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   };
 
   const parts = show.data?.parts ?? [];
+  // With the show's parts known, both positions are compared as episodes from the start (absoluteEpisode):
+  // a source that lists the show as one long season (S1 · E111) never makes S2 · E8 look ahead.
+  const ahead = item.link_status === 'linked' && aheadOfLatest(item as never, item, parts.length ? (s, e) => absoluteEpisode(parts, s, e) : undefined);
   const hasParts = watching && parts.length > 0;
   const loadingSeasons = watching && !hasParts && askedParts === item.id && checking.has(item.id);
   // Asked the source for its seasons and it had none to give: say so, the counter still works.

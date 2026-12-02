@@ -211,7 +211,17 @@ export interface Position { current_chapter?: number | null; current_season?: nu
  * season / episode beyond the latest aired. Unknown latests are never "ahead"
  * (the first look fills them).
  */
-export function aheadOfLatest(row: Pick<UpdateRow, 'type' | 'last_known_latest_chapter' | 'last_known_latest_season' | 'last_known_latest_episode'>, pos: Position): boolean {
+export function aheadOfLatest(
+  row: Pick<UpdateRow, 'type' | 'last_known_latest_chapter' | 'last_known_latest_season' | 'last_known_latest_episode'>,
+  pos: Position,
+  /**
+   * The show's parts, as absolute episodes (show-parts absoluteEpisode), when known. The link's
+   * source and the parts may number seasons differently (a donghua the source lists as ONE
+   * season of 111 episodes, the parts as five seasons of 26): then S2 · E8 (episode 34) is NOT
+   * ahead of S1 · E111. Both sides are compared as episodes from the start whenever both can be.
+   */
+  absolute?: (season: number, episode: number) => number | null,
+): boolean {
   if (isReadingType(row.type)) {
     const latest = row.last_known_latest_chapter;
     return latest != null && pos.current_chapter != null && pos.current_chapter > latest;
@@ -220,6 +230,9 @@ export function aheadOfLatest(row: Pick<UpdateRow, 'type' | 'last_known_latest_c
     const ls = row.last_known_latest_season, le = row.last_known_latest_episode;
     if (ls == null || le == null) return false;
     const s = pos.current_season ?? 1, e = pos.current_episode ?? 0;
+    const mine = absolute?.(s, e) ?? null;
+    const theirs = absolute?.(ls, le) ?? null;
+    if (mine != null && theirs != null) return mine > theirs;
     return s > ls || (s === ls && e > le);
   }
   return false;

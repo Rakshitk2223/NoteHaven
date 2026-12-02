@@ -276,6 +276,23 @@ describe('aheadOfLatest', () => {
   it('a one-shot is never ahead', () => {
     expect(aheadOfLatest(row({ type: 'Movie', last_known_latest_chapter: 1 }), { current_chapter: 5 })).toBe(false);
   });
+  it('a source that lists the show as ONE season (S1 · E111) against five 26-episode parts: S2 · E8 is episode 34, not ahead', async () => {
+    const { absoluteEpisode } = await import('@/lib/show-parts');
+    const parts = [1, 2, 3, 4, 5].map((n) => ({ key: `tmdb:s${n}`, order: n, source: 'tmdb', source_id: '1', title: `Season ${n}`, year: 2020 + n, episodes: 26, format: 'TV', status: 'finished', cover: null, url: null }));
+    const abs = (s: number, e: number) => absoluteEpisode(parts, s, e);
+    const r = row({ type: 'Anime', status: 'Watching', last_known_latest_season: 1, last_known_latest_episode: 111 });
+    expect(aheadOfLatest(r, { current_season: 2, current_episode: 8 })).toBe(true); // without the parts: the old false claim
+    expect(aheadOfLatest(r, { current_season: 2, current_episode: 8 }, abs)).toBe(false); // 34 vs 111
+    expect(aheadOfLatest(r, { current_season: 5, current_episode: 7 }, abs)).toBe(false); // 111 vs 111: caught up, not ahead
+    expect(aheadOfLatest(r, { current_season: 5, current_episode: 8 }, abs)).toBe(true); // 112 > 111: really ahead
+    // Same numbering on both sides: the same answer as before.
+    const same = row({ type: 'Anime', status: 'Watching', last_known_latest_season: 2, last_known_latest_episode: 12 });
+    expect(aheadOfLatest(same, { current_season: 2, current_episode: 13 }, abs)).toBe(true);
+    expect(aheadOfLatest(same, { current_season: 2, current_episode: 12 }, abs)).toBe(false);
+    // A count it doesn't know: falls back to the season-then-episode rule.
+    const unknown = (s: number, e: number) => absoluteEpisode(parts.map((p) => (p.order === 1 ? { ...p, episodes: null } : p)), s, e);
+    expect(aheadOfLatest(r, { current_season: 2, current_episode: 8 }, unknown)).toBe(true);
+  });
 });
 
 describe('shouldCheckAfterWrite / shouldCheckOnOpen', () => {
