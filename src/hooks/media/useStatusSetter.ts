@@ -34,7 +34,8 @@ export function useStatusSetter() {
       // A film's Watched (and its Undo) is a History line (migration 33; nothing before it).
       log: (id, from, to, kind) => {
         const type = qc.getQueryData<MediaItem[]>(WALL_KEY)?.find((i) => i.id === id)?.type;
-        if (kindOf(type) === 'one-shot') void logStatusChange(id, from, to, kind);
+        // History (the page and the title sheet's, both under 'mediaHistory') re-reads once the line exists.
+        if (kindOf(type) === 'one-shot') void logStatusChange(id, from, to, kind).then(() => qc.invalidateQueries({ queryKey: ['mediaHistory'] }));
       },
       notify: (n) => {
         if (n.kind === 'saved') toast({ title: `${n.from} → ${n.to}`, action: action('Undo', () => { void n.undo(); }) });
