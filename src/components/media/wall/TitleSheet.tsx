@@ -376,7 +376,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
               )}
             </div>
             <div className="flex items-center justify-between gap-3">
-              <button type="button" disabled={busy || value <= 0} onClick={() => onStep(item, -1)} aria-label="One less"
+              <button type="button" disabled={value <= 0} onClick={() => onStep(item, -1)} aria-label="One less"
                 className={cn(stepBtn, 'border-border-strong bg-secondary text-muted-foreground hover:text-foreground')}>
                 <Minus className="h-5 w-5" />
               </button>
@@ -385,7 +385,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                 className="min-h-14 min-w-20 rounded-xl px-2 text-5xl font-extrabold tabular-nums text-foreground underline decoration-border-strong decoration-dotted underline-offset-8 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <span aria-live="polite">{value}</span>
               </button>
-              <button type="button" disabled={busy} onClick={() => onStep(item, 1)} aria-label="One more"
+              <button type="button" onClick={() => onStep(item, 1)} aria-label="One more"
                 className={cn(stepBtn, 'border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
                 <Plus className="h-5 w-5" />
               </button>
@@ -399,7 +399,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
               <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
                 <span className="text-muted-foreground">Season</span>
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" size="icon" className="h-11 w-11" disabled={busy || season <= 1} onClick={() => onStep(item, -1, 'current_season')} aria-label="Previous season">
+                  <Button type="button" variant="outline" size="icon" className="h-11 w-11" disabled={season <= 1} onClick={() => onStep(item, -1, 'current_season')} aria-label="Previous season">
                     <Minus className="h-4 w-4" />
                   </Button>
                   <span className="w-8 text-center font-bold tabular-nums">{season}</span>

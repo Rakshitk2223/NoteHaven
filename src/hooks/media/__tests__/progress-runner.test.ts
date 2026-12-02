@@ -84,3 +84,59 @@ describe('a write landing (first try or Retry) reaches every copy, the Dashboard
     expect(invalidated).toEqual(expect.arrayContaining(['mediaWall', 'dashboardMediaDoor']));
   });
 });
+
+describe('fast taps all count (the steppers never disable while a save is in flight)', () => {
+  // A server that holds the row, applies each write as a compare-and-swap from `base`, and logs it.
+  function server(start: number) {
+    const db = { current_season: null, current_episode: null, current_chapter: start } as Pos;
+    const log: Array<{ from: number | null; to: number | null }> = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const shown = new Map<number, Partial<Pos>>();
+    const busy: boolean[] = [];
+    const r = createProgressRunner({
+      write: async (_i, base, plan) => {
+        await gate; // the first save is still in flight while he taps
+        if (base.current_chapter !== db.current_chapter) throw new Error('CAS miss');
+        const p = plan(base);
+        const after = { ...base, ...p.patch };
+        log.push({ from: base.current_chapter, to: after.current_chapter });
+        db.current_chapter = after.current_chapter;
+        return { result: { field: p.field, from: base[p.field], to: after[p.field] ?? 0, before: base, after, clamped: false, rolledOver: false }, wrote: true, confirmed: { ...after } };
+      },
+      patch: (id, p) => shown.set(id, { ...(shown.get(id) ?? {}), ...p }),
+      invalidate: () => {}, cancel: () => {}, setBusy: (_id, b) => busy.push(b),
+      notify: () => {}, isOffline: () => false,
+    });
+    return { r, db, log, shown, busy, release: () => release() };
+  }
+
+  it('three +1 taps inside one save → +3 on the server, three History rows in order, the screen ends on 13', async () => {
+    const s = server(10);
+    const at = () => ({ ...item, current_chapter: (s.shown.get(1)?.current_chapter ?? 10) as number });
+    // Each tap sees what the screen shows (the optimistic number from the tap before).
+    const taps = [s.r.run(at(), step(1), { explicit: false })];
+    expect(s.shown.get(1)?.current_chapter).toBe(11);
+    taps.push(s.r.run(at(), step(1), { explicit: false }));
+    expect(s.shown.get(1)?.current_chapter).toBe(12);
+    taps.push(s.r.run(at(), step(1), { explicit: false }));
+    expect(s.shown.get(1)?.current_chapter).toBe(13);
+    s.release();
+    await Promise.all(taps);
+    expect(s.db.current_chapter).toBe(13);
+    expect(s.log).toEqual([{ from: 10, to: 11 }, { from: 11, to: 12 }, { from: 12, to: 13 }]);
+    expect(s.shown.get(1)?.current_chapter).toBe(13);
+    expect(s.busy.at(-1)).toBe(false);
+  });
+
+  it('even taps that saw a stale number (before the screen repainted) each add one on the server', async () => {
+    const s = server(10);
+    const stale = { ...item, current_chapter: 10 };
+    const taps = [1, 2, 3].map(() => s.r.run(stale, step(1), { explicit: false }));
+    s.release();
+    await Promise.all(taps);
+    expect(s.db.current_chapter).toBe(13);
+    expect(s.log.map((l) => l.to)).toEqual([11, 12, 13]);
+    expect(s.shown.get(1)?.current_chapter).toBe(13); // settles on what the server holds
+  });
+});

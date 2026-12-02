@@ -186,7 +186,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
       </div>
 
       <div className="flex gap-2">
-        <button type="button" disabled={busy || ep <= 0} onClick={() => onStep(item, -1)} aria-label="One less" className={cn(stepBtn, 'w-14 border-border-strong bg-secondary text-muted-foreground')}>
+        <button type="button" disabled={ep <= 0} onClick={() => onStep(item, -1)} aria-label="One less" className={cn(stepBtn, 'w-14 border-border-strong bg-secondary text-muted-foreground')}>
           <Minus className="h-5 w-5" />
         </button>
         {/* Tap the position to pick the part and type the episode. */}
@@ -199,7 +199,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
             {working === next.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Play className="h-4 w-4" aria-hidden="true" /> Start {next.label}</>}
           </Button>
         ) : (
-          <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" disabled={busy} onClick={() => onStep(item, 1)}>
+          <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" onClick={() => onStep(item, 1)}>
             +1 · Episode {ep + 1}
           </Button>
         )}

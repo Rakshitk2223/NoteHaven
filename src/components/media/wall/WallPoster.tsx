@@ -29,6 +29,8 @@ export interface WallPosterProps {
   size?: 'wall' | 'row';
 }
 
+// The ±1 steps never disable while a save is in flight: each tap queues on the last one
+// (progress-runner chains the writes), so fast taps all count. Absolute sets (Start, Watched) still wait.
 const stepBtn = 'grid h-11 flex-1 place-items-center rounded-[10px] border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, onOpen, onWatched, onEdit, size = 'wall' }: WallPosterProps) {
@@ -51,17 +53,17 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
       {mode.label}
     </button>
   ) : mode?.kind === 'plus' ? (
-    <button type="button" disabled={busy} onClick={() => onStep(item, 1)} aria-label={`${mode.label} for ${item.title}`}
+    <button type="button" onClick={() => onStep(item, 1)} aria-label={`${mode.label} for ${item.title}`}
       className={cn(stepBtn, 'border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
       {mode.label}
     </button>
   ) : mode?.kind === 'steps' ? (
     <>
-      <button type="button" disabled={busy || atZero} onClick={() => onStep(item, -1)} aria-label={`One less for ${item.title}`}
+      <button type="button" disabled={atZero} onClick={() => onStep(item, -1)} aria-label={`One less for ${item.title}`}
         className={cn(stepBtn, 'border-border-strong bg-secondary text-muted-foreground hover:text-foreground')}>
         <Minus className="h-[18px] w-[18px]" aria-hidden="true" />
       </button>
-      <button type="button" disabled={busy} onClick={() => onStep(item, 1)} aria-label={`One more for ${item.title}`}
+      <button type="button" onClick={() => onStep(item, 1)} aria-label={`One more for ${item.title}`}
         className={cn(stepBtn, 'border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
         +1
       </button>

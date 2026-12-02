@@ -68,7 +68,7 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
             </Button>
           )}
           {a.plus && (
-            <Button type="button" disabled={busy} onClick={() => onStep(item, 1)}
+            <Button type="button" onClick={() => onStep(item, 1)}
               className="h-11 flex-1 rounded-xl bg-foreground text-background hover:bg-foreground/90 lg:flex-none lg:px-5">
               {a.plus.label}
             </Button>
