@@ -471,14 +471,24 @@ export const pickedTitle = (c: { title: string }, chosen?: string): string => (c
  * fits his title's kind (family and count: a film never for a drama): a single
  * exact-title match; else the top-ranked exact one; else the top-ranked result
  * of his kind. A close (typo) match never leads. Never linked without his tap.
+ * Only works of his title's KIND are listed at all (comic, novel or video:
+ * anime and TV are both video): a comic row under his Donghua is never a link.
  */
+/** The kind of work a family is: read, novel or video (anime and screen are both video). */
+const workKind = (f: string | null | undefined): string | null =>
+  f === 'comic' ? 'read' : f === 'novel' ? 'novel' : f === 'anime' || f === 'screen' ? 'video' : null;
+
 export function linkModeRows(groups: readonly ResultGroup[], linkType: string): { best: AddCandidate | null; groups: ResultGroup[] } {
   const plain = (c: AddCandidate): AddCandidate => ({ ...c, inLibraryId: undefined, linkToId: undefined });
   const fits = (c: AddCandidate) => !!c.category && familyOf(c.category) === familyOf(linkType) && kindOf(c.category) === kindOf(linkType);
+  const sameKind = (c: AddCandidate) => {
+    const mine = workKind(familyOf(linkType)), theirs = workKind(c.category ? familyOf(c.category) : null);
+    return !mine || !theirs || mine === theirs;
+  };
   const ranked = groups.flatMap((g) => g.results).filter((c) => !c.close && fits(c));
   const best = ranked.find((c) => c.exact) ?? ranked[0] ?? null;
   const rest = groups
-    .map((g) => ({ ...g, results: g.results.filter((c) => c !== best).map(plain) }))
+    .map((g) => ({ ...g, results: g.results.filter((c) => c !== best && sameKind(c)).map(plain) }))
     .filter((g) => g.results.length);
   return { best: best ? plain(best) : null, groups: rest };
 }

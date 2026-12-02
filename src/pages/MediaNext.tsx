@@ -45,6 +45,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { undoCategoryRename } from '@/lib/media-categories';
 import { useLinkSuspects } from '@/hooks/media/useLinkSuspects';
 import { CheckLinksSheet } from '@/components/media/wall/CheckLinksSheet';
+import { readTopMemo, rememberTop, widthClass } from '@/components/media/wall/top-reserve';
 import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
@@ -58,6 +59,8 @@ const LinkQueue = lazy(() => import('@/components/media/link/LinkQueue'));
 const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
 
 const PAGE = 84; // posters per render step (12 rows of 7 on desktop, 28 rows of 3 on a phone)
+/** Search hits in his other lists shown before "Show more". */
+const OTHERS_SHOWN = 3;
 const FILTER_KEY = 'notehaven.mediaWallFilter';
 
 // Checked field by field (savedWallFilter); the category is checked against the real chips once they load.
@@ -153,6 +156,19 @@ export default function MediaNext() {
   }, [heroPick, items]);
   const newRow = useMemo(() => strip.filter((s) => s.reason !== 'recent' && s.item.id !== hero?.item.id), [strip, hero]);
 
+  // Nothing he's about to tap moves: the hero and New for you land together, once the wall is in
+  // and the links are judged, into the space they took last time on this device (top-reserve).
+  const [topWidth] = useState(() => { try { return widthClass(window.innerWidth); } catch { return 'xs'; } });
+  const [topMemo] = useState(() => readTopMemo(topWidth));
+  const topDecided = loaded && linkCheck.ready && !(heroCandidate && !hero);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!topDecided || filter.query) return;
+    rememberTop(topWidth, 'hero', hero ? heroRef.current?.offsetHeight ?? null : null);
+    rememberTop(topWidth, 'row', newRow.length ? rowRef.current?.offsetHeight ?? null : null);
+  }, [topDecided, filter.query, topWidth, hero, newRow.length]);
+
   const chips = useMemo(() => categoryChips(items, ownNames), [items, ownNames]);
   // Once his library and categories are in: a saved category that no longer exists (deleted,
   // renamed elsewhere) falls back to All, and the stored filter is corrected with it. Once per
@@ -169,7 +185,8 @@ export default function MediaNext() {
   const search = useMemo(() => wallSearch(items, filter, view, ctx), [items, filter, view, ctx]);
   const exactHits = view.length + search.others.length;
   const [closeAll, setCloseAll] = useState(false);
-  useEffect(() => { setCloseAll(false); }, [filter.query]);
+  const [othersAll, setOthersAll] = useState(false);
+  useEffect(() => { setCloseAll(false); setOthersAll(false); }, [filter.query]);
   // The selected chip is always in view (the row scrolls sideways on a phone).
   const chipRow = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -385,32 +402,37 @@ export default function MediaNext() {
           </div>
         )}
 
-        {hero && !filter.query && (
-          <WallHero item={hero.item} reason={hero.reason} busy={updatingIds.has(hero.item.id)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
-        )}
-        {/* The hero waits for the link check (a probably-wrong link is never the hero): hold its place
-            meanwhile, so New for you and the wall don't jump down when it lands. */}
-        {!hero && !filter.query && strip.length > 0 && (!linkCheck.ready || !!heroCandidate) && (
-          <div aria-hidden="true" className="loading-shimmer h-[132px] rounded-2xl lg:h-[330px] lg:rounded-3xl" />
-        )}
+        {!filter.query && (hero ? (
+          <div ref={heroRef}>
+            <WallHero item={hero.item} reason={hero.reason} busy={updatingIds.has(hero.item.id)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
+          </div>
+        ) : !topDecided && (topMemo.hero || (!topMemo.row && strip.length > 0)) ? (
+          // Its place, held while the wall loads and the links are judged (a probably-wrong link is never the hero).
+          <div aria-hidden="true" style={topMemo.hero ? { height: topMemo.hero } : undefined}
+            className={cn('loading-shimmer rounded-2xl lg:rounded-3xl', !topMemo.hero && 'h-[132px] lg:h-[330px]')} />
+        ) : null)}
 
-        {newRow.length > 0 && !filter.query && (
-          <section aria-labelledby="new-for-you" className="flex flex-col gap-3">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <h2 id="new-for-you" className="text-lg font-bold text-foreground">New for you</h2>
-                <p className="text-xs text-muted-foreground lg:text-sm">New chapters and episodes this week, and shows that came back</p>
+        {!filter.query && (topDecided && newRow.length > 0 ? (
+          <div ref={rowRef}>
+            <section aria-labelledby="new-for-you" className="flex flex-col gap-3">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <h2 id="new-for-you" className="text-lg font-bold text-foreground">New for you</h2>
+                  <p className="text-xs text-muted-foreground lg:text-sm">New chapters and episodes this week, and shows that came back</p>
+                </div>
               </div>
-            </div>
-            <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
-              {newRow.map(({ item }) => (
-                <WallPoster key={item.id} item={item} size="row" busy={updatingIds.has(item.id)}
-                  canLink={updateTruth(item).canLink} signal={wallSignal(item, ctx)}
-                  onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
-              ))}
-            </div>
-          </section>
-        )}
+              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
+                {newRow.map(({ item }) => (
+                  <WallPoster key={item.id} item={item} size="row" busy={updatingIds.has(item.id)}
+                    canLink={updateTruth(item).canLink} signal={wallSignal(item, ctx)}
+                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : !topDecided && topMemo.row ? (
+          <div aria-hidden="true" style={{ height: topMemo.row }} className="loading-shimmer rounded-2xl" />
+        ) : null)}
 
         <section aria-labelledby="your-library" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -501,12 +523,16 @@ export default function MediaNext() {
             <div className="flex flex-col gap-3 pt-2">
               <h3 className="text-sm font-semibold text-foreground">In your other lists <span className="font-normal text-faint">{search.others.length.toLocaleString()}</span></h3>
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
-                {search.others.slice(0, PAGE).map((item) => (
+                {/* Compact, so Close matches below stay in reach on a phone. */}
+                {search.others.slice(0, othersAll ? PAGE : OTHERS_SHOWN).map((item) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
                     canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
                     onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
                 ))}
               </div>
+              {!othersAll && search.others.length > OTHERS_SHOWN && (
+                <Button type="button" variant="ghost" className="h-11 self-center" onClick={() => setOthersAll(true)}>Show {Math.min(search.others.length, PAGE) - OTHERS_SHOWN} more</Button>
+              )}
             </div>
           )}
           {loaded && search.close.length > 0 && (

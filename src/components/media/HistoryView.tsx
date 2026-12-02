@@ -5,8 +5,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { CoverArt } from './CoverArt';
-import { originLabel } from './history-labels';
-import { logValueText } from '@/components/media/wall/wall-view';
+import { historyLines, originLabel } from './history-labels';
 
 const PAGE = 50;
 
@@ -24,7 +23,6 @@ interface LogRow {
   media_tracker: { id: number; title: string; type: string; cover_image: string | null } | null;
 }
 
-const unit = (r: LogRow, v: number | null) => logValueText(r.field, v, r.season ?? null);
 
 const dayLabel = (d: Date) => (isToday(d) ? 'Today' : isYesterday(d) ? 'Yesterday' : format(d, 'EEEE d MMM'));
 
@@ -43,6 +41,7 @@ export function HistoryView({ onOpen }: { onOpen: (mediaId: number) => void }) {
         .from('media_progress_log' as never)
         .select(cols)
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .range(from, from + PAGE - 1);
       // origin arrives with migration 29; without it, History still loads (just unlabelled).
       let { data, error } = await run(`${BASE}, origin`);
@@ -55,8 +54,8 @@ export function HistoryView({ onOpen }: { onOpen: (mediaId: number) => void }) {
   });
 
   const groups = useMemo(() => {
-    const rows = (q.data?.pages.flat() ?? []).filter((r) => r.media_tracker);
-    const out: Array<{ label: string; rows: LogRow[] }> = [];
+    const rows = historyLines((q.data?.pages.flat() ?? []).filter((r) => r.media_tracker));
+    const out: Array<{ label: string; rows: typeof rows }> = [];
     for (const r of rows) {
       const label = dayLabel(new Date(r.created_at));
       const last = out[out.length - 1];
@@ -113,7 +112,7 @@ export function HistoryView({ onOpen }: { onOpen: (mediaId: number) => void }) {
                       <span className="block truncate text-sm font-medium text-foreground">{m.title}</span>
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         {r.kind === 'undo' && <RotateCcw className="h-3 w-3" aria-label="Undone" />}
-                        <span className="tabular-nums">{unit(r, r.from_value)} → {unit(r, r.to_value)}</span>
+                        <span className="tabular-nums">{r.fromText} → {r.toText}</span>
                         {originLabel(r.origin) && (
                           <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">{originLabel(r.origin)}</span>
                         )}

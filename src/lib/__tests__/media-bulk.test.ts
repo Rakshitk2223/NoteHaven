@@ -42,6 +42,11 @@ function builder(table: string) {
         if (q._desc) rows = [...rows].reverse(); // insertion order = created_at order here
         return Promise.resolve({ data: rows.slice(0, q._limit), error: null });
       }
+      // media_tracker select (restorable check)
+      if (q._op === 'select') {
+        const rows = [...tracker.values()].filter((r) => q.matches(r) && (!q._in || (q._in[1] as unknown[]).includes(r[q._in[0]])));
+        return Promise.resolve({ data: rows, error: null });
+      }
       // media_tracker update / delete, guarded
       const hit = [...tracker.values()].filter((r) => q.matches(r));
       for (const r of hit) {
@@ -148,7 +153,35 @@ describe('bulk journal + undo', () => {
       { media_id: 1, op: 'update', before: { cover_image: 'x' }, after: { cover_image: 'y' } },
       { media_id: 2, op: 'update', before: { cover_image: null }, after: { cover_image: 'z' } },
     ]);
+    Object.assign(tracker.get(1)!, { cover_image: 'y' });
+    Object.assign(tracker.get(2)!, { cover_image: 'z' });
     expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'fix', kind: 'cover', rows: 2 });
+  });
+
+  it('a batch with nothing left to put back (titles deleted, or all changed since) is passed over for the one before', async () => {
+    tracker.set(1, { id: 1, user_id: 'u', current_chapter: 40 });
+    await writeJournal('older', 'import', [{ media_id: 1, op: 'update', before: { current_chapter: 10 }, after: { current_chapter: 40 } }]);
+    tracker.set(5, { id: 5, user_id: 'u', type: 'Manhwa' });
+    tracker.set(6, { id: 6, user_id: 'u', type: 'Manhwa' });
+    await writeJournal('gone', 'category', [
+      { media_id: 5, op: 'update', before: { type: 'Manga' }, after: { type: 'Manhwa' } },
+      { media_id: 6, op: 'update', before: { type: 'Manga' }, after: { type: 'Manhwa' } },
+    ]);
+    expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'gone', rows: 2 });
+    tracker.delete(5); // his test titles, deleted (the journal rows are left as they are)
+    tracker.set(6, { id: 6, user_id: 'u', type: 'Anime' }); // or changed since
+    expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'older', rows: 1 });
+    expect(journal.filter((j) => j.batch_id === 'gone')).toHaveLength(2); // nothing deleted
+  });
+
+  it('restorableCount: only titles that exist and still hold what the change wrote', async () => {
+    const { restorableCount } = await import('../media-bulk');
+    const cur = new Map<number, Record<string, unknown>>([[1, { id: 1, current_chapter: 40, last_activity_at: 'x' }], [2, { id: 2, current_chapter: 41 }]]);
+    expect(restorableCount([
+      { media_id: 1, after: { current_chapter: 40, last_activity_at: 'y' } }, // unguarded timestamp differs: fine
+      { media_id: 2, after: { current_chapter: 40 } }, // changed since
+      { media_id: 3, after: { current_chapter: 1 } }, // deleted
+    ], cur)).toBe(1);
   });
 });
 

@@ -460,6 +460,21 @@ describe('link mode: the sheet is about one title', async () => {
     const drama = row('[audit] X', { category: 'KDrama' });
     expect(linkModeRows([{ family: 'screen' as const, results: [drama, typo] }], 'Movie').best).toBeNull();
   });
+
+  it('only his kind of work is listed: no comic under his Donghua; anime and TV are both video', async () => {
+    const { setCustomTypes } = await import('@/lib/media-types');
+    setCustomTypes([{ name: 'Donghua', kind: 'episodes', family: 'anime', origin: ['CN'] }]);
+    try {
+      const comic = row('[audit] Same', { category: 'Manhua', source: 'mangaupdates' });
+      const anime = row('[audit] Same Anime', { category: 'Anime', source: 'anilist' });
+      const tv = row('[audit] Same TV', { category: 'Series', source: 'tmdb' });
+      const out = linkModeRows([{ family: 'comic' as const, results: [comic] }, { family: 'anime' as const, results: [anime, tv] }], 'Donghua');
+      expect([out.best, ...out.groups.flatMap((g) => g.results)].map((c) => c?.category)).toEqual(['Anime', 'Series']);
+      expect(out.groups.some((g) => g.family === 'comic')).toBe(false);
+    } finally {
+      setCustomTypes([]);
+    }
+  });
 });
 
 describe('Add says where a pick lands and what it searches', async () => {

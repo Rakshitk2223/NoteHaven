@@ -73,8 +73,9 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   const ahead = pastListedSeasons(views, cursor);
   const ambiguous = at < 0;
   // Counted only from the COMPLETE part list, so it never changes under him ("5 seasons and an OVA" →
-  // "6 seasons and 3 OVAs" as the walk fills in): until then it says the list is still loading.
-  const summary = !complete ? (walkFailed ? 'Couldn’t load the rest of the parts' : 'More parts loading…')
+  // "6 seasons and 3 OVAs" as the walk fills in): until then no summary; the Watch order list
+  // says once that more parts are loading (or couldn't load, with Retry).
+  const summary = !complete ? null
     : ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
   const sel = views.find((v) => v.key === selected) ?? mine;
   // "Season 2", not "Season 2 · <Show> 2": a part's name only when it says something of its own.
@@ -203,7 +204,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
       </div>
 
       <section aria-label="Watch order" className="flex flex-col gap-2">
-        <p className="text-base font-bold text-foreground">Watch order <span className="text-xs font-normal text-muted-foreground">{views.length} part{views.length === 1 ? '' : 's'}</span></p>
+        <p className="text-base font-bold text-foreground">Watch order <span className="text-xs font-normal text-muted-foreground">{complete ? `${views.length} part${views.length === 1 ? '' : 's'}` : `${views.length}+ parts`}</span></p>
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {views.map((v, i) => {
             const isMine = i === at;

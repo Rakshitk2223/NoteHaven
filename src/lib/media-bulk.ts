@@ -91,6 +91,44 @@ export async function writeJournal(batchId: string, kind: BulkKind, entries: Jou
  * own toast Undo and must not take over "Undo last bulk change" from the import
  * or link batch behind it (whose Undo would then skip the now-pinned cover).
  */
+/**
+ * How many of a batch's entries Undo could still put back (pure): the title
+ * still exists and still holds every guarded value the change wrote. Deleted
+ * titles and rows he changed since don't count.
+ */
+export function restorableCount(
+  entries: ReadonlyArray<Pick<JournalEntry, 'media_id' | 'after'>>,
+  current: ReadonlyMap<number, Record<string, unknown>>,
+): number {
+  const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return entries.filter((e) => {
+    const row = current.get(e.media_id);
+    if (!row || !hasGuard(e.after)) return false;
+    return Object.entries(e.after).every(([k, v]) => UNGUARDED_COLUMNS.has(k) || same(row[k], v));
+  }).length;
+}
+
+/** A batch's open entries and the titles they touch, read for restorableCount. */
+async function restorableIn(batchId: string): Promise<number> {
+  const { data, error } = await supabase.from('media_bulk_journal' as never)
+    .select('media_id, after').eq('batch_id', batchId).is('undone_at', null).limit(2000);
+  if (error) throw error;
+  const entries = (data ?? []) as unknown as Array<Pick<JournalEntry, 'media_id' | 'after'>>;
+  const cols = new Set<string>(['id']);
+  for (const e of entries) for (const k of Object.keys(e.after ?? {})) if (!UNGUARDED_COLUMNS.has(k)) cols.add(k);
+  const ids = [...new Set(entries.map((e) => e.media_id))];
+  const current = new Map<number, Record<string, unknown>>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: rows, error: e2 } = await supabase.from('media_tracker').select([...cols].join(', ') as never).in('id', ids.slice(i, i + 200));
+    if (e2) throw e2;
+    for (const r of (rows ?? []) as unknown as Array<Record<string, unknown>>) current.set(r.id as number, r);
+  }
+  return restorableCount(entries, current);
+}
+
+/** Batches looked at before giving up (each costs a couple of reads). */
+const UNDO_LOOKBACK = 10;
+
 export async function latestUndoableBatch(): Promise<BulkBatch | null> {
   const { data, error } = await supabase
     .from('media_bulk_journal' as never)
@@ -103,13 +141,18 @@ export async function latestUndoableBatch(): Promise<BulkBatch | null> {
   for (const r of data as unknown as Array<Omit<BulkBatch, 'rows'>>) {
     if (seen.has(r.batch_id)) continue;
     seen.add(r.batch_id);
+    if (seen.size > UNDO_LOOKBACK) break;
     const { count } = await supabase
       .from('media_bulk_journal' as never)
       .select('id', { count: 'exact', head: true })
       .eq('batch_id', r.batch_id)
       .is('undone_at', null);
-    const rows = count ?? 0;
-    if (isSingleCoverChange(r.kind, rows)) continue;
+    if (isSingleCoverChange(r.kind, count ?? 0)) continue;
+    // A batch with nothing Undo could still put back (its titles deleted, or all changed since)
+    // isn't offered: the previous one is. Its journal rows stay as they are.
+    let rows: number;
+    try { rows = await restorableIn(r.batch_id); } catch { rows = count ?? 0; }
+    if (rows === 0) continue;
     return { ...r, rows };
   }
   return null;

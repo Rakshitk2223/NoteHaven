@@ -478,6 +478,7 @@ before an automatic update reload so the toast shows once).
 | `mediaGridSize` (`S` / `M` / `L`) | `media/grid-size.ts` |
 | `mediaLinkRun:v1` (`running` / `paused`) | `media/link/useLinkRun.ts` (this device's Link-your-library intent; the progress itself is on the server) |
 | `mediaCoverCopyFailed:v1` | `media/copy-failures.ts` (image URLs whose cover copy failed for a lasting reason, 7 days) |
+| `notehaven.wallTop:v1` | `media/wall/top-reserve.ts` (per width class: the px height the hero and New for you took last time, reserved on the next load) |
 | `mediaImportCategoryMap:v1` | `media/import/import-inputs.ts` (reader shelf → status; device-only, never synced) |
 | `media_images_v2`, `media_image_sources_v2`, `media_images_stamp_v2` | `lib/image-cache.ts` |
 | `ledgerLastAccountId`, `ledgerSelectedMonth`, `ledgerSelectedYear` | `MoneyLedger` |

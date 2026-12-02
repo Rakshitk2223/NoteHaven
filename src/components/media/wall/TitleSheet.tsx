@@ -27,13 +27,13 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
-import { originLabel } from '@/components/media/history-labels';
+import { historyLines, originLabel } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, logValueText, posterLabel, suspectLink } from './wall-view';
+import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
@@ -59,7 +59,6 @@ interface TitleSheetProps {
 
 interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; created_at: string }
 
-const unitOf = logValueText;
 
 export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink }: TitleSheetProps) {
   const qc = useQueryClient();
@@ -108,7 +107,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     queryFn: async () => {
       const { data, error } = await supabase.from('media_progress_log')
         .select('id, field, from_value, to_value, season, kind, origin, created_at')
-        .eq('media_id', id!).order('created_at', { ascending: false }).limit(8);
+        .eq('media_id', id!).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8);
       if (error) throw error;
       return (data ?? []) as LogRow[];
     },
@@ -476,10 +475,10 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
               <p className="rounded-xl border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">Nothing logged yet. Every +1, import and undo shows up here.</p>
             ) : (
             <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-              {history.data!.map((h) => (
+              {historyLines(history.data!).map((h) => (
                 <li key={h.id} className="flex items-center gap-3 px-3.5 py-3 text-sm">
                   {h.origin ? <Upload className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : h.kind === 'undo' ? <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : <Plus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
-                  <span className="font-semibold text-foreground">{unitOf(h.field, h.from_value, h.season)} → {unitOf(h.field, h.to_value, h.season)}</span>
+                  <span className="font-semibold text-foreground">{h.fromText} → {h.toText}</span>
                   <span className="ml-auto truncate text-xs text-muted-foreground">
                     {originLabel(h.origin) ?? (h.kind === 'undo' ? 'Undone' : 'You')} · {agoText(Date.parse(h.created_at), Date.now())}
                   </span>

@@ -17,7 +17,8 @@ import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
-import { landingCategory, searchScopeOf } from '@/lib/media-types';
+import { landingCategory, searchScopeOf, typeNames } from '@/lib/media-types';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { addScopeLine, enterAction, linkModeRows, orderResults, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, showFacts } from '@/lib/show-parts';
@@ -55,6 +56,9 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const { addPicked, addBare, undo, linkTo, unlink } = useAddEntry();
   const [openParts, setOpenParts] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // "Save as typed" from All: the category is his choice, shown in the row (default: his last one).
+  const [typedCat, setTypedCat] = useState<string | null>(null);
+  const typedCategory = target ?? typedCat ?? box.bare?.category ?? null;
   const input = useRef<HTMLInputElement | null>(null);
 
   // Link mode starts with his title in the box.
@@ -123,9 +127,9 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
     if (!title) return;
     setSaving('bare');
     try {
-      const r = await addBare(title, target ?? box.bare?.category);
+      const r = await addBare(title, typedCategory ?? undefined);
       if (r.kind === 'exists') { onOpenTitle(r.id); return; }
-      toast({ title: `Added to ${target ?? box.bare?.category ?? 'your list'}`, description: r.title, action: <ToastAction altText="Undo" onClick={() => { void undo(r.id); }}>Undo</ToastAction> });
+      toast({ title: `Added to ${typedCategory ?? 'your list'}`, description: r.title, action: <ToastAction altText="Undo" onClick={() => { void undo(r.id); }}>Undo</ToastAction> });
       box.clear();
       onClose();
       onAdded?.(r.id);
@@ -174,7 +178,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
             {(c.parts?.length ?? 0) >= 2 && (
               <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
-                {c.parts!.length} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                {/* Never a number the sheet then contradicts: "5+" while the search may not have seen them all. */}
+                {c.partsTotal === null ? `${c.parts!.length}+` : Math.max(c.partsTotal ?? 0, c.parts!.length)} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
             )}
           </div>
@@ -294,17 +299,31 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
           )}
 
           {!linkItem && box.query.trim() && (
-            <button type="button" onClick={() => void saveTyped()} disabled={saving != null}
-              className="flex items-center gap-3 rounded-xl border border-dashed border-border-strong px-4 py-3 text-left disabled:opacity-60">
-              <PencilLine className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="flex flex-col">
-                <span className="text-sm font-semibold text-foreground">Save “{box.query.trim()}” as typed</span>
-                <span className="text-xs text-muted-foreground">
-                  {/* Always says where it lands: on All that's his last category, which he'd otherwise never see. */}
-                  {searchable ? `Adds to ${target ?? box.bare?.category ?? 'your list'} · details fill in later` : `Adds to ${target} · no source to look it up; it’s yours to keep`}
+            <div className="flex items-center gap-2 rounded-xl border border-dashed border-border-strong pr-2">
+              <button type="button" onClick={() => void saveTyped()} disabled={saving != null}
+                className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left disabled:opacity-60">
+                <PencilLine className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-sm font-semibold text-foreground">Save “{box.query.trim()}” as typed</span>
+                  <span className="text-xs text-muted-foreground">
+                    {target
+                      ? (searchable ? `Adds to ${target} · details fill in later` : `Adds to ${target} · no source to look it up; it’s yours to keep`)
+                      : 'Details fill in later'}
+                  </span>
                 </span>
-              </span>
-            </button>
+              </button>
+              {/* On All, where it lands is one tap, never a silent reuse of his last category. */}
+              {!target && (
+                <Select value={typedCategory ?? undefined} onValueChange={setTypedCat}>
+                  <SelectTrigger aria-label="Save into category" className="h-10 w-auto shrink-0 gap-1.5 rounded-full border-border bg-secondary px-3 text-xs">
+                    <span className="text-muted-foreground">in</span> <SelectValue placeholder="Category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {typeNames().map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
           )}
         </div>
       </DialogContent>
