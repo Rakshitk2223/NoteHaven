@@ -219,11 +219,11 @@ describe('copyCovers (ownership, dedup, logging)', () => {
     expect(MAX_COVER_BYTES).toBe(2 * 1024 * 1024); // unchanged
     expect(MAX_ITEMS).toBe(10); // unchanged
     const h = deps({ owns: async () => true }, { [IMG]: { type: 'image/jpeg', body: JPG } });
-    for (let call = 0; call < 200; call++) { // 2,000 copies, past every old daily cap
+    for (let call = 0; call < 151; call++) { // 1,510 copies: past the old 1,500-a-day caps
       const r = await copyCovers('u', Array.from({ length: 10 }, (_, i) => ({ media_id: call * 10 + i + 1, url: IMG })), h.d);
       expect(r.every((x) => x.ok)).toBe(true);
     }
-    expect(h.logs).toHaveLength(2000); // every fetch is still logged
+    expect(h.logs).toHaveLength(1510); // every fetch is still logged
   });
 
   it("the log row is reserved BEFORE the fetch: if it can't be written, nothing is fetched (fail closed)", async () => {

@@ -55,13 +55,19 @@ describe('closeTitleMatches', () => {
     expect(closeTitleMatches('Glas Orchard', many)).toHaveLength(20);
   });
 
-  it('stays fast: 1,500 titles under 20 ms', () => {
+  // A guard against a blow-up (lost early exit, a quadratic pass), not a benchmark: ~4 ms per query on
+  // a dev Mac, ~25 ms seen on a busy CI runner. The best of five rounds drops scheduler / GC spikes, and
+  // 60 ms leaves room for a slow runner while still failing a real ×10 regression.
+  it('stays fast: 1,500 titles, a query well under a frame budget (best of 5 rounds)', () => {
     const syll = ['ka', 'ren', 'to', 'mi', 'sha', 'lo', 'van', 'dor', 'el', 'qui', 'nor', 'bel'];
     const word = (n: number) => Array.from({ length: 2 + (n % 3) }, (_, k) => syll[(n * 7 + k * 5) % syll.length]).join('');
     const titles = Array.from({ length: 1500 }, (_, i) => `${word(i)} ${word(i + 3)} ${word(i + 11)}`);
     closeTitleMatches('karen tomi', titles); // warm-up
-    const t = performance.now();
-    for (const q of ['karn tomi shalo', 'vandor elqui', 'zzzz qqqq', 'belnor']) closeTitleMatches(q, titles);
-    expect((performance.now() - t) / 4).toBeLessThan(20);
+    const rounds = Array.from({ length: 5 }, () => {
+      const t = performance.now();
+      for (const q of ['karn tomi shalo', 'vandor elqui', 'zzzz qqqq', 'belnor']) closeTitleMatches(q, titles);
+      return (performance.now() - t) / 4;
+    });
+    expect(Math.min(...rounds)).toBeLessThan(60);
   });
 });
