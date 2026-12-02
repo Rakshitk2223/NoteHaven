@@ -96,6 +96,17 @@ describe('runCoverRestore', () => {
     expect(out).toMatchObject({ stopped: 'not_enabled', restored: 0, left: 25, batchId: null });
   });
 
+  it('Try 5 first: the same path on the first five only, one batch', async () => {
+    const saved: Array<{ batchId: string; ids: number[] }> = [];
+    const out = await runCoverRestore(cands(30), {
+      copy: async (items) => items.map(() => ({ url: COPY })),
+      save: async (changes, batchId) => { saved.push({ batchId, ids: changes.map((c) => c.id) }); return { written: changes.map((c) => c.id) }; },
+      newBatchId: () => 'try',
+    }, { limit: 5 });
+    expect(saved).toEqual([{ batchId: 'try', ids: [1, 2, 3, 4, 5] }]);
+    expect(out).toMatchObject({ total: 5, restored: 5, left: 0, batchId: 'try' });
+  });
+
   it('Stop ends between steps of 10', async () => {
     let calls = 0;
     const out = await runCoverRestore(cands(25), {

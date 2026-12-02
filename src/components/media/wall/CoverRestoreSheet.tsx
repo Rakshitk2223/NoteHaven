@@ -47,13 +47,14 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
   const chosen = cands.filter((c) => !skip.has(c.id));
   const toggle = (id: number) => setSkip((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const start = async () => {
+  const start = async (limit?: number) => {
     if (running || !chosen.length || !gate.check()) return;
+    const total = limit ? Math.min(limit, chosen.length) : chosen.length;
     setRunning(true);
     setResult(null);
     setStop(false);
     stopRef.current = false;
-    setProgress({ total: chosen.length, done: 0, restored: 0 });
+    setProgress({ total, done: 0, restored: 0 });
     holdReload('media-cover-restore', true);
     try {
       const out = await runCoverRestore(chosen, {
@@ -62,11 +63,11 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
         newBatchId,
         cancelled: () => stopRef.current,
         onProgress: setProgress,
-      });
+      }, { limit });
       setResult(out);
     } catch (e) {
       // A journal that couldn't be written put its chunk back (setCovers); what came before is journaled.
-      setResult({ total: chosen.length, done: 0, restored: 0, unfetchable: 0, changed: 0, batchId: null, stopped: 'unavailable', left: chosen.length });
+      setResult({ total, done: 0, restored: 0, unfetchable: 0, changed: 0, batchId: null, stopped: 'unavailable', left: total });
       console.warn('Cover restore stopped:', e instanceof Error ? e.message : e);
     } finally {
       holdReload('media-cover-restore', false);
@@ -180,11 +181,27 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
             <Square className="h-4 w-4" aria-hidden="true" /> {stop ? 'Stopping after this step…' : 'Stop after this step'}
           </Button>
         ) : result ? (
-          <Button type="button" variant="outline" className="h-12 w-full" onClick={onClose}>Done</Button>
+          // After a run (Try 5 first, a stop): the list re-reads; what's still offered can go next.
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="h-12 flex-1" onClick={onClose}>Done</Button>
+            {!scan.isFetching && cands.length > 0 && (
+              <Button type="button" variant="gradient" className="h-12 flex-1" disabled={!gate.backedUp} onClick={() => void start()}>
+                <History className="h-4 w-4" aria-hidden="true" /> Restore the rest ({cands.length.toLocaleString()})
+              </Button>
+            )}
+          </div>
         ) : chosen.length > 0 && (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={!gate.backedUp} onClick={() => void start()}>
-            <History className="h-4 w-4" aria-hidden="true" /> {skip.size ? `Restore ${plural(chosen.length, 'cover')}` : `Restore all ${chosen.length.toLocaleString()}`}
-          </Button>
+          <div className="flex gap-2">
+            {/* The same path on five titles first: copy, pin, one journal batch he can Undo from the ⋯ menu. */}
+            {chosen.length > 5 && (
+              <Button type="button" variant="outline" className="h-12" disabled={!gate.backedUp} onClick={() => void start(5)}>
+                Try 5 first
+              </Button>
+            )}
+            <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={!gate.backedUp} onClick={() => void start()}>
+              <History className="h-4 w-4" aria-hidden="true" /> {skip.size ? `Restore ${plural(chosen.length, 'cover')}` : `Restore all ${chosen.length.toLocaleString()}`}
+            </Button>
+          </div>
         )}
       </DialogContent>
     </Dialog>

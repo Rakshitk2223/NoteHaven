@@ -149,7 +149,12 @@ export interface RestoreOutcome extends RestoreProgress {
   left: number;
 }
 
-export async function runCoverRestore(cands: readonly RestoreCandidate[], deps: RestoreDeps): Promise<RestoreOutcome> {
+/**
+ * `limit` ("Try 5 first"): only the first N, through the exact same path (copy,
+ * setCovers pinned, one journal batch: 5 rows, so "Undo last bulk change" offers it).
+ */
+export async function runCoverRestore(all: readonly RestoreCandidate[], deps: RestoreDeps, opts: { limit?: number } = {}): Promise<RestoreOutcome> {
+  const cands = opts.limit != null && opts.limit > 0 ? all.slice(0, opts.limit) : all;
   const batchId = deps.newBatchId();
   const out: RestoreOutcome = { total: cands.length, done: 0, restored: 0, unfetchable: 0, changed: 0, batchId: null, stopped: null, left: cands.length };
   for (let i = 0; i < cands.length; i += RESTORE_STEP) {
