@@ -41,7 +41,9 @@ export function useLinkSuspects(items: MediaItem[], enabled: boolean) {
   const facts = useQuery({
     queryKey: ['linkSourceFacts', pairs.length, pairs[0] ?? '', pairs[pairs.length - 1] ?? ''],
     enabled: enabled && pairs.length > 0,
-    staleTime: 10 * 60_000,
+    // Kept on the device (lib/query-persist) and fresh for 6 h: the sources' facts move slowly, and a
+    // new link changes the key (its pair joins), so a warm open doesn't re-read them all.
+    staleTime: 6 * 60 * 60_000,
     retry: false,
     queryFn: () => loadFacts(pairs.map((p) => { const at = p.indexOf(':'); return { source: p.slice(0, at), id: p.slice(at + 1) }; })),
   });
