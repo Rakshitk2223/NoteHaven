@@ -138,3 +138,15 @@ describe('findInLibrary (Browse "In library")', () => {
     expect(findInLibrary(lib, cand('Frieren Season 2'), 'Anime')).toBe(3);
   });
 });
+
+describe('wordsCovered: near enough to ask him', async () => {
+  const { wordsCovered } = await import('@/lib/media-match');
+  it('every word he typed, exact or a letter off; never a short single word', () => {
+    expect(wordsCovered('Sekerei', ['Sekirei'])).toBe(true); // a letter off
+    expect(wordsCovered('Glepnir', ['Gleipnir'])).toBe(true); // a letter missing
+    expect(wordsCovered('Nagatoro', ["DON'T TOY WITH ME, MISS NAGATORO"])).toBe(true);
+    expect(wordsCovered('High school prodigies', ['High School Prodigies Have It Easy Even In Another World'])).toBe(true);
+    expect(wordsCovered('Love revolution', ['Uta no Prince Sama Revolutions'])).toBe(false);
+    expect(wordsCovered('Lain', ['Serial Experiments Lain'])).toBe(false); // one short word: too loose
+  });
+});

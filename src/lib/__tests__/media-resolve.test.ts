@@ -380,8 +380,26 @@ describe('a "nothing found" from before the typo-tolerant search is asked again 
   const p = (over: Record<string, unknown>) => ({ input_title: '[audit] T', input_type: 'Anime', band: 'none', decision: null, ...over }) as never;
   it('old none → re-asked; new none, answered none, or an old auto → kept', () => {
     expect(isCurrent(p({ resolved_at: '2026-10-02T00:00:00Z' }), row)).toBe(false);
-    expect(isCurrent(p({ resolved_at: SEARCH_REVISED_AT.replace('16:', '17:') }), row)).toBe(true);
+    expect(isCurrent(p({ resolved_at: SEARCH_REVISED_AT.replace('17:30', '18:30') }), row)).toBe(true);
     expect(isCurrent(p({ resolved_at: '2026-10-02T00:00:00Z', decision: 'skipped' }), row)).toBe(true);
     expect(isCurrent(p({ resolved_at: '2026-10-02T00:00:00Z', band: 'auto' }), row)).toBe(true);
+  });
+});
+
+describe('a near miss is his pick, never "nothing found"', async () => {
+  const { classify } = await import('@/lib/media-resolve');
+  const c = (title: string, over: Record<string, unknown> = {}) => ({
+    source: 'anilist', source_id: title, title, alt_titles: [], cover: null, year: 2020, authors: [], format: 'TV', medium: 'anime',
+    country: 'JP', status: 'completed', chapters: null, episodes: 12, latest_chapter: null, score: 7, url: null, fit: 'exact', ...over,
+  }) as never;
+  const res = (cands: unknown[]) => ({ candidates: cands, sources: [{ source: 'anilist', state: 'ok', count: cands.length }] }) as never;
+  const row = (title: string) => ({ title, type: 'Anime', current_chapter: null, current_episode: 3 }) as never;
+  it('a letter off, or all his words inside a longer title → review; an unrelated title stays none', () => {
+    expect(classify(row('[audit] Glepnir'), res([c('[audit] Gleipnir')])).band).toBe('review');
+    expect(classify(row('[audit] Nagatoro'), res([c("[audit] Don't Toy With Me, Miss Nagatoro")])).band).toBe('review');
+    expect(classify(row('[audit] Ember Pact'), res([c('[audit] Glass Orchard')])).band).toBe('none');
+  });
+  it('the edge\'s close match (typo pass) → review even when its words differ', () => {
+    expect(classify(row('[audit] Skeleton Soldier Elsewhere'), res([c('[audit] Bone Knight Abroad', { close: true })])).band).toBe('review');
   });
 });

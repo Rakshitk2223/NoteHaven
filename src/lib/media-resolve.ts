@@ -27,7 +27,7 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
-import { pickLink, sameWork } from '@/lib/media-match';
+import { pickLink, sameWork, wordsCovered } from '@/lib/media-match';
 import { familyOf, isReadingType, isSearchable } from '@/lib/media-types';
 import { sourcesYielding } from '@/lib/source-yield';
 import { searchAnimeShows, searchSources, searchSourcesBatch, typeFit, type Candidate, type SearchResult, type TrackerType } from '@/lib/media-sources';
@@ -167,15 +167,20 @@ export function classify(
   const failed = result.sources.some((s) => s.state === 'error' || s.state === 'rate_limited' || s.state === 'unavailable');
   // A failed source might have held the right answer: never settle for "not found".
   if (failed && band === 'none') return { band: 'error', candidates: distinct };
+  // Scored low but plainly near (the edge's typo pass found it, or it holds every word he
+  // typed, a letter off at most): worth one tap from him, never "nothing found".
+  const near = (c: ProposalCandidate) => !!(c as { close?: boolean }).close || wordsCovered(row.title, [c.title, ...(c.alt_titles ?? [])]);
+  if (band === 'none' && distinct.some(near)) return { band: 'review', candidates: distinct };
   return { band, candidates: distinct };
 }
 
 /**
  * The search learned typos on 2026-12-02 (Kitsu spelling + a second pass when the first
- * finds only other titles). A "nothing found" he never answered, from before that, is
- * asked again once; one he answered (skip / not listed) stays his answer.
+ * finds only other titles; then Kitsu's top hit lends, and near misses go to review).
+ * A "nothing found" he never answered, from before the last of those, is asked again
+ * once; one he answered (skip / not listed) stays his answer.
  */
-export const SEARCH_REVISED_AT = '2026-12-02T16:00:00Z';
+export const SEARCH_REVISED_AT = '2026-12-02T17:30:00Z';
 
 /** Is this proposal still the answer for the row as it is now? */
 export function isCurrent(

@@ -147,6 +147,37 @@ export function titleScore(query: string, titles: string[]): number {
   return best;
 }
 
+/** Edit distance with a swap of neighbours as one edit (short words only: cheap). */
+function wordDistance(a: string, b: string): number {
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+const COVER_STOP = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'and', 'no', 'wa', 'ga', 'wo', 'on', 'at', 'is', 'from', 'with', 'my', 'me']);
+
+/**
+ * Does `titles` hold every significant word of his title, each exactly or a
+ * letter or two off ("Sekerei" ~ "Sekirei", "Nagatoro" in "Don't Toy with Me,
+ * Miss Nagatoro", "Parasyte" in "Parasyte -the maxim-")? Not a match on its own:
+ * it means "worth asking him", never "sure". A one-word title needs 5+ letters.
+ */
+export function wordsCovered(his: string, titles: string[]): boolean {
+  const mine = normalizeTitle(his).split(' ').filter((w) => w && !COVER_STOP.has(w));
+  if (!mine.length || (mine.length === 1 && mine[0].length < 5)) return false;
+  const slack = (w: string) => (w.length >= 8 ? 2 : w.length >= 5 ? 1 : 0);
+  return titles.filter(Boolean).some((t) => {
+    const theirs = normalizeTitle(t).split(' ').filter(Boolean);
+    return mine.every((w) => theirs.some((x) => x === w || (Math.abs(x.length - w.length) <= slack(w) && wordDistance(w, x) <= slack(w))));
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Scoring
 // ---------------------------------------------------------------------------
