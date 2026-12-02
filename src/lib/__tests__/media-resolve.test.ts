@@ -119,7 +119,7 @@ describe('tally + findDuplicates', () => {
     const r1 = row('[audit] T1'); const r2 = row('[audit] T2'); const r3 = row('[audit] T3'); const r4 = row('[audit] T4');
     const r5 = row('[audit] T5', { link_status: 'linked' }); const r6 = row('[audit] T6');
     const t = tally([r1, r2, r3, r4, r5, r6], [
-      proposal(r1, { band: 'auto' }), proposal(r2, { band: 'review' }), proposal(r3, { band: 'none' }),
+      proposal(r1, { band: 'auto' }), proposal(r2, { band: 'review' }), proposal(r3, { band: 'none', resolved_at: '2026-12-03T00:00:00Z' }),
       proposal(r4, { band: 'error' }), proposal(r6, { input_title: '[audit] stale' }),
     ]);
     expect(t).toEqual({ done: 4, total: 5, auto: 1, review: 1, unlinked: 1, errors: 1 });
@@ -371,5 +371,17 @@ describe('close matches (the edge\'s relaxed search)', () => {
     expect(exact.band).toBe('auto');
     const close = classify(r, ok([{ ...cand('[audit] Lightning Cat'), close: true } as Candidate]));
     expect(close.band).toBe('review');
+  });
+});
+
+describe('a "nothing found" from before the typo-tolerant search is asked again once', async () => {
+  const { isCurrent, SEARCH_REVISED_AT } = await import('@/lib/media-resolve');
+  const row = { title: '[audit] T', type: 'Anime' } as never;
+  const p = (over: Record<string, unknown>) => ({ input_title: '[audit] T', input_type: 'Anime', band: 'none', decision: null, ...over }) as never;
+  it('old none → re-asked; new none, answered none, or an old auto → kept', () => {
+    expect(isCurrent(p({ resolved_at: '2026-10-02T00:00:00Z' }), row)).toBe(false);
+    expect(isCurrent(p({ resolved_at: SEARCH_REVISED_AT.replace('16:', '17:') }), row)).toBe(true);
+    expect(isCurrent(p({ resolved_at: '2026-10-02T00:00:00Z', decision: 'skipped' }), row)).toBe(true);
+    expect(isCurrent(p({ resolved_at: '2026-10-02T00:00:00Z', band: 'auto' }), row)).toBe(true);
   });
 });

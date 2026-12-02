@@ -170,9 +170,20 @@ export function classify(
   return { band, candidates: distinct };
 }
 
+/**
+ * The search learned typos on 2026-12-02 (Kitsu spelling + a second pass when the first
+ * finds only other titles). A "nothing found" he never answered, from before that, is
+ * asked again once; one he answered (skip / not listed) stays his answer.
+ */
+export const SEARCH_REVISED_AT = '2026-12-02T16:00:00Z';
+
 /** Is this proposal still the answer for the row as it is now? */
-export function isCurrent(p: Pick<ProposalRow, 'input_title' | 'input_type' | 'band'>, row: Pick<ResolveRow, 'title' | 'type'>): boolean {
-  return p.band !== 'error' && p.input_title === row.title && p.input_type === row.type;
+export function isCurrent(
+  p: Pick<ProposalRow, 'input_title' | 'input_type' | 'band'> & Partial<Pick<ProposalRow, 'resolved_at' | 'decision'>>,
+  row: Pick<ResolveRow, 'title' | 'type'>,
+): boolean {
+  const staleNone = p.band === 'none' && !p.decision && !!p.resolved_at && p.resolved_at < SEARCH_REVISED_AT;
+  return p.band !== 'error' && !staleNone && p.input_title === row.title && p.input_type === row.type;
 }
 
 /**
