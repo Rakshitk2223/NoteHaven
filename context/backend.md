@@ -103,7 +103,7 @@ Refresh then fetches by id instead of re-guessing from the title. **User-owned**
 | `media_import_map` | PK `(user_id, origin, origin_key)`; `origin` CHECK (tachimanga), `origin_key` = sha256 hex of `source:url` (**no reader title or URL is stored**), `media_id` → `media_tracker` (cascade; many keys may map to one row), `reader_cover` (CHECK `^https?://`), `last_seen_at`. Survives relinks; never stored in `alt_ids` | own rows, all four ops; INSERT / UPDATE need the caller's `media_id` | 29 |
 | `media_bulk_journal` | `id`, `user_id`, `batch_id` uuid, `kind` CHECK (link, import, cover), `op` CHECK (update, insert), `media_id` → `media_tracker` (cascade), `before` / `after` JSONB, `created_at`, `undone_at`. Indexes `(user_id, created_at DESC)`, `(batch_id)` | SELECT / INSERT own (+ `media_id` EXISTS); **append-only except marking undone**: an UPDATE policy only from `undone_at IS NULL` to a timestamp, and a column grant on `undone_at` alone; DELETE revoked | 29 |
 
-| `media_cover_copies` | `id`, `user_id`, `media_id` → `media_tracker` (**SET NULL**, so deleting a title can't reset today's cap), `object_key` (CHECK `<sha256>.<ext>`; null when the fetch failed), `source_host`, `bytes` (≤ 2 MB), `deduped`, `failure` (a short code, never a URL; `in_progress` while reserved), `created_at`. Index `(user_id, created_at DESC)`. One row per outbound fetch, failures included | SELECT own; **no write policies, writes revoked**: only the edge function writes it, so a client can't fake or erase its cap | 30 |
+| `media_cover_copies` | `id`, `user_id`, `media_id` → `media_tracker` (**SET NULL**, so deleting a title keeps its log rows), `object_key` (CHECK `<sha256>.<ext>`; null when the fetch failed), `source_host`, `bytes` (≤ 2 MB), `deduped`, `failure` (a short code, never a URL; `in_progress` while reserved), `created_at`. Index `(user_id, created_at DESC)`. One row per outbound fetch, failures included | SELECT own; **no write policies, writes revoked**: only the edge function writes it, so a client can't fake or erase the log | 30 |
 
 All three 29 tables and the 30 log revoke everything from `anon`. Migration 29 is one transaction with a pre-check (it
 raises, changing nothing, if any existing status is outside the new list) and `lock_timeout` 5 s.
@@ -254,9 +254,9 @@ client helpers are in `src/lib/edge-function.ts`.
       resolution means no fetch. At most 2 redirects, each re-checked.
     - **Content:** an allowed image Content-Type, a hard 2 MB read cutoff, and the type taken from the
       bytes' magic number (renamed HTML or SVG is refused).
-    - **Caps**, rolling 24 h, failed fetches included: 300 fetches per user, 1,500 across all users,
-      and 150 MB stored across all users. The log row is reserved before the fetch and settled after,
-      so if it can't be written nothing is fetched (fails closed).
+    - **No daily caps** (removed by the owner, 2026-12-02); ≤ 10 per call and 2 MB per cover stay.
+      Every fetch, failed ones included, is logged: the row is reserved before the fetch and settled
+      after, so if it can't be written nothing is fetched (fails closed).
     - Residual risk, documented: DNS rebinding between resolve and connect. The hosted runtime has no
       route to the private network, and nothing fetched is executed.
   - MangaDex detail and search now return `cover_copy_from` (the 512 px cover-art URL) for the copy

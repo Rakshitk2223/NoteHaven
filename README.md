@@ -61,7 +61,7 @@ In the Supabase SQL editor, run the files in `supabase/migrations/` **in filenam
    reader-latest columns, and the Dropped / On Hold statuses. It runs as one transaction and stops,
    changing nothing, if an existing status wouldn't fit the new list
 10. `30_media_covers_bucket.sql` — the public `media-covers` bucket (no storage policies on purpose) and
-    the `media_cover_copies` log behind the cover-copy caps
+    the `media_cover_copies` log of every cover-copy fetch
 
 There is no migration runner — don't use `supabase db push`. `00` and `20` are not safe to re-run;
 `21` onwards are idempotent.

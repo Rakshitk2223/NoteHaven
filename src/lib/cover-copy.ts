@@ -35,10 +35,11 @@ export const COPY_FAILURE_TEXT: Record<CopyFailure, string> = {
   too_large: 'That image is too large.',
   fetch_failed: 'That image couldn’t be downloaded. Try again later.',
   not_owner: 'This title isn’t yours to change.',
-  daily_cap: 'Today’s cover limit is reached; try again tomorrow.',
+  // daily_cap / busy: the daily caps are gone (2026-12-02); only an edge not yet redeployed can still send them.
+  daily_cap: 'Cover copying is paused on the server; try again later.',
   store_failed: 'The copy couldn’t be stored. Try again.',
   dns_failed: 'Couldn’t check that image’s address, so it wasn’t copied.',
-  busy: 'Today’s cover limit is reached; try again tomorrow.',
+  busy: 'Cover copying is paused on the server; try again later.',
   not_enabled: 'Cover copying isn’t turned on for this account.',
 };
 

@@ -24,7 +24,7 @@ export const EXPORT_TABLES = [
   // are rebuilt by re-running the resolver, and the journal undoes changes in
   // THIS account, so restoring either would point at the wrong rows.
   'media_import_map', 'media_link_proposals', 'media_bulk_journal',
-  // Migration 30: the cover-copy log (daily cap + provenance). Exported, never restored.
+  // Migration 30: the cover-copy log (every fetch + provenance). Exported, never restored.
   'media_cover_copies',
   // Migration 31: his own categories (the built-ins live in code). Restored by name.
   'media_categories',

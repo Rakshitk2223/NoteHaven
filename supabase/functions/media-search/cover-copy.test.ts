@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  vetUrl, isPrivateAddress, refererFor, sniffImage, fetchImageGuarded, copyCovers, DAILY_CAP, GLOBAL_DAILY_CAP, MAX_COVER_BYTES,
-  GLOBAL_DAILY_BYTES, coverCopyAllowed, bytesAccounted, type CopyDeps,
+  vetUrl, isPrivateAddress, refererFor, sniffImage, fetchImageGuarded, copyCovers, MAX_COVER_BYTES,
+  coverCopyAllowed, type CopyDeps,
 } from './cover-copy';
 import { mdCoverUrl } from './v2';
 
@@ -179,27 +179,21 @@ function deps(over: Partial<CopyDeps> = {}, routes: Record<string, Route> = {}) 
   const net = fakeNet(routes);
   const store = new Map<string, Uint8Array>();
   const logs: Array<Record<string, unknown>> = [];
-  let count = 0;
-  let globalExtra = 0;
-  let extraRows: Array<{ bytes: number | null; failure: string | null }> = [];
   const d: CopyDeps = {
     fetch: net.fetch, resolve: net.resolve,
     owns: async (_u, id) => id === 1 || id === 2,
-    countSince: async (uid) => (uid === null ? count + globalExtra : count),
-    rowsSince: async () => [...extraRows, ...logs.map((l) => ({ bytes: (l.bytes as number | null) ?? null, failure: (l.failure as string | null) ?? null }))],
     put: async (key, bytes) => { if (store.has(key)) return 'exists'; store.set(key, bytes); return 'stored'; },
     publicUrl: (key) => `https://proj.supabase.co/storage/v1/object/public/media-covers/${key}`,
-    reserve: async (row) => { logs.push({ ...row, failure: 'in_progress' }); count += 1; return logs.length - 1; },
+    reserve: async (row) => { logs.push({ ...row, failure: 'in_progress' }); return logs.length - 1; },
     settle: async (id, outcome) => { Object.assign(logs[id], outcome); },
-    now: () => Date.parse('2026-09-29T12:00:00Z'),
     isOwnStorageUrl: (u) => u.startsWith('https://proj.supabase.co/storage/v1/object/public/media-covers/'),
     ...over,
   };
-  return { d, store, logs, net, setCount: (n: number) => { count = n; }, setGlobal: (n: number) => { globalExtra = n; }, setRows: (r: typeof extraRows) => { extraRows = r; } };
+  return { d, store, logs, net };
 }
 const IMG = 'https://cdn.example.com/cover.jpg';
 
-describe('copyCovers (ownership, dedup, cap, logging)', () => {
+describe('copyCovers (ownership, dedup, logging)', () => {
   it('stores under the content hash and returns the public URL; the same art twice is stored once', async () => {
     const h = deps({}, { [IMG]: { type: 'image/jpeg', body: JPG }, 'https://mirror.example.org/same.jpg': { type: 'image/jpeg', body: JPG } });
     const [a, b] = await copyCovers('u', [{ media_id: 1, url: IMG }, { media_id: 2, url: 'https://mirror.example.org/same.jpg' }], h.d);
@@ -218,36 +212,18 @@ describe('copyCovers (ownership, dedup, cap, logging)', () => {
     expect(h.logs).toEqual([]);
   });
 
-  it('the caps are exactly these: only the per-user one was raised (owner, 2026-12-01)', async () => {
+  it('no daily caps (owner, 2026-12-02): a long run keeps copying; the per-cover and per-call limits stay', async () => {
     const { MAX_ITEMS } = await import('./cover-copy');
-    expect(DAILY_CAP).toBe(1500); // was 300; raised by the owner's decision
-    expect(GLOBAL_DAILY_CAP).toBe(1500); // unchanged
-    expect(GLOBAL_DAILY_BYTES).toBe(150 * 1024 * 1024); // unchanged: binds first on a big run
+    const mod = await import('./cover-copy') as Record<string, unknown>;
+    for (const k of ['DAILY_CAP', 'GLOBAL_DAILY_CAP', 'GLOBAL_DAILY_BYTES']) expect(mod[k]).toBeUndefined();
     expect(MAX_COVER_BYTES).toBe(2 * 1024 * 1024); // unchanged
     expect(MAX_ITEMS).toBe(10); // unchanged
-  });
-
-  it('the daily cap stops it before any network', async () => {
-    const h = deps({}, { [IMG]: { type: 'image/jpeg', body: JPG } });
-    h.setCount(DAILY_CAP);
-    expect(await copyCovers('u', [{ media_id: 1, url: IMG }], h.d)).toEqual([{ media_id: 1, ok: false, reason: 'daily_cap' }]);
-    expect(h.net.seen).toEqual([]);
-  });
-
-  it('the GLOBAL cap (all users, open sign-up) stops it before any network', async () => {
-    const h = deps({}, { [IMG]: { type: 'image/jpeg', body: JPG } });
-    h.setGlobal(GLOBAL_DAILY_CAP);
-    expect(await copyCovers('u', [{ media_id: 1, url: IMG }], h.d)).toEqual([{ media_id: 1, ok: false, reason: 'busy' }]);
-    expect(h.net.seen).toEqual([]);
-  });
-
-  it('the global BYTE cap (150 MB / 24 h, shared Storage) stops it before any network', async () => {
-    const h = deps({}, { [IMG]: { type: 'image/jpeg', body: JPG } });
-    h.setRows([{ bytes: GLOBAL_DAILY_BYTES - MAX_COVER_BYTES + 1, failure: null }]); // not room for one more 2 MB
-    expect(await copyCovers('u', [{ media_id: 1, url: IMG }], h.d)).toEqual([{ media_id: 1, ok: false, reason: 'busy' }]);
-    expect(h.net.seen).toEqual([]);
-    h.setRows([{ bytes: GLOBAL_DAILY_BYTES - MAX_COVER_BYTES, failure: null }]); // exactly room for one
-    expect((await copyCovers('u', [{ media_id: 1, url: IMG }], h.d))[0].ok).toBe(true);
+    const h = deps({ owns: async () => true }, { [IMG]: { type: 'image/jpeg', body: JPG } });
+    for (let call = 0; call < 200; call++) { // 2,000 copies, past every old daily cap
+      const r = await copyCovers('u', Array.from({ length: 10 }, (_, i) => ({ media_id: call * 10 + i + 1, url: IMG })), h.d);
+      expect(r.every((x) => x.ok)).toBe(true);
+    }
+    expect(h.logs).toHaveLength(2000); // every fetch is still logged
   });
 
   it("the log row is reserved BEFORE the fetch: if it can't be written, nothing is fetched (fail closed)", async () => {
@@ -261,10 +237,10 @@ describe('copyCovers (ownership, dedup, cap, logging)', () => {
     h.d.settle = async () => { throw new Error('update failed'); };
     const [r] = await copyCovers('u', [{ media_id: 1, url: IMG }], h.d);
     expect(r.ok).toBe(true);
-    expect(h.logs[0]).toMatchObject({ failure: 'in_progress' }); // still counted toward both caps
+    expect(h.logs[0]).toMatchObject({ failure: 'in_progress' }); // the log still shows the fetch
   });
 
-  it('FAILED fetches are logged (so the cap counts them); offline-refused URLs are not (no network happened)', async () => {
+  it('FAILED fetches are logged; offline-refused URLs are not (no network happened)', async () => {
     const h = deps({}, { [IMG]: { type: 'text/html', body: HTML } });
     const r = await copyCovers('u', [{ media_id: 1, url: IMG }, { media_id: 1, url: 'https://127.0.0.1/x.jpg' }], h.d);
     expect(r).toEqual([{ media_id: 1, ok: false, reason: 'not_image' }, { media_id: 1, ok: false, reason: 'blocked_host' }]);
@@ -320,9 +296,5 @@ describe('allow-list + byte accounting (Job 14)', () => {
     expect(coverCopyAllowed(RAK, RAK)).toBe(true);
     expect(coverCopyAllowed(RAK, ` other-id , ${RAK.toUpperCase()} `)).toBe(true);
     expect(coverCopyAllowed('00000000-0000-0000-0000-000000000001', RAK)).toBe(false);
-  });
-  it('an unsettled reservation counts as the full 2 MB', () => {
-    expect(bytesAccounted([{ bytes: 1000, failure: null }, { bytes: null, failure: 'not_image' }, { bytes: null, failure: 'in_progress' }]))
-      .toBe(1000 + MAX_COVER_BYTES);
   });
 });

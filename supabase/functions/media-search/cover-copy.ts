@@ -18,10 +18,9 @@
 //   · the declared Content-Type must be an allowed image, the body is read with a
 //     hard 2 MB cutoff, and the type is taken from the bytes' magic number (a
 //     renamed HTML or SVG page is refused);
-//   · rolling 24 h caps on outbound FETCHES, failed ones included: per user and
-//     across all users (media_cover_copies, migration 30). The log row is RESERVED
-//     before the fetch and settled after, so if it can't be written, nothing is
-//     fetched (the caps fail closed).
+//   · every outbound FETCH, failed ones included, is logged in media_cover_copies
+//     (migration 30). The log row is RESERVED before the fetch and settled after,
+//     so if it can't be written, nothing is fetched (fail closed). No daily caps.
 // Residual risk (documented): DNS can change between our resolve and the
 // runtime's own connect (rebinding). The hosted edge runtime has no route to
 // the project's private network, and nothing fetched is ever executed.
@@ -32,22 +31,15 @@ export const COVER_BUCKET = 'media-covers';
 export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 export const MAX_REDIRECTS = 2;
 /**
- * Per user, per rolling 24 h. Raised 300 → 1500 on 2026-12-01 by the owner's
- * explicit decision ("raise it"), so his remaining off-host covers move to own
- * storage in one run. Context: sign-ups are off and COVER_COPY_USERS allows
- * only his id. Every other guard is unchanged: the allow-list, the owner check,
- * the SSRF guard, 2 MB per cover, ≤ 10 per call, GLOBAL_DAILY_CAP and
- * GLOBAL_DAILY_BYTES (the byte cap still binds first on a big run).
+ * No daily limits: the per-user, global-count and global-byte daily caps were
+ * removed by the owner's decision (2026-12-02). Every other guard stays: the
+ * COVER_COPY_USERS allow-list, the owner check, the SSRF guard, 2 MB per cover,
+ * ≤ 10 per call, content sniffing and the media_cover_copies log.
  */
-export const DAILY_CAP = 1500;
-/** Across ALL users (sign-up is open to strangers). */
-export const GLOBAL_DAILY_CAP = 1500;
-/** Bytes stored per 24 h across all users (Storage is shared with the Vault; free tier = 1 GB). */
-export const GLOBAL_DAILY_BYTES = 150 * 1024 * 1024;
 
 /**
  * Only the user ids in the COVER_COPY_USERS secret may copy (comma-separated).
- * Unset or empty → nobody (fail closed): sign-up is public, and every copy
+ * Unset or empty → nobody (fail closed): the edge is public, and every copy
  * spends shared Storage.
  */
 export function coverCopyAllowed(userId: string, raw: string | null | undefined): boolean {
@@ -55,22 +47,13 @@ export function coverCopyAllowed(userId: string, raw: string | null | undefined)
   return ids.length > 0 && ids.includes(userId.toLowerCase());
 }
 
-/**
- * Bytes the last 24 h's log rows account for. A reserved row that never
- * settled ('in_progress', a crash or a copy still running) counts as the full
- * 2 MB it might have stored.
- */
-export function bytesAccounted(rows: Array<{ bytes: number | null; failure: string | null }>): number {
-  return rows.reduce((n, r) => n + (r.failure === 'in_progress' ? MAX_COVER_BYTES : (r.bytes ?? 0)), 0);
-}
 export const MAX_ITEMS = 10;
 const FETCH_TIMEOUT_MS = 10_000;
 
 export type CopyFailure =
   | 'bad_url' | 'blocked_host' | 'private_address' | 'too_many_redirects' | 'not_image'
-  | 'too_large' | 'fetch_failed' | 'not_owner' | 'daily_cap' | 'store_failed'
-  | 'dns_failed'   // the host couldn't be resolved and checked: no resolution, no fetch
-  | 'busy';        // the global daily cap (all users) is reached
+  | 'too_large' | 'fetch_failed' | 'not_owner' | 'store_failed'
+  | 'dns_failed';  // the host couldn't be resolved and checked: no resolution, no fetch
 
 export type CopyResult =
   | { media_id: number; ok: true; url: string; deduped: boolean }
@@ -242,22 +225,17 @@ export interface CopyDeps {
   resolve: (host: string) => Promise<string[] | null>;
   /** Does this user own this media_tracker row? */
   owns: (userId: string, mediaId: number) => Promise<boolean>;
-  /** Fetches logged since `sinceIso`: this user's, or everyone's (userId null). */
-  countSince: (userId: string | null, sinceIso: string) => Promise<number>;
-  /** Everyone's log rows since `sinceIso` (bytes + failure), for the global byte cap. */
-  rowsSince: (sinceIso: string) => Promise<Array<{ bytes: number | null; failure: string | null }>>;
   /** Store bytes at `key`; 'exists' when an object with that (content-hashed) key is already there. */
   put: (key: string, bytes: Uint8Array, mime: string) => Promise<'stored' | 'exists'>;
   publicUrl: (key: string) => string;
   /**
    * Reserve the log row for an outbound fetch BEFORE it happens (failure =
-   * 'in_progress'), so it counts toward the caps even if we crash. Throws when it
-   * can't be written: then nothing is fetched.
+   * 'in_progress'), so the log shows it even if we crash. Throws when it can't
+   * be written: then nothing is fetched.
    */
   reserve: (row: { user_id: string; media_id: number; source_host: string }) => Promise<number>;
-  /** Settle a reserved row with the outcome (best effort: an unsettled row still counts). */
+  /** Settle a reserved row with the outcome (best effort: an unsettled row stays 'in_progress'). */
   settle: (id: number, outcome: { object_key: string | null; bytes: number | null; deduped: boolean; failure: CopyFailure | null }) => Promise<void>;
-  now: () => number;
   /** URLs already in our own bucket are returned as-is (no fetch). */
   isOwnStorageUrl: (url: string) => boolean;
 }
@@ -322,12 +300,6 @@ export async function copyCovers(userId: string, items: Array<{ media_id: unknow
     const first = vetUrl(url);
     if (first.ok === false) { out.push({ media_id: mediaId, ok: false, reason: first.reason }); continue; }
     const host = first.url.hostname.toLowerCase();
-
-    const since = new Date(d.now() - 24 * 60 * 60 * 1000).toISOString();
-    if ((await d.countSince(userId, since)) >= DAILY_CAP) { out.push({ media_id: mediaId, ok: false, reason: 'daily_cap' }); continue; }
-    if ((await d.countSince(null, since)) >= GLOBAL_DAILY_CAP) { out.push({ media_id: mediaId, ok: false, reason: 'busy' }); continue; }
-    // Room for one more full-size cover in today's shared byte budget?
-    if (bytesAccounted(await d.rowsSince(since)) + MAX_COVER_BYTES > GLOBAL_DAILY_BYTES) { out.push({ media_id: mediaId, ok: false, reason: 'busy' }); continue; }
 
     // Reserve first: no log row, no fetch.
     let logId: number;

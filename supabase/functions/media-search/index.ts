@@ -101,13 +101,6 @@ async function handleCoverCopy(req: Request, supabase: SupabaseClient, cors: Rec
       const { data } = await supabase.from('media_tracker').select('id').eq('id', mediaId).eq('user_id', uid).maybeSingle();
       return !!data;
     },
-    countSince: async (uid, since) => {
-      let q = supabase.from('media_cover_copies').select('id', { count: 'exact', head: true }).gte('created_at', since);
-      if (uid) q = q.eq('user_id', uid);
-      const { count, error } = await q;
-      if (error) throw error; // can't count → fail closed (the whole call errors)
-      return count ?? 0;
-    },
     put: async (key, bytes, mime) => {
       const { error } = await supabase.storage.from(COVER_BUCKET)
         .upload(key, bytes, { contentType: mime, cacheControl: '31536000', upsert: false });
@@ -117,16 +110,6 @@ async function handleCoverCopy(req: Request, supabase: SupabaseClient, cors: Rec
       throw error;
     },
     publicUrl: (key) => supabase.storage.from(COVER_BUCKET).getPublicUrl(key).data.publicUrl,
-    rowsSince: async (since) => {
-      const out: Array<{ bytes: number | null; failure: string | null }> = [];
-      for (let from = 0; ; from += 1000) { // past PostgREST's 1000-row cap (the global cap allows 1,500/day)
-        const { data, error } = await supabase.from('media_cover_copies').select('bytes, failure')
-          .gte('created_at', since).order('id').range(from, from + 999);
-        if (error) throw error; // can't sum → fail closed
-        out.push(...((data ?? []) as Array<{ bytes: number | null; failure: string | null }>));
-        if ((data ?? []).length < 1000) return out;
-      }
-    },
     reserve: async (row) => {
       const { data, error } = await supabase.from('media_cover_copies')
         .insert({ ...row, failure: 'in_progress' }).select('id').single();
@@ -135,9 +118,8 @@ async function handleCoverCopy(req: Request, supabase: SupabaseClient, cors: Rec
     },
     settle: async (id, outcome) => {
       const { error } = await supabase.from('media_cover_copies').update(outcome).eq('id', id);
-      if (error) console.error('media_cover_copies settle:', error.message); // the reserved row still counts
+      if (error) console.error('media_cover_copies settle:', error.message); // the reserved row stays in_progress
     },
-    now: () => Date.now(),
     isOwnStorageUrl: (u) => !!storagePrefix && u.startsWith(storagePrefix),
   };
   const results = await copyCovers(userId, items, deps);

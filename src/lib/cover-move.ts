@@ -5,9 +5,9 @@
 // Nothing new is judged: the same picture, its existing cover_origin, a
 // compare-and-swap on the cover he has (setCovers: journaled as 'cover', so
 // "Undo last bulk change" puts the outside links back). Pinned covers are his:
-// never touched. No cap or guard changes: the server's daily cap (300 / 24 h)
-// ends a run with "N left, continues tomorrow", and a re-run picks up the rest
-// (it selects again from what's still outside).
+// never touched. The server has no daily cap (removed 2026-12-02); if it stops a
+// run anyway (copying off, unreachable), the run ends with "N left" and a re-run
+// picks up the rest (it selects again from what's still outside).
 //
 //   coverMoveQueue(rows)        PURE: which titles, in what order (what he sees first)
 //   runCoverMove(rows, deps)    the run: copy 10 at a time → setCovers, stop rules
@@ -82,7 +82,7 @@ export interface CoverMoveProgress {
 
 export interface CoverMoveOutcome extends CoverMoveProgress {
   batchId: string | null;
-  /** Why it ended early: the daily cap / busy ("continues tomorrow"), cover copying off, the edge away, or his Stop. */
+  /** Why it ended early: daily_cap / busy (only from an edge not yet redeployed), cover copying off, the edge away, or his Stop. */
   stopped: null | 'daily_cap' | 'busy' | 'not_enabled' | 'unavailable' | 'cancelled';
   /** Titles still outside after this run. */
   left: number;

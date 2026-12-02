@@ -82,8 +82,9 @@ describe('fixInChunks with E2', () => {
 describe('pickRefusalText: a refused cover pick is never silent', () => {
   it('every copy refusal has its own plain sentence', async () => {
     const { pickRefusalText, COPY_FAILURE_TEXT } = await import('@/lib/cover-copy');
-    expect(pickRefusalText('copy:daily_cap')).toBe('Today’s cover limit is reached; try again tomorrow.');
-    expect(pickRefusalText('copy:busy')).toBe('Today’s cover limit is reached; try again tomorrow.');
+    // No daily caps any more: an old edge's daily_cap / busy never promises "tomorrow".
+    expect(pickRefusalText('copy:daily_cap')).toBe('Cover copying is paused on the server; try again later.');
+    expect(pickRefusalText('copy:busy')).toBe('Cover copying is paused on the server; try again later.');
     expect(pickRefusalText('copy:not_enabled')).toBe('Cover copying isn’t turned on for this account.');
     expect(pickRefusalText('copy:unavailable')).toMatch(/isn’t available/);
     expect(pickRefusalText('copy:fetch_failed')).toMatch(/couldn’t be downloaded/);

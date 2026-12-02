@@ -1,7 +1,7 @@
 // Cover copies that failed for a reason that won't fix itself (the site refuses
 // our server, it isn't an image, it's too big…), remembered on this device for
 // a week by image URL. "Wrong covers" stops offering a one-tap fix it already
-// knows can't land, and points at "Change cover…" instead. Daily caps and
+// knows can’t land, and points at "Change cover…" instead. Server pauses and
 // outages aren't remembered: those clear up on their own.
 import type { CopyFailure } from '@/lib/media-cover';
 

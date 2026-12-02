@@ -1,7 +1,7 @@
 // "Move covers to my storage" (lib/cover-move): copy outside covers into his
 // own storage so they load on networks that block image hosts. Behind the
 // shared backup gate; holds the app's self-update while it runs; ends cleanly
-// at the daily cap ("N left, continues tomorrow"). Undo = "Undo last bulk change".
+// if the server stops it ("N left"). Undo = "Undo last bulk change".
 import { useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, ImageDown, Loader2, Square } from 'lucide-react';
@@ -20,9 +20,9 @@ const runsSoFar = (): number => { try { return Number(localStorage.getItem(RUNS_
 const countRun = () => { try { localStorage.setItem(RUNS_KEY, String(runsSoFar() + 1)); } catch { /* ignore */ } };
 
 const STOPPED_TEXT: Record<NonNullable<CoverMoveOutcome['stopped']>, string> = {
-  daily_cap: 'Today’s copy limit is reached; it continues tomorrow.',
-  // The edge answers "busy" when the day's shared storage allowance (bytes) or the global count is used up.
-  busy: 'Today’s storage limit is reached; it continues tomorrow.',
+  // No daily caps since 2026-12-02; only an edge not yet redeployed can still answer these.
+  daily_cap: 'Cover copying is paused on the server; try again later.',
+  busy: 'Cover copying is paused on the server; try again later.',
   not_enabled: 'Cover copying isn’t switched on for this account.',
   unavailable: 'Cover copying isn’t reachable right now.',
   cancelled: 'Stopped.',
@@ -97,7 +97,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
 
         {result && (
           <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-sm">
-            <p className="font-semibold text-foreground">{result.moved} moved{result.left ? ` · ${result.stopped === 'busy' || result.stopped === 'daily_cap' ? 'about ' : ''}${result.left} left` : ''}</p>
+            <p className="font-semibold text-foreground">{result.moved} moved{result.left ? ` · ${result.left} left` : ''}</p>
             {result.stopped && <p className="text-muted-foreground">{STOPPED_TEXT[result.stopped]}</p>}
             {result.hostsStopped.length > 0 && <p className="text-muted-foreground">Skipped sites that didn’t answer: {result.hostsStopped.join(', ')}</p>}
             {result.moved > 0 && <p className="text-xs text-muted-foreground">Undo last bulk change (in the ⋯ menu) puts the old links back.</p>}

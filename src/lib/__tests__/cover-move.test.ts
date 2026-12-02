@@ -49,7 +49,7 @@ describe('runCoverMove', () => {
     expect([...h.batches]).toEqual(['batch-1']); // one Undo for the whole run
   });
 
-  it('the daily cap ends the run cleanly: what was copied is saved, the rest is left for tomorrow', async () => {
+  it('an old edge\'s daily_cap ends the run cleanly: what was copied is saved, the rest is left for a re-run', async () => {
     const rows = Array.from({ length: 15 }, () => row());
     let n = 0;
     const h = deps(() => (++n <= 12 ? { url: OWN } : { url: null, reason: 'daily_cap' }));
