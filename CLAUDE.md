@@ -26,7 +26,8 @@ Pages: Dashboard (the Launcher: a Media door, Library and Vault panels; widgets 
 (Prompts, Code Snippets, Commands tabs) · Media tracker · Work log · Money Ledger · Subscriptions ·
 Wishlist · Vault (private files) · Recipes · Birthdays · Bucket List · Tags · Settings. Countdowns have
 no page — they live in a dashboard widget and the calendar's quick-add. Route table: `context/frontend.md`.
-`/media` is the poster wall (`pages/MediaNext.tsx`); the old page stays at `/media/classic` until he retires it.
+`/media` is the poster wall (`pages/MediaNext.tsx`). The old page was deleted on 2026-12-02 (v5.49);
+`/media/classic` only redirects to `/media`.
 
 ## Stack
 
@@ -118,8 +119,10 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   season/episode columns, Dropped / On Hold), `30_media_covers_bucket` (the public `media-covers` bucket
   with no storage policies, and the `media_cover_copies` log). There is no migration runner; don't use
   `supabase db push` (two files share the `22_` prefix). Migrations 31 (his categories, structure link,
-  part_progress, log part_key, journal kind 'category') and 32 (`media_source_meta.parts`) are live.
-  **Next new file: `33_*.sql`.**
+  part_progress, log part_key, journal kind 'category'), 32 (`media_source_meta.parts`) and 33
+  (`33_media_history_status`: History status rows `from_status` / `to_status` for a film marked Watched;
+  the bulk journal's FK is ON DELETE SET NULL, so a deleted title's journal rows stay) are live.
+  **Next new file: `34_*.sql`.**
 - All of them are live on production (24–27 with fix batch 1; 28 on 2026-09-28; 29 and 30 on 2026-09-29,
   each ahead of the Media v2 code that uses it; prod had no `media_tracker.status` CHECK before 29).
   `30` touches `storage.buckets`, so like `00` it needs the SQL editor's elevated role.
@@ -231,6 +234,10 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     back progress. Undo writes a `kind = 'undo'` row and never deletes one. No UPDATE / DELETE grants.
     The same module is the one writer of `part_progress` (`casPartWrite`) and moves a show's link between
     its parts with his position in one guarded update (`casPartMove`; Undo restores both).
+    **Fast taps queue, never drop** (v5.49.1): each +1 / −1 chains its compare-and-swap on the one before
+    (`hooks/media/progress-runner.ts`), so the steppers stay enabled mid-save. Don't bring back
+    `disabled={busy}` on a stepper: on a phone, every second quick tap was lost. A burst is one toast whose
+    Undo reverses it all.
 16. **Covers: one judge, one writer, no automatic search.** `coverVerdict` (`lib/cover-medium.ts`) is the
     only judge (ok / wrong-medium / blocked / unverified), used at write time, in review counts and in
     `audit:covers`, never at display time. `setCover` / `setCovers` (`lib/media-cover.ts`) is the only
@@ -314,7 +321,13 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     false`). It checks on every route change, on returning to the foreground and every 30 min, and reloads
     when a new version takes over, unless a hold is set. Anything that must not be cut off by a reload
     (unsaved edits, a bulk write in progress) calls `holdReload(key, true)` and clears it when done;
-    today that's the Media edit form, the import and link Approves and the Wrong-covers fix.
+    today that's the Media edit form, the import and link Approves, the Wrong-covers fix and Restore my
+    old covers.
+26. **The Media wall is cached on the device** (`lib/query-persist.ts`, IndexedDB `keyval-store`, v5.49):
+    a repeat open paints from the saved copy and refreshes behind it; offline shows "Offline · showing what
+    was saved". Only the keys in `PERSISTED_KEYS` are written, tied to the signed-in user id and deleted on
+    sign-out. **Bump `PERSIST_SHAPE`** whenever a persisted query's data shape changes (wall columns, link
+    facts, the Dashboard door), or old copies load with the wrong shape.
 
 ## Decided — don't re-litigate
 

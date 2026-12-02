@@ -60,6 +60,34 @@ Media v2 scope is frozen at U0–U5 (owner, 2026-09-29). These are wanted, just 
   linked on different sources (for example AniList vs MangaUpdates). Today the link queue only catches
   the same `source` + `source_id` twice.
 
+### From the 2026-12-02 test pass (v5.49.1, `ba5c553`): pick up next time
+
+Measured on a production build at a 390 px phone profile (4× CPU, Fast 4G) unless noted.
+
+- 🔲 **Covers after a fast scroll.** When he stops, the covers in view take 2–5 s to load (target about
+  1 s). At most 21 requests run at once now (was 723), but every tile he flings past is still requested
+  (894 for a full scroll), so the ones he stops on wait in that line. Cancel or deprioritise loads for
+  tiles that have left the screen.
+- 🔲 **Covers are stored full size.** About 100 KB each, up to 2000×3000, for tiles 114–190 px wide: about
+  6 MB on the first desktop screen of a cold open. Save a ~400–600 px wide copy when a cover is copied
+  (`cover_copy`), or serve a resized one.
+- 🔲 **API data per Media open: about 590 KB** (was 1.48 MB; the target was 400 KB).
+- 🔲 **5 covers still on outside sites** (after "Move covers to my storage" on 2026-12-02 moved 79 of 83):
+  2 are over the 2 MB copy limit (`too_large`: a TVmaze and a Kitsu image), 2 have dead links
+  (`fetch_failed`), and 1 is pinned. Each needs "Change cover…" by him. 2 titles have no cover at all.
+- 🔲 **A sheet in another tab or device shows an old number** until the background refresh; the taps
+  still land on the true value (compare-and-swap), so no data is lost.
+- ✅ **Possible lost +1 right after "Where are you?"**: checked, not an app bug. The typed position and
+  every +1 share one per-title chain (`progress-runner`), so they write in order; Save 10 then three taps
+  at 0 / 300 / 1000 ms gave 13 every time on the real build (test `8304b76`). The one bad run matches
+  "Skip" (the after-add editor's left button) plus a script click that timed out while the dialog closed.
+- 🔲 **Not tested yet:** sign out and back in shows no stale data (needs his password); the "deleted
+  since" wording in "Undo last bulk change"; the "Was" previews in "Restore my old covers" (all 155 are
+  on hosts the office proxy blocks: check them at home before restoring).
+- 🔲 **Offline, only Media shows saved data.** Every other page paints its shell and then spins.
+- ℹ️ About 5 test cover copies sit in the `media-covers` bucket; the app has no way to delete a storage
+  object, which is harmless.
+
 ## Known limitations
 
 - **`00` and `20` aren't safe to re-run.** `00` fails on existing policies (and, if forced, would

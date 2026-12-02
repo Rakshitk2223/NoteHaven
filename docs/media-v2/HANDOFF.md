@@ -1,5 +1,20 @@
 # Media v2: handoff (2026-09-29, SHIPPED)
 
+> **Current state, 2026-12-02 (v5.49.1, `ba5c553` on `main`, deployed by Netlify).** The rest of this
+> file is the September handoff and describes the old Media page, which was deleted on 2026-12-02
+> (`/media/classic` now redirects to `/media`). What's true now:
+> - `/media` is the poster wall (`pages/MediaNext.tsx`). Its ⋯ menu: Reader import, Link N unlinked titles,
+>   Needs a pick, Check my links (N), Suggested category moves, New category / Edit category, Move covers to
+>   my storage, Restore my old covers, Wrong covers · N, History, Library stats, Undo last bulk change.
+>   A title's ⋯: Edit details…, Change cover…, Remove cover, Unpin cover, Link…, Change category…, Delete title….
+> - The wall is cached on the device (IndexedDB) and opens from it; offline shows the saved wall.
+> - Fast +1 / −1 taps queue and all count; a burst is one toast with one Undo.
+> - Marking a film Watched (and its Undo, and the sheet's status pill) writes a History line (migration 33).
+> - Prod database: migrations **00–33** applied; next file `34_*.sql`.
+> - Covers: 1,248 of 1,255 are in his `media-covers` storage after "Move covers to my storage" on
+>   2026-12-02; 5 are still on outside sites and 2 titles have none.
+> - Open items from the 2026-12-02 test pass: `docs/BACKLOG.md`, "From the 2026-12-02 test pass".
+
 This is where a fresh session picks up. Design and decisions: `PLAN.md` ("Re-cut 2026-09-29" is the current
 roadmap; § G has unit status). Agent rules: `CLAUDE.md`. Maps: `context/frontend.md`, `context/backend.md`.
 
