@@ -467,15 +467,16 @@ export const pickedTitle = (c: { title: string }, chosen?: string): string => (c
 /**
  * Link mode: the sheet is about ONE title of his. Every row is a source result
  * with "Link" (none says "In your list" or opens another title of his, even one
- * with the same name); a single exact-title match of the same kind (family and
- * count: a film never for a drama) leads as "Best match". Never linked without
- * his tap.
+ * with the same name). The first row is labelled "Best match" whenever one
+ * fits his title's kind (family and count: a film never for a drama): a single
+ * exact-title match; else the top-ranked exact one; else the top-ranked result
+ * of his kind. A close (typo) match never leads. Never linked without his tap.
  */
 export function linkModeRows(groups: readonly ResultGroup[], linkType: string): { best: AddCandidate | null; groups: ResultGroup[] } {
   const plain = (c: AddCandidate): AddCandidate => ({ ...c, inLibraryId: undefined, linkToId: undefined });
   const fits = (c: AddCandidate) => !!c.category && familyOf(c.category) === familyOf(linkType) && kindOf(c.category) === kindOf(linkType);
-  const exact = groups.flatMap((g) => g.results).filter((c) => c.exact && !c.close && fits(c));
-  const best = exact.length === 1 ? exact[0] : null;
+  const ranked = groups.flatMap((g) => g.results).filter((c) => !c.close && fits(c));
+  const best = ranked.find((c) => c.exact) ?? ranked[0] ?? null;
   const rest = groups
     .map((g) => ({ ...g, results: g.results.filter((c) => c !== best).map(plain) }))
     .filter((g) => g.results.length);

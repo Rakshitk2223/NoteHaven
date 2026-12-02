@@ -200,3 +200,16 @@ describe('changing category says what happens to his numbers first', () => {
     expect(categoryMoveNote(item({ type: 'Movie' }), 'Series')).toBe('Series counts seasons and episodes. Nothing logged is lost.');
   });
 });
+
+describe('logValueText: a History row never shows E0', () => {
+  it('episode 0 of a later season reads as the season; nothing logged reads Not started', async () => {
+    const { logValueText } = await import('@/components/media/wall/wall-view');
+    expect(`${logValueText('current_episode', 0, 2)} → ${logValueText('current_episode', 7, 2)}`).toBe('Season 2 → S2 · E7');
+    expect(logValueText('current_episode', 0, 1)).toBe('Not started');
+    expect(logValueText('current_episode', null, null)).toBe('Not started');
+    expect(logValueText('current_episode', 5, 1)).toBe('E5');
+    expect(logValueText('current_chapter', 0, null)).toBe('Not started');
+    expect(logValueText('current_chapter', 134, null)).toBe('Ch 134');
+    expect(logValueText('current_season', 3, null)).toBe('Season 3');
+  });
+});

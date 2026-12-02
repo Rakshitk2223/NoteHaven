@@ -91,7 +91,7 @@ export default function MediaNext() {
   const toastsNow = useRef(toasts);
   toastsNow.current = toasts;
   const tabletUp = useMediaQuery('(min-width: 768px)');
-  const { items, loaded: hasLoaded, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
+  const { items, loaded: hasLoaded, fetching, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
   // His list is on screen (fresh, or the saved copy while offline): counts are true.
   const loaded = hasLoaded || status === 'offline-cached';
   const [filter, setFilter] = useState<WallFilter>(readFilter);
@@ -137,14 +137,16 @@ export default function MediaNext() {
   // The hero is chosen ONCE per page load: it never jumps while he's looking (the
   // update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
   const [heroPick, setHeroPick] = useState<{ id: number; reason: 'new' | 'returned' | 'recent' } | null>(null);
-  useEffect(() => {
-    // Chosen once the links are judged (a probably-wrong link is never the hero); re-chosen if its pick turns out suspect.
-    if (!linkCheck.ready || !strip.length) return;
-    if (heroPick && !linkCheck.suspects.has(heroPick.id)) return;
+  // Chosen once the links are judged (a probably-wrong link is never the hero); re-chosen if its pick turns out suspect.
+  const heroCandidate = useMemo(() => {
+    if (!linkCheck.ready || !strip.length) return null;
     const following = (i: MediaItem) => statusMatches(i.status, 'active') && !!progressFieldOf(i);
-    const s = strip.find((x) => x.reason !== 'recent') ?? strip.find((x) => following(x.item));
-    if (s) setHeroPick({ id: s.item.id, reason: s.reason });
-  }, [strip, heroPick, linkCheck.ready, linkCheck.suspects]);
+    return strip.find((x) => x.reason !== 'recent') ?? strip.find((x) => following(x.item)) ?? null;
+  }, [strip, linkCheck.ready]);
+  useEffect(() => {
+    if (heroPick && !linkCheck.suspects.has(heroPick.id)) return;
+    if (heroCandidate) setHeroPick({ id: heroCandidate.item.id, reason: heroCandidate.reason });
+  }, [heroCandidate, heroPick, linkCheck.suspects]);
   const hero = useMemo(() => {
     const item = heroPick ? items.find((i) => i.id === heroPick.id) : undefined;
     return item && heroPick ? { item, reason: heroPick.reason } : null;
@@ -181,14 +183,19 @@ export default function MediaNext() {
   const unlinked = linkRun.unlinked;
   useEffect(() => { setShown(PAGE); setHeld(null); }, [filter]);
 
-  // Deep link: /media?media=<id> (Calendar, the Dashboard's Media door) opens that title.
+  // Deep link: /media?media=<id> (Calendar, the Dashboard's Media door) opens that title, whatever
+  // the filter (the sheet reads his whole list). A cached list that lacks it waits for the fresh load;
+  // only a fresh list without it drops the link, and says so.
   const [params, setParams] = useSearchParams();
   const deepId = Number(params.get('media'));
   useEffect(() => {
-    if (!deepId || !items.length) return;
-    if (items.some((i) => i.id === deepId)) setOpenId(deepId);
+    if (!deepId) return;
+    const found = items.some((i) => i.id === deepId);
+    if (!found && (!hasLoaded || fetching)) return;
+    if (found) setOpenId(deepId);
+    else toast({ title: 'That title isn’t in your library any more' });
     setParams((p) => { p.delete('media'); return p; }, { replace: true });
-  }, [deepId, items, setParams]);
+  }, [deepId, items, hasLoaded, fetching, setParams, toast]);
 
   // Grow the wall as he scrolls near its end.
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -378,6 +385,11 @@ export default function MediaNext() {
 
         {hero && !filter.query && (
           <WallHero item={hero.item} reason={hero.reason} busy={updatingIds.has(hero.item.id)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
+        )}
+        {/* The hero waits for the link check (a probably-wrong link is never the hero): hold its place
+            meanwhile, so New for you and the wall don't jump down when it lands. */}
+        {!hero && !filter.query && strip.length > 0 && (!linkCheck.ready || !!heroCandidate) && (
+          <div aria-hidden="true" className="loading-shimmer h-[132px] rounded-2xl lg:h-[330px] lg:rounded-3xl" />
         )}
 
         {newRow.length > 0 && !filter.query && (

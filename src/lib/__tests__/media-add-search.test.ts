@@ -445,11 +445,20 @@ describe('link mode: the sheet is about one title', async () => {
     expect(out.groups[0].results.map((c) => c.category)).toEqual(['KDrama', 'Movie']);
   });
 
-  it('two exact matches of the kind (or none): no Best match, he picks', () => {
+  it('two exact matches of the kind: the top-ranked one is labelled Best match, the other stays listed', () => {
     const a = row('[audit] Same', { category: 'Movie', exact: true, source_id: 'a' });
     const b = row('[audit] Same', { category: 'Movie', exact: true, source_id: 'b' });
-    expect(linkModeRows([{ family: 'screen' as const, results: [a, b] }], 'Movie').best).toBeNull();
-    expect(linkModeRows([{ family: 'screen' as const, results: [row('[audit] X', { category: 'Movie' })] }], 'Movie').best).toBeNull();
+    const out = linkModeRows([{ family: 'screen' as const, results: [a, b] }], 'Movie');
+    expect(out.best).toMatchObject({ source_id: 'a' });
+    expect(out.groups[0].results.map((c) => c.source_id)).toEqual(['b']);
+  });
+
+  it('no exact match: the top result of his kind leads; a close match or another kind never does', () => {
+    const x = row('[audit] X', { category: 'Movie', source_id: 'x' });
+    expect(linkModeRows([{ family: 'screen' as const, results: [x] }], 'Movie').best).toMatchObject({ source_id: 'x' });
+    const typo = row('[audit] Xx', { category: 'Movie', close: true });
+    const drama = row('[audit] X', { category: 'KDrama' });
+    expect(linkModeRows([{ family: 'screen' as const, results: [drama, typo] }], 'Movie').best).toBeNull();
   });
 });
 

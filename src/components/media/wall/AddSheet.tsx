@@ -299,7 +299,10 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
               <PencilLine className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="flex flex-col">
                 <span className="text-sm font-semibold text-foreground">Save “{box.query.trim()}” as typed</span>
-                <span className="text-xs text-muted-foreground">{searchable ? 'Details fill in later' : `${target} has no source to look it up; it’s yours to keep`}</span>
+                <span className="text-xs text-muted-foreground">
+                  {/* Always says where it lands: on All that's his last category, which he'd otherwise never see. */}
+                  {searchable ? `Adds to ${target ?? box.bare?.category ?? 'your list'} · details fill in later` : `Adds to ${target} · no source to look it up; it’s yours to keep`}
+                </span>
               </span>
             </button>
           )}

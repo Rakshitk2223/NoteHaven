@@ -8,7 +8,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { recentStrip, type StripEntry } from '@/lib/media-wall';
+import { RECENT_STRIP_MAX, recentStrip, type StripEntry } from '@/lib/media-wall';
 import { readSuspectIds } from '@/lib/link-keep';
 import type { ProgressChange } from '@/lib/media-progress';
 import { behindCount, boundsFor, latestOf } from '@/components/media/progress-view';
@@ -66,16 +66,19 @@ export function useMediaDoor() {
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const { apply, undo } = useProgressMutation({ setEditingItem, setUpdatingIds: setBusyIds });
 
-  const entries: StripEntry<MediaItem>[] = useMemo(
+  // The wall's own strip (same rule, same cap): the door shows its first few, and its
+  // "N have something new" is the count the wall's hero + New for you show.
+  const strip: StripEntry<MediaItem>[] = useMemo(
     // A link the Media wall judged probably wrong stays out of the door until he says Keep there.
     () => {
       if (!query.data) return [];
       const suspects = readSuspectIds();
-      return recentStrip(query.data.filter((i) => !suspects.has(i.id)), { behindOf: (i) => behindOf(i as MediaItem) }, DOOR_MAX);
+      return recentStrip(query.data.filter((i) => !suspects.has(i.id)), { behindOf: (i) => behindOf(i as MediaItem) }, RECENT_STRIP_MAX);
     },
     [query.data],
   );
-  const newCount = entries.filter((e) => e.reason !== 'recent').length;
+  const entries = useMemo(() => strip.slice(0, DOOR_MAX), [strip]);
+  const newCount = strip.filter((e) => e.reason !== 'recent').length;
 
   const patch = useCallback((id: number, p: Partial<MediaItem>) => {
     queryClient.setQueryData<MediaItem[]>(KEY, (old) => old?.map((i) => (i.id === id ? { ...i, ...p } : i)));

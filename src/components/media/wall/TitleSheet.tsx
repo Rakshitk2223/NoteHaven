@@ -33,7 +33,7 @@ import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } fr
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
+import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, logValueText, posterLabel, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
@@ -59,8 +59,7 @@ interface TitleSheetProps {
 
 interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; created_at: string }
 
-const unitOf = (field: string, v: number | null, season: number | null) =>
-  field === 'current_chapter' ? `Ch ${v ?? 0}` : field === 'current_season' ? `Season ${v ?? 1}` : `${season && season > 1 ? `S${season} · ` : ''}E${v ?? 0}`;
+const unitOf = logValueText;
 
 export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink }: TitleSheetProps) {
   const qc = useQueryClient();

@@ -174,6 +174,19 @@ export function suspectLink(item: MediaItem): boolean {
 }
 
 /**
+ * One side of a History row ("Ch 12", "S2 · E7", "Season 2"), by progressText's
+ * rule: never "E0" or "Ch 0". Episode 0 of season 2+ is "Season 2"; nothing at
+ * all is "Not started" (pure).
+ */
+export function logValueText(field: string, value: number | null, season: number | null): string {
+  if (field === 'current_season') return `Season ${value ?? 1}`;
+  const v = value ?? 0;
+  if (field === 'current_chapter') return v > 0 ? `Ch ${v}` : 'Not started';
+  if (v > 0) return season && season > 1 ? `S${season} · E${v}` : `E${v}`;
+  return season && season > 1 ? `Season ${season}` : 'Not started';
+}
+
+/**
  * A position in a toast ("Ch 12 → Ch 13", "S2 · E4 → S2 · E5"), by the same rule
  * as progressText: never "E0", and never more than the data says (pure).
  */

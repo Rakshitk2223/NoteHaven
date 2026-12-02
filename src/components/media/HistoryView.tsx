@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { CoverArt } from './CoverArt';
 import { originLabel } from './history-labels';
+import { logValueText } from '@/components/media/wall/wall-view';
 
 const PAGE = 50;
 
@@ -23,10 +24,7 @@ interface LogRow {
   media_tracker: { id: number; title: string; type: string; cover_image: string | null } | null;
 }
 
-const unit = (r: LogRow, v: number | null) =>
-  r.field === 'current_chapter' ? `Ch ${v ?? 0}`
-  : r.field === 'current_season' ? `Season ${v ?? 1}`
-  : `${r.season && r.season > 1 ? `S${r.season} · ` : ''}E${v ?? 0}`;
+const unit = (r: LogRow, v: number | null) => logValueText(r.field, v, r.season ?? null);
 
 const dayLabel = (d: Date) => (isToday(d) ? 'Today' : isYesterday(d) ? 'Yesterday' : format(d, 'EEEE d MMM'));
 
