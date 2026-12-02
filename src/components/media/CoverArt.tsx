@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
+import { useNearViewport } from './near-viewport';
 
 interface CoverArtProps {
   src?: string | null;
@@ -10,6 +11,7 @@ interface CoverArtProps {
   /** Letter size for the tile (the grid and the detail hero differ). */
   letterClassName?: string;
   imgClassName?: string;
+  /** Load only near the screen (lists and the wall): see near-viewport. */
   lazy?: boolean;
 }
 
@@ -20,14 +22,29 @@ interface CoverArtProps {
  */
 export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl', imgClassName, lazy }: CoverArtProps) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => { setFailed(false); }, [src]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { setFailed(false); setLoaded(false); }, [src]);
+  // The letter tile fills the cover's box, so it's what's watched. A lazy cover's <img> exists only
+  // near the screen, and once loaded it stays (leaving early drops the download).
+  const tile = useRef<HTMLSpanElement>(null);
+  const near = useNearViewport(tile, !!lazy);
+  // Unmounting an <img> doesn't stop its download in Chrome: a cover that leaves before it
+  // arrived has its src cleared first, which does (so a fling never queues covers ahead of
+  // the ones he stops on).
+  const img = useRef<HTMLImageElement | null>(null);
+  const keepImg = useCallback((el: HTMLImageElement | null) => {
+    const prev = img.current;
+    if (!el && prev && !(prev.complete && prev.naturalWidth > 0)) prev.src = '';
+    img.current = el;
+  }, []);
   return (
     <>
-      <span aria-hidden="true" className={cn('absolute inset-0 grid place-items-center bg-gradient-brand-soft font-extrabold text-primary', letterClassName)}>
+      <span ref={tile} aria-hidden="true" className={cn('absolute inset-0 grid place-items-center bg-gradient-brand-soft font-extrabold text-primary', letterClassName)}>
         {initialsOf(title, initials)}
       </span>
-      {src && !failed && (
+      {src && !failed && (near || loaded) && (
         <img
+          ref={keepImg}
           src={src}
           alt=""
           loading={lazy ? 'lazy' : undefined}
@@ -35,7 +52,7 @@ export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl
           referrerPolicy="no-referrer"
           draggable={false}
           onError={() => setFailed(true)}
-          onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); }}
+          onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); else setLoaded(true); }}
           className={cn('relative h-full w-full object-cover', imgClassName)}
         />
       )}
