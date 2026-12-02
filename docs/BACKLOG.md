@@ -25,7 +25,7 @@ and polish to existing features are always in scope.
   refs (`hasLocalChangesRef`, `lastSavedUpdatedAtRef`, `lastLoadedNoteIdRef`, pending title/content
   refs), per-field debounced saves and realtime echo suppression — a likely home for subtle "my edit
   reverted" bugs. Move it into a `useNoteAutosave` hook with clear conflict semantics and tests.
-- 🔲 **One server-state strategy** (deferred on purpose). MediaTracker, Library and the Commands tab use
+- 🔲 **One server-state strategy** (deferred on purpose). Media (the wall), Library and the Commands tab use
   React Query; the other pages use hand-rolled `useState` / `useEffect` loading. Migrate list pages
   incrementally for instant cached back-navigation.
 - 🔲 **Work "People" tab.** A disabled "People — later" tab is already visible on `/work`; it isn't built.

@@ -54,7 +54,7 @@ which shows a pulse card while auth loads, then redirects to `/login` when there
 | `/notes/share/:shareId` | `SharedNote` | | — | utils | RPCs `get_shared_note`, `update_shared_note` only |
 | `/dashboard` | `Dashboard` | 🔒 | PS | dashboard, tags, subscriptions, ledger | inline `tasks`, `notes`, `media_tracker`, `prompts`, `countdowns`, `birthdays`; `user_preferences`; RPCs `get_upcoming_renewals`, `get_monthly_ledger_summary` |
 | `/library` (alias `/prompts`) | `Library` | 🔒 | PS | tags, codeSnippets, commands | `prompts`, `prompt_tags` inline; `code_snippets`, `snippet_folders`, `commands`, tag junctions |
-| `/media` | `MediaTracker` | 🔒 | B | edge-function, media-sources, media-link, media-match, media-progress, media-progress-write, media-bulk, media-resolve, media-update, media-cover, full-export, tachimanga/*, media-metadata, simple-image-fetcher, media-insights, cover-medium, tags (+ `hooks/media/*`) | `media_tracker` (inline + hooks), `media_metadata` (read), `media_tags`, `media_source_meta` (read), `media_progress_log`, `media_import_map`, `media_bulk_journal`, `media_link_proposals`; edge function (`action=search|detail` only) |
+| `/media` | `MediaNext` (wall) · `/media/classic` → redirect | 🔒 | B | edge-function, media-sources, media-link, media-progress-write, media-bulk, media-resolve, media-update, media-cover, media-wall, link-suspect, query-persist, tachimanga/*, cover-medium, tags (+ `hooks/media/*`) |
 | `/tasks` | `Tasks` | 🔒 | PS | tags, date-utils | `tasks`, `task_tags` inline |
 | `/notes` | `Notes` | 🔒 | B | tags | `notes`, `note_tags`, `shared_notes` inline; realtime on `notes` |
 | `/calendar` | `Calendar` | 🔒 | B | calendar, date-utils (`hooks/useCalendar`) | RPC `get_calendar_events`; quick-add inserts `tasks` / `birthdays` / `countdowns` |
@@ -111,175 +111,14 @@ items appended automatically.
   and secret masking for any language (`lib/secret-mask.ts`).
   *Commands* (`components/library/CommandsTab.tsx`): grouped by project folder, then by free-text
   category; reordered within a category via `reorderCommands`.
-- **MediaTracker** (Media v2 on the `media-v2` branch: a Mihon-style library; design in
-  `docs/media-v2/PLAN.md`). Bespoke page, still ~3,200 lines, with pieces extracted into
-  `components/media/*` and `hooks/media/*`.
-  - **Sections** (`MediaSectionNav`): Library · Updates · History · Browse · More. Updates needs
-    migration 29 and History needs 28 (`detectMediaV2Schema` in `lib/media-link.ts`: `limit(0)` probes
-    for `sourceLinks`, `progressLog` and, strictly, `importLink` (29); a missing table hides the feature
-    rather than showing it empty). Section
-    and per-section scroll are in-memory state (every visit starts on Library); Library stays mounted and
-    hidden, while the other sections mount on open. Bottom bar (fixed, safe-area padded) below 768 px and
-    in portrait; top tabs at ≥1280 px or ≥768 px landscape. The page headers switch at Tailwind `lg`
-    (1024 px); the PageShell-style hamburger stays on mobile.
-  - **Metadata:** one `metaFor` per title (`buildMetaIndex` in `components/media/source-meta.ts`): a
-    linked title reads `media_source_meta` (the slim `SOURCE_META_SLIM` columns for grid, rails, filters
-    and sorts; the full row in the detail view). **Counts come only from the source** (`linkedMeta`):
-    chapters, episodes, seasons, episode lists and status; legacy `media_metadata` may only fill
-    descriptive blanks. An unlinked title reads the legacy cache. Then `plausibleMeta` runs for every
-    title: a total below his progress is **unknown** (shown as "Ch 134", never "134 of 1", and never
-    clamping the Log), and "upcoming" on something he's started is dropped. Nothing searches for a
-    missing cover at display time: `simple-image-fetcher` reads stored covers and caches only, and a
-    linked title shows its stored cover or its source's art, never a cover found by title.
-  - **Library:** `LibraryGrid` (cover tiles; the log number or the Movies `WatchedToggle` under each
-    cover; the "N behind" badge from `latestOf` = the higher of the source's and the reader's latest,
-    never on Completed / On Hold / Dropped; long-press 450 ms to select) or the list
-    view (`MediaListRow`, 44 px controls, ⋮ `MediaActionsMenu`); the **Grid | List** switch sits beside
-    Sort and scrolls the results into view on a phone (`view-switch.ts`). Grid size S / M / L (`grid-size.ts`,
-    default M; 3 columns on phone up to 8 at `xl`; narrower set while the Mac pane is open). Type pills
-    and custom groups (`CustomGroupBuilder`), status, sort, debounced search, genre chips (`GenreRail`,
-    AND), a "More filters" sheet (all / behind, needs cover; Behind uses the badge's rule; the old
-    "new seasons" option and its dot are gone), removable filter chips. `LinkBar` sits above the grid:
-    the "Linking · done/total" pill during a run and the **"Needs a pick · N"** chip. Rails
-    (`ContinueShelf`, `AiringSoon`) show when `mediaShowRails` is on and no filter is active. The grid is
-    flat (no Active / Planned / Completed grouping).
-  - **Detail** (`MediaDetailPanel` framing `MediaDetailView` / `MediaEditForm`): phone = full-screen
-    right Sheet (`h-dvh`, safe-area padded); iPad (768–1279) = right Sheet, `sm:max-w-xl` (576 px); Mac
-    (≥1280) = a sticky 420 px `<aside>` beside the grid with ‹ › buttons, ← / → stepping through the
-    visible items (prefetching the next page) and Esc to close. Keys are ignored in inputs, with
-    modifiers, or while another dialog is open; no stepping in edit mode. The panel draws its own X and
-    has no footer Close. View mode shows Edit + ⋮ (Edit, Fix match / Link source, Pin / Unpin cover,
-    **Change cover…**, Remove cover, Delete); linked titles show the source's score and chapters out, and source metadata (`['sourceMeta']`,
-    `media_source_meta` first, else a `detail` fetch) and an "Open on <platform> ↗" resume link when set.
-    Any open / close / step with unsaved edits goes through `guardEdits` → "Discard changes?". Edit →
-    Update stays on the title and toasts "Saved" with Undo. The Edit form (and PickPreview on add) has
-    **Platform** (free text + suggestions) and **Resume link** (must be `http(s)://`), shown once
-    migration 28 is detected.
-  - **Logging** (`ProgressControl`, `LogNumberButton` → `LogSheet` / `LogPanel`): a bottom sheet
-    everywhere except `(min-width:1280px) and (pointer:fine)`, where it's a popover; number input,
-    +1 / +5 / +10 / +50 chips, "Caught up (N)" when a latest is known, one write, Undo toast.
-    **One progress writer:** `lib/media-progress-write.ts` `casProgressWrite`, shared by
-    `useProgressMutation` (taps, Log sheet, Undo) and the Tachimanga import. The hook cancels in-flight
-    list / rail reads and patches every cached copy; the writer does the compare-and-swap
-    `UPDATE media_tracker … WHERE <col> = base` (3 attempts; ±N re-plans on a miss, an explicit set or
-    Undo raises "Changed on another device"), then a best-effort `media_progress_log` insert. Undo is a
-    reverse CAS that appends `kind = 'undo'` rows. Status /
-    rating patches, the Watched toggle, the Edit form (writes progress only when it changed), bulk
-    actions and the starting progress on add are plain updates and aren't logged.
-  - **Browse** (`SourcePicker` → `PickPreview`): search-and-pick across the type-correct sources
-    (`lib/media-sources.ts` → edge `action=search`), 350 ms debounce with abort, grouped by source (a
-    column per source at ≥1280, horizontal rows below), per-source status, "different type" dimming,
-    "Linked" / "In library" markers (from `['mediaTitleIndex']`, the whole library, matched by source id
-    or normalised title + type). A pick of a loaded in-library title opens
-    it; otherwise PickPreview sets status + starting progress, inserts `media_tracker`, then
-    `linkEntry(…, { isNew: true })`; Undo deletes the new row. **"Add without linking"** is always
-    offered once there's a query. This replaces the old Quick Add dialog; the header Add button, the
-    empty state and `?new=1` all open Browse.
-  - **Fix match / Link source** (only with migration 28): the same picker in a Dialog with the type
-    locked and the title prefilled; PickPreview can offer "Use this entry's cover" when the title isn't
-    pinned.
-  - **Covers** (U5; one pipeline, `lib/media-cover.ts`). **Change cover…** (`ChangeCover`, ⋮ menu, hidden
-    while pinned) lists options in priority order: the linked source's art → the reader app's thumbnail →
-    the current cover → **web search, only when he taps "Search the web"**. Each option carries its
-    `coverVerdict` (ok / unverified / wrong kind / won't load); wrong-kind and won't-load options can't
-    be picked, except copy-only art (MangaDex), which previews as a letter tile and is copied on pick.
-    Picking one **copies it first** (E2, below), then writes the stored URL through `setCover` with that
-    option's origin **and pins it**, so
-    later linking and cover fixes keep it; Undo unpins and restores the previous cover.
-    **Wrong covers · N** (`WrongCovers`, from More) lists covers that are wrong-medium, blocked or missing,
-    with a fix to the default (source art for linked titles, the reader thumbnail otherwise). "Fix all"
-    is a bulk write behind the shared backup gate, journaled every 5. A copy that fails (`copy:<reason>`
-    in `skipped`) is named in the toast; lasting failures (the site refuses our server, not an image…)
-    are remembered on the device for 7 days (`media/copy-failures.ts`), so that row offers **Pick cover**
-    (Change cover…) instead of the same failing one-tap fix. Reader-app suggestions are loaded in the
-    browser first (`imageLoads`); one that won't load (scan sites refuse hotlinks and our server alike) is
-    never offered, and Fix all counts only fixes that can land.
-    **Pin / Unpin** and **Remove cover** (a pinned null cover) stay in the ⋮ menu. Every change goes
-    through `setCover(s)` and is journaled. A one-row cover batch (a single pick or fix) keeps its own
-    toast Undo and never takes over "Undo last bulk change" (`isSingleCoverChange`).
-    **Copy first (E2):** every cover pick, fix, import cover and link cover goes through `copyCover(s)`
-    → edge `cover_copy` → the `media-covers` bucket, and the stored URL is what's saved
-    (`lib/cover-copy.ts` `urlToSave`). If the action is unreachable, the original is saved unless it's
-    copy-only; any other failure saves nothing and the toast says why (`COPY_FAILURE_TEXT`, including
-    "not turned on for this account" outside the `COVER_COPY_USERS` allow-list). The old per-card
-    Refresh cover (the slot machine) and bulk refresh covers are gone.
-  - **Updates** (`UpdatesView`, U4): titles whose latest chapter or aired episode **grew**, newest
-    first, grouped by day, over the last 30 days ("Ch N out", "S2 · E5 aired"); tap opens the title;
-    **Check now** forces a pass. The data comes from the **library update pass** (`lib/media-update.ts`):
-    once per Media open, after a link Approve and when a linking run ends (`media/update-pass.ts`),
-    paced 2.5 s start to start, it checks linked Watching / Reading titles (each at most every 6 h)
-    **by id** through `action=detail`, plus a **first look** at every title linked since its last check,
-    any status (`needsFirstLook`): that is what fills a freshly approved title's details. Reading types update `last_known_latest_chapter`;
-    watch types update the latest **aired** season + episode (TMDB / TVmaze; AniList-linked anime have no
-    episode latest) and move the next air date into `release_date` for the Calendar. A stored latest is
-    never lowered, and `latest_changed_at` is stamped only when a *known* latest grows (the first sighting
-    is a baseline). It writes bookkeeping columns only, each guarded on what it read.
-  - **Link your library** (U3; More → Link your library, needs 29): `lib/media-resolve.ts` walks every
-    **unlinked** title, 10 per edge call (`searchSourcesBatch` → `action=search_batch`, one AniList request;
-    one title per call if the edge can't batch), ≥ 2.5 s start to start (60 s back-off on a rate limit; it waits
-    while offline; a tab hidden for 15 s **hands the run off**, letting go of the lock so a visible tab,
-    or this one on return, picks it up through `useLinkRun`; **Link here** on the pill or in More takes over at
-    once: a Web Lock steal plus a `notehaven-source-traffic` BroadcastChannel message, so other tabs stop), searches the type-correct sources and stores a proposal in
-    `media_link_proposals` (bands auto / review / none / error; error rows are retried). It never writes
-    `media_tracker`. The run is resumable from any device (the server is the cursor; the run / pause
-    intent is kept per device). **Auto-matched · N** (`AutoMatched`) lists the confident links, all
-    ticked, with the ones where something disagrees (`link/match-signals.ts`: he's past its count, another
-    kind, a name that isn't exact) first under "Worth a look". Tapping a row opens **`MatchCompare`**: his
-    title and the source's side by side, the deciding facts in aligned rows (a disagreeing row is marked),
-    the synopsis and other names; "keep my cover" lives there. **Needs a pick** (`LinkQueue`, one
-    `ReviewCard` per title, the same card the import uses) shows his cover and progress, why it's ambiguous
-    (`whyAmbiguous`: versions, years, close names) and up to three candidates with format · year · source,
-    each with Compare; a work already linked to another of his titles can't be picked, and duplicates are
-    flagged (also a **lookalike**: a linked title of the same type whose name is one of the candidate's names,
-    i.e. probably the same work under another source; it never auto-links, `lookalikeOf` in `link-data.ts`);
-    a work linked to another of his titles offers **Move link here** in Compare (unlinks that title,
-    reopens its proposal, picks the work here; Undo relinks). Approve (`useLinkApprove` → `link/apply-links.ts`) is behind the shared backup gate: one read
-    of every row and of his linked works, then `linkEntry(…, { fromProposal, before, expect, keepCover })`
-    five at a time (no source call: it links from the stored candidate), journals each chunk as
-    `kind = 'link'`, toasts Undo, and queues the update pass for the details. Linking writes link fields and
-    (by its rules) the cover, never progress, status, rating or title. More → Details & covers always shows
-    the run's live state, Auto-matched, Needs a pick and Wrong covers (counted 3 s after Media opens).
-  - **One lock for source traffic:** the resolver and the update pass share the Web Lock
-    `notehaven-source-traffic` (`SOURCE_TRAFFIC_LOCK`), so across tabs and devices on one browser only one
-    of them talks to the sources at a time and together they stay inside AniList's 30 requests a minute.
-  - **History** (`HistoryView`): `media_progress_log` with the embedded tracker row, newest first, 50 per
-    page, grouped by day, undo rows marked ↺ and import rows labelled "via Tachimanga"
-    (`history-labels.ts`); tapping opens the title.
-  - **More** (`MediaMoreView`): grid size, rails toggle, type tabs, select titles (bulk status and
-    delete), Library stats (`LibraryStatsDialog`, paged over the **whole** library, metadata in chunks),
-    **Link your library**, **Wrong covers · N** (when there are any), **Import…** (with migration 29;
-    "Import JSON…" before it), export JSON / CSV / TXT, and **Undo last bulk change**
-    (`['mediaBulkLatest']` → `lib/media-bulk.ts` `undoBatch`) while an undoable batch exists. There is
-    no Refresh library… row any more.
-  - **Import…** sniffs the file's first bytes, never its name (`import/sniff.ts`). The file input has
-    **no `accept` attribute**, because iOS greys out a `.tmb` for any accept list; test backups travel
-    renamed as `.zip` so iOS doesn't offer to open them in the reader app. JSON goes to the legacy JSON import; a zip opens `ReaderImportDialog` (lazy; full
-    screen on phone):
-    1. **Parse** in a Web Worker (`lib/tachimanga/parse.ts` → `parse.worker.ts`, sql.js + jszip, kept
-       out of cold load and the PWA precache; the worker is terminated after one parse to free the wasm
-       heap). Files over 300 MB are refused. Stages: unpacking → opening → reading → hashing.
-    2. **Categories:** map each reader shelf to a status or "don't change" (default). Kept in
-       `localStorage` only.
-    3. **Plan** (`lib/tachimanga/plan.ts`, pure): matches by import map → title (≥ 0.95 with no near tie;
-       0.8–0.95 → "Needs a match") → a linked row's source alt titles; reading types only.
-    4. **Preview** (`ImportPreview`): Moves forward (ticked) · Status changes · NoteHaven is ahead
-       (untouched unless "Set back" is ticked) · Needs a match (pick or skip) · Not in NoteHaven (tick to
-       add; each needs a type) · Covers (ticked only where his is missing or the wrong kind; never over a
-       pinned or linked cover). NSFW entries are hidden unless shown, and never matched or applied. The
-       preview also counts how many reader thumbnails load (the measure-first number for E2).
-    5. **Approve** is disabled until a **complete** full export has run in this session within 60 min
-       (`import/useBackupGate.ts` + `BackupNote`, shared with Link your library; "Back up now" runs
-       `lib/full-export.ts` inline). `import/apply.ts` then writes only the
-       ticked rows, in chunks, every part guarded against the preview's snapshot, and journals each
-       chunk; if the journal write fails, that chunk is rolled back and the import stops. The toast
-       offers Undo. Re-importing the same file plans zero writes.
-    **Privacy:** reader titles and shelf names stay in memory in the browser. They're never logged,
-    toasted, sent to the edge function or stored; the database gets hash keys, thumbnail URLs and his
-    own row updates only.
-  - Types: Movie, Series, Anime, Manga, Manhwa, Manhua, KDrama, JDrama; statuses: Watching, Reading,
-    Plan to Watch, Plan to Read, Completed, **On Hold, Dropped** (29; shelved titles drop out of the
-    rails and never get a behind badge). The tag *filter* is gone (genres replaced it); the edit form
-    still has a tag selector.
+- **Media** (`pages/MediaNext.tsx`, the poster wall; the old page `/media/classic` was retired
+  2026-12-02 and its address redirects to `/media`). Hero, "New for you", category chips, status and
+  sort, search with typo-tolerant close matches; a title opens `wall/TitleSheet` (progress, status,
+  category, Edit details…, cover, link, History). The ⋯ menu: Library (Reader import, Link your library,
+  Check my links, category moves, categories) · Covers (Move to my storage, Restore my old covers, Wrong
+  covers) · History · Library stats · Undo last bulk change. The wall's queries persist on the device
+  (`lib/query-persist.ts`); link proposals and the bulk-undo lookup load only when the menu or a link
+  sheet opens; lazy covers load near the screen only (`media/near-viewport.ts`).
 - **Calendar:** Month, Week and Agenda (rolling 30 days, phone-first) views over `get_calendar_events`,
   filtered client-side (filters in `localStorage.calendar_filters`). `DayDetailModal` → `DayDetail` deep
   links to the source rows; `QuickAddDialog` creates tasks, birthdays or countdowns.
@@ -364,7 +203,6 @@ items appended automatically.
 | `restore.ts` | JSON-backup restore: inserts new rows parents-first, remaps every FK and tag link through old → new ids, maps natural-key clashes onto existing rows; never updates or deletes; skips Vault and `user_preferences` | every restorable user table |
 | `route-prefetch.ts` | `prefetchRoute`: warm a lazy route chunk on nav hover / focus | — |
 | `secret-mask.ts` | pure secret masking for the snippet viewer | — |
-| `simple-image-fetcher.ts` | batched cover lookup for display: cache → `media_tracker.cover_image` → `media_metadata` (chunked `IN`). **Never searches**: a missing cover stays missing until he picks one | `media_tracker`, `media_metadata` |
 | `subscriptions.ts` | subscriptions and categories, renewal maths, summary, status labels; `getUpcomingRenewals` (Dashboard) | `subscriptions`, `subscription_categories`; RPC `get_upcoming_renewals` |
 | `tachimanga/*` | the reader-backup import: `types.ts` (contract, types only), `parse.ts` (main thread: size check, Worker), `parse.worker.ts` + `parse-core.ts` (sql.js over the backup's one `.db`; tables and columns discovered, not assumed; read-only), `plan.ts` (**pure** planner, `IMPORT_MATCH_MIN` 0.95 / `IMPORT_REVIEW_MIN` 0.8 / `IMPORT_NEAR_TIE` 0.05), `limits.ts`. `__fixtures__/make-fixture.ts` builds synthetic `[audit]` backups | — (the apply step lives in `components/media/import/`) |
 | `tags.ts` | tag CRUD, validation, palette, per-entity `set*Tags`, `searchByTag` | `tags` + the six junctions |
@@ -413,18 +251,16 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
   its own), `MasonryItem`, `CircularProgress`, `widgets/*`.
 - **`ledger/`:** `AccountsManager`, `LedgerCharts`, `LedgerEntryForm`.
 - **`library/`:** `CommandsTab` (+ `MoveToCommandsDialog`).
-- **`media/`:** sections `MediaSectionNav`, `LibraryGrid`, `HistoryView`, `MediaMoreView`; detail
-  `MediaDetailPanel`, `MediaDetailView`, `MediaEditForm`, `MediaActionsMenu`; logging `ProgressControl`,
-  `LogSheet` (+ `LogNumberButton`), `LogPanel`, `WatchedToggle`; Browse `SourcePicker`, `PickPreview`;
-  `UpdatesView`; covers `ChangeCover`, `WrongCovers`, `CoverArt` (image with the letter-tile fallback),
-  `cover-row.ts`; review `ReviewCard` (shared by the import and the link queue); rails and dialogs
-  `ContinueShelf`, `AiringSoon`, `GenreRail`, `CustomGroupBuilder`, `LibraryStatsDialog`; helpers `types.ts` (`MediaItem` incl. the migration 28 fields), `grid-size.ts`,
-  `progress-view.ts` (pure: `latestParts`, `latestOf`, `behindCount`, `behindBadge`, `boundsFor`),
-  `source-meta.ts` (`buildMetaIndex` / `metaFor`, `detailToMeta`, `mergeMeta`), `history-labels.ts` (pure),
-  `picker-utils.ts`, `media-style.ts`. `import/`: `ReaderImportDialog`, `ImportPreview`, `apply.ts`,
-  `import-inputs.ts`, `selection.ts` (pure), `sniff.ts` (pure), `useBackupGate.ts` + `BackupNote` (the
-  shared backup gate). `link/`: `LinkBar`, `AutoMatched`, `LinkQueue`, `useLinkRun`, `useLinkApprove`,
-  `apply-links.ts`, `link-data.ts`, `MatchCompare`, `match-signals.ts` (pure). Gone: `MediaCard`, `RefreshLibraryDialog`.
+- **`media/`:** the wall `wall/*` (`TitleSheet`, `WallPoster`, `WallHero`, `AddSheet`, `ImportSheet`,
+  `EditDetailsSheet`, `CheckLinksSheet`, `MoveSheet`, `CategorySheet`, `CoverMoveSheet`, `CoverRestoreSheet`,
+  `ShowParts`, `PositionEditor`); `HistoryView`, `LibraryStatsDialog`; covers `ChangeCover`, `WrongCovers`,
+  `CoverArt` (image with the letter-tile fallback; lazy covers via `near-viewport.ts`), `cover-row.ts`; review
+  `ReviewCard` (the link queue); helpers `types.ts`, `progress-view.ts` (pure), `source-meta.ts`,
+  `history-labels.ts` (pure), `picker-utils.ts`. `import/`: `apply.ts`, `weekly-apply.ts`, `import-inputs.ts`,
+  `selection.ts` (pure), `useBackupGate.ts` + `BackupNote` (the shared backup gate). `link/`: `AutoMatched`,
+  `LinkQueue`, `useLinkRun`, `useLinkApprove`, `apply-links.ts`, `link-data.ts`, `MatchCompare`,
+  `match-signals.ts` (pure). Gone with the old page (2026-12-02): `MediaTracker`, `LibraryGrid`,
+  `MediaDetailView`/`Panel`, `MediaEditForm`, `LogSheet`, `SourcePicker`, `UpdatesView`, the rails, `sniff`.
 - **`recipes/`:** `DictateParse`, `PantryPanel`. **`settings/`:** `primitives.tsx`.
 - **`vault/`:** `VaultFileCard`, `VaultFolderCard`, `FilePreviewModal`, `MoveToFolderDialog`, `DuplicateResolveDialog`.
 - **`work/`:** `ProjectCard`, `ProjectTable`, `PeopleInput`.
@@ -474,8 +310,6 @@ before an automatic update reload so the toast shows once).
 | `dashboard_fill_space` | `Dashboard`, `settings/DashboardSection` |
 | `calendar_filters` | `hooks/useCalendar.ts` |
 | `library-active-tab` | `Library`, `settings/BehaviorSection` |
-| `mediaTrackerViewMode`, `mediaTrackerActiveCategory`, `mediaTrackerVisibleTypeTabs`, `mediaTrackerCustomGroups`, `mediaTrackerSortBy`, `mediaTrackerSortOrder`, `mediaShowRails`, `media_meta_light_v1` | `MediaTracker` (view mode and sort also set from Behavior) |
-| `mediaGridSize` (`S` / `M` / `L`) | `media/grid-size.ts` |
 | `mediaLinkRun:v1` (`running` / `paused`) | `media/link/useLinkRun.ts` (this device's Link-your-library intent; the progress itself is on the server) |
 | `mediaCoverCopyFailed:v1` | `media/copy-failures.ts` (image URLs whose cover copy failed for a lasting reason, 7 days) |
 | `notehaven.wallTop:v1` | `media/wall/top-reserve.ts` (per width class: the px height the hero and New for you took last time, reserved on the next load) |

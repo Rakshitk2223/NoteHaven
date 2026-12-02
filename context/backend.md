@@ -34,7 +34,7 @@ where the table is created (`00` = the baseline).
 | `tasks` | `task_text`, `is_completed`, `is_pinned`, `due_date` · upd | per-op | 00 | `Tasks`, `Dashboard`, calendar quick-add |
 | `notes` | `title`, `content` (HTML), `is_pinned`, `calendar_date`, `background_color` (category key) · upd | per-op, owner only | 00 | `Notes` (+ realtime), `Dashboard`; share RPCs |
 | `prompts` | `title`, `prompt_text`, `category`, `is_favorited`, `is_pinned` · **no `updated_at`** | per-op | 00 | `Library`, `Dashboard`, `CommandsTab` |
-| `media_tracker` | `title`, `type` CHECK (Movie, Series, Anime, Manga, Manhwa, Manhua, KDrama, JDrama), `status` CHECK (Watching, Reading, Plan to Watch, Plan to Read, Completed, **Dropped, On Hold** since 29), `rating` 1–10, `current_season/episode/chapter`, `cover_image`, `release_date`, `last_known_total_episodes/seasons`, `has_new_content` (legacy; nothing reads or writes it since U4), `last_activity_at` · trigram GIN on `title` · upd + activity trigger. **28 and 29 add** the link, latest and reader columns — see "Media v2" below | per-op | 00, 28, 29 | `MediaTracker`, `hooks/media/*`, `lib/media-*`, `simple-image-fetcher`, scripts |
+| `media_tracker` | `title`, `type` CHECK (Movie, Series, Anime, Manga, Manhwa, Manhua, KDrama, JDrama), `status` CHECK (Watching, Reading, Plan to Watch, Plan to Read, Completed, **Dropped, On Hold** since 29), `rating` 1–10, `current_season/episode/chapter`, `cover_image`, `release_date`, `last_known_total_episodes/seasons`, `has_new_content` (legacy; nothing reads or writes it since U4), `last_activity_at` · trigram GIN on `title` · upd + activity trigger. **28 and 29 add** the link, latest and reader columns — see "Media v2" below | per-op | 00, 28, 29 | `MediaNext` (the wall), `hooks/media/*`, `lib/media-*`, scripts |
 | `code_snippets` | `title`, `code`, `language`, `category`, `folder_id` → `snippet_folders` (SET NULL), `filename`, `description`, `is_favorited`, `is_pinned` · upd | per-op | 00 | `lib/codeSnippets.ts` |
 | `snippet_folders` | `name` (unique per user), `color`, `sort_order` · upd. **Also the project list for `commands`** | ALL | 00 | `lib/codeSnippets.ts`, `lib/commands.ts` |
 | `commands` | `folder_id` → `snippet_folders` (SET NULL), `category` (free text), `label`, `command`, `description`, `is_favorited`, `is_pinned`, `sort_order` · upd | ALL | 21 | `lib/commands.ts` |
@@ -316,11 +316,8 @@ One judge, one writer (U5):
 - **Priority:** a pin always wins → the linked source's art (the default for linked titles) → the reader
   app's thumbnail (`media_import_map.reader_cover`; the default for unlinked ones) → the existing cover if
   it passes → the letter tile. **Web search runs only when he taps "Search the web"** in Change cover….
-- **Display** (`lib/simple-image-fetcher.ts`): a **linked** title shows only its stored cover, else
-  its source's own art (judged), and never a cover found by title in the legacy cache. Unlinked titles:
-  localStorage cache (`lib/image-cache.ts`, 24 h TTL) →
-  `media_tracker.cover_image` → `media_metadata` by `(title, type)` (chunked `IN`). It never searches; a
-  missing cover stays missing until he picks one.
+- **Display** (the wall, `CoverArt`): a title shows its stored `cover_image`, else the letter tile. It
+  never searches and never looks a cover up by title; a missing cover stays missing until he picks one.
 - `linkEntry` sets `cover_origin = 'source'` when it applies the source's art, only if the title isn't
   pinned and the current cover is missing or fails the judge (or it's a new title, or he accepted the new
   cover); `keepCover` skips it. By-id refresh and the update pass never touch covers.

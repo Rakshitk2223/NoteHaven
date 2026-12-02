@@ -1,5 +1,5 @@
 // /media: the poster wall (approved Figma page 29:2; 30:3 desktop, 40:2 at 390).
-// The old page stays reachable at /media/classic ("Old media page" in the menu).
+// The old page (/media/classic) is retired; its tools live in the ⋯ menu and the title sheet.
 //
 // An UPDATING page: hero (+1 / Caught up / Start S4), "New for you" (only when
 // something is really new), then his whole library as a wall he can search,
@@ -8,9 +8,9 @@
 // (useWallLibrary), so filtering is instant; posters render in growing pages
 // so a phone never builds 1,255 at once.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Clock, History, ImageDown, ImageOff, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
+import { BarChart3, Clock, ImageDown, ImageOff, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
 import PageShell from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -408,8 +408,6 @@ export default function MediaNext() {
         <DropdownMenuItem className="min-h-11" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
           <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : 'No bulk change to undo'}
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild><Link to="/media/classic"><History className="h-4 w-4" /> Old media page</Link></DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

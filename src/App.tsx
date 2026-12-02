@@ -31,9 +31,7 @@ import NotFound from "./pages/NotFound";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Library = lazy(() => import("./pages/Library"));
-const MediaTracker = lazy(() => import("./pages/MediaTracker"));
-// /media is the poster wall (seen working end to end); the old page stays reachable
-// at /media/classic (App.tsx only, and "Old media page" in the wall's ⋯ menu) until he retires it.
+// /media is the poster wall. The old page (/media/classic) was retired on 2026-12-02; its address redirects.
 const MediaNext = lazy(() => import("./pages/MediaNext"));
 const Tasks = lazy(() => import("./pages/Tasks"));
 const Notes = lazy(() => import("./pages/Notes"));
@@ -134,9 +132,9 @@ const AppInner = () => {
           <Route path="/prompts" element={<ProtectedRoute><Library /></ProtectedRoute>} />
           <Route path="/library" element={<ProtectedRoute><Library /></ProtectedRoute>} />
           <Route path="/media" element={<ProtectedRoute><MediaNext /></ProtectedRoute>} />
-          <Route path="/media/classic" element={<ProtectedRoute><MediaTracker /></ProtectedRoute>} />
-          {/* The wall's preview address while it was tested: keep old links working. */}
+          {/* Old addresses keep working: the wall's preview address, and the retired old page. */}
           <Route path="/media/wall" element={<Navigate to="/media" replace />} />
+          <Route path="/media/classic" element={<Navigate to="/media" replace />} />
           <Route path="/tasks" element={<ProtectedRoute><Tasks /></ProtectedRoute>} />
           <Route path="/notes" element={<ProtectedRoute><Notes /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />

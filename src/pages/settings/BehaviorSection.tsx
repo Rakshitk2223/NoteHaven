@@ -21,14 +21,6 @@ const LANDING_PAGES = [
   { value: '/bucket-list', label: 'Bucket List' },
 ];
 
-const MEDIA_SORTS = [
-  { value: 'updated_at', label: 'Recently updated' },
-  { value: 'created_at', label: 'Recently added' },
-  { value: 'title', label: 'Title' },
-  { value: 'rating', label: 'My rating' },
-  { value: 'ext_rating', label: 'Source rating' },
-  { value: 'pct_complete', label: 'Progress' },
-];
 
 // Small helper so a localStorage-backed control reflects + persists its value.
 function useLocalPref<T extends string>(key: string, fallback: T, valid: (v: string) => v is T) {
@@ -49,10 +41,6 @@ function useLocalPref<T extends string>(key: string, fallback: T, valid: (v: str
 export function BehaviorSection() {
   const { prefs, update } = usePreferences();
 
-  const [mediaView, setMediaView] = useLocalPref<'grid' | 'list'>(
-    'mediaTrackerViewMode', 'grid', (v): v is 'grid' | 'list' => v === 'grid' || v === 'list');
-  const [mediaSort, setMediaSort] = useLocalPref<string>(
-    'mediaTrackerSortBy', 'updated_at', (v): v is string => MEDIA_SORTS.some((s) => s.value === v));
   const [vaultView, setVaultView] = useLocalPref<'grid' | 'list'>(
     'vault-view', 'grid', (v): v is 'grid' | 'list' => v === 'grid' || v === 'list');
   const [libraryTab, setLibraryTab] = useLocalPref<'prompts' | 'snippets' | 'commands'>(
@@ -70,20 +58,6 @@ export function BehaviorSection() {
           <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             {LANDING_PAGES.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </SettingRow>
-
-      <SettingRow label="Media — default view">
-        <Segmented value={mediaView} onChange={setMediaView}
-          options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }]} />
-      </SettingRow>
-
-      <SettingRow label="Media — default sort">
-        <Select value={mediaSort} onValueChange={setMediaSort}>
-          <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {MEDIA_SORTS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </SettingRow>

@@ -7,7 +7,6 @@ import { typeFit } from '@/lib/media-match';
 import { coverFitsType } from '@/lib/cover-medium';
 import { computeProgress } from '@/lib/media-progress';
 import { normalizeMediaItem, progressFieldOf, type MediaItem } from '@/components/media/types';
-import { typeBadgeSoft } from '@/components/media/media-style';
 
 afterEach(() => setCustomTypes([]));
 
@@ -52,7 +51,6 @@ describe('a type nobody has defined', () => {
     expect(coverFitsType('https://s4.anilist.co/file/anilistcdn/media/anime/cover/x.jpg', 'Donghua')).toBe(true);
     expect(progressFieldOf({ type: 'Donghua' })).toBeNull();
     expect(computeProgress({ type: 'Donghua', status: 'Watching' } as never, null)).toBeTruthy();
-    expect(typeBadgeSoft('Donghua')).toBe('bg-muted text-muted-foreground');
   });
 
   it('survives a read as itself', () => {
