@@ -159,3 +159,54 @@ describe('find: exact titles first, and no second pass when one is already found
     expect(e.legs.anime!.candidates[0].match).toBeUndefined();
   });
 });
+
+describe('find: Kitsu lends the spelling, and unrelated first-pass rows still trigger the second pass', () => {
+  // Invented titles. AniList answers a query only for a word-prefix of a known title (as above).
+  const kitsuStub = (kitsu: Record<string, unknown[]>, first: Record<string, unknown[]> = {}) => {
+    const calls: Array<{ source: string; url: string; body?: string }> = [];
+    const pacedFetch = async (source: string, url: string, init?: RequestInit) => {
+      calls.push({ source, url, body: init?.body ? String(init.body) : undefined });
+      if (source === 'anilist') {
+        const { query, variables } = JSON.parse(String(init?.body));
+        const data: Record<string, unknown> = {};
+        for (const m of (query as string).matchAll(/(\w+): Page\(perPage: \S+\) \{ media\(search: \$(\w+), type: (ANIME|MANGA)/g)) {
+          data[m[1]] = { media: first[m[1]] ?? lookup(variables[m[2]], m[3] as 'ANIME' | 'MANGA') };
+        }
+        return res(200, { data });
+      }
+      if (source === 'kitsu') {
+        const text = decodeURIComponent(new URL(url).searchParams.get('filter[text]') ?? '');
+        return res(200, { data: (kitsu[text] ?? []).map((t) => ({ attributes: t })) });
+      }
+      if (source === 'tmdb') return res(200, { results: [] });
+      if (source === 'mangaupdates') return res(200, { results: [] });
+      return res(200, { data: [] });
+    };
+    return { calls, d: { supabase: null, pacedFetch, env: () => 'k', cacheWrites: false } };
+  };
+
+  it('a typo no shorter form fixes (a missing space): Kitsu\'s close hit is asked for by name and found', async () => {
+    const u = kitsuStub({ Glasorchard: [{ canonicalTitle: 'Glass Orchard', titles: { en_jp: 'Garasu no Kajuen' } }] });
+    const r = await find(u.d as never, 'Glasorchard', ['anime'], 6);
+    const second = JSON.parse(u.calls.filter((c) => c.source === 'anilist')[1].body!);
+    expect(Object.values(second.variables)).toContain('Glass Orchard');
+    expect(r.legs.anime!.candidates.map((c) => `${c.source_id}:${c.match}`)).toEqual(['9002:close']);
+  });
+
+  it('a dictionary-word typo ("orchad" for the title) whose first pass returns OTHER titles still gets the second pass, close rows first', async () => {
+    const other = { id: 7777, title: { english: 'I Like Orchards' }, format: 'TV', countryOfOrigin: 'JP', coverImage: {}, startDate: { year: 2001 }, relations: { edges: [] } };
+    const u = kitsuStub({ Glassorchrd: [{ canonicalTitle: 'Glass Orchard', titles: { en: 'Glass Orchard' } }] }, { anime: [other] });
+    const r = await find(u.d as never, 'Glassorchrd', ['anime'], 6);
+    expect(u.calls.filter((c) => c.source === 'kitsu').length).toBeGreaterThan(0);
+    expect(u.calls.filter((c) => c.source === 'anilist')).toHaveLength(2);
+    const ids = r.legs.anime!.candidates.map((c) => `${c.source_id}:${c.match ?? '-'}`);
+    expect(ids[0]).toBe('9002:close');
+    expect(ids).toContain('7777:-'); // the first pass's other title is kept, below
+  });
+
+  it('Kitsu down: the second pass still runs on the shorter forms alone', async () => {
+    const u = upstream(); // answers kitsu with a 404
+    const r = await find(u.d as never, 'Lantern Court Chronicels', ['anime'], 6);
+    expect(r.legs.anime!.candidates[0]).toMatchObject({ source_id: '9001', match: 'close' });
+  });
+});

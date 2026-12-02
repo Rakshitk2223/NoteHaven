@@ -37,3 +37,19 @@ describe('relax.ts (pure)', () => {
     expect(v('Tales of Gods')).not.toContain('of gods');
   });
 });
+
+describe('relax.ts: typos people really make', () => {
+  it('swapped letters count as one edit; doubled letters are forgiven', () => {
+    expect(editDistance('peice', 'piece')).toBe(1);
+    expect(isCloseMatch('Ember Peice', 'Ember Piece')).toBe(true);
+    expect(isCloseMatch('Laantern', 'Lantern')).toBe(true); // a letter typed twice
+    expect(isCloseMatch('Lantrn', 'Lanternn!!')).toBe(true); // the title doubles one
+    expect(isCloseMatch('Ember', 'Embers of the Long Night')).toBe(false);
+  });
+
+  it('a short title gets its squashed form; one long word also asks its prefix', () => {
+    expect(queryVariants('Laantern')).toEqual(['lantern', 'laanter']);
+    expect(queryVariants('Glimmer', 6)).toContain('glimme');
+    expect(queryVariants('Ash')).toEqual([]);
+  });
+});

@@ -518,7 +518,9 @@ export function enterAction(x: { query: string; rowsListed: number; linkMode: bo
  * then close matches (never an exact row) under their own heading.
  */
 export function orderResults(groups: readonly ResultGroup[]): ResultGroup[] {
-  const rank = (c: AddCandidate) => (c.exact ? 0 : c.close ? 2 : 1);
+  // A close match exists only when the search found nothing near his text first time
+  // (the edge's relaxed pass): then it's likelier what he meant than the other rows.
+  const rank = (c: AddCandidate) => (c.exact ? 0 : c.close ? 1 : 2);
   const out = groups.filter((g) => g.results.length).map((g) => ({
     ...g,
     results: g.results.map((c) => (c.exact && c.close ? { ...c, close: false } : c))

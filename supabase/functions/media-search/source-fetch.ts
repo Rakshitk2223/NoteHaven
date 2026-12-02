@@ -1,5 +1,5 @@
 // Every upstream call (AniList, MangaUpdates, MangaDex, Jikan, TMDB, TVmaze,
-// Wikidata, Fanart) goes through one sourceFetch, which owns four rules:
+// Wikidata, Fanart, Kitsu) goes through one sourceFetch, which owns four rules:
 //
 //   1. Pacing: a minimum gap between calls to the same source, reserved
 //      synchronously so simultaneous callers queue `spacing` apart.
@@ -28,6 +28,7 @@ export const SOURCE_SPACING_MS: Record<string, number> = {
   tmdb: 60,        // generous, but do not hammer it
   wikidata: 300,
   fanart: 250,
+  kitsu: 250,      // spelling lender for the relaxed search only
 };
 export const DEFAULT_SPACING_MS = 200;
 export const SOURCE_TIMEOUT_MS = 4000;

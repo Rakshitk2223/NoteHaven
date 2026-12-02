@@ -152,8 +152,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
 
   const failed = box.lanes.filter((l) => l.status === 'busy' || l.status === 'down' || l.status === 'timeout');
   const searching = box.phase === 'searching';
-  // Close matches (the edge's relaxed search: a typo, a half-remembered title) go last, under their own heading.
-  // His exact title first (the edge marks it), across kinds; close matches last.
+  // His exact title first (the edge marks it), across kinds; then close matches (the edge's relaxed
+  // search: a typo, a half-remembered title) under their own heading; then the rest.
   // Under a category made for a country (KDrama, his Donghua…), works made there first.
   const results = useMemo(() => preferOrigin(orderResults(box.groups), target), [box.groups, target]);
   // Link mode is about ONE title: only source results, each with Link; a single exact match of its kind first.
@@ -169,6 +169,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
     return (
       <div key={key} className="flex flex-col gap-2">
         {firstClose && <p className="mt-1 text-xs font-medium text-muted-foreground">Close matches for what you typed</p>}
+        {!c.close && !c.exact && prevClose && <p className="mt-1 text-xs font-medium text-muted-foreground">Other results</p>}
         <div className={cn('flex items-center gap-3 rounded-xl p-2', c.inLibraryId != null && 'border border-primary/40 bg-primary/10')}>
           <div className="relative h-16 w-11 shrink-0 overflow-hidden rounded-md bg-card">
             <CoverArt src={c.cover} title={c.title} initials={1} letterClassName="text-lg" lazy />

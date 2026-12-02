@@ -981,7 +981,7 @@ const ALI_LEG_EXTRA: Record<AniLeg, string> = { comic: '', anime: ` startDate { 
 // of a TMDB hit that is itself close to his text, every query as its own alias
 // in ONE request. Only close matches are kept, and each is marked
 // match: 'close' so the UI never presents it as exact.
-const RELAX_MAX_QUERIES = 8; // up to 2 titles lent by a TMDB hit + 6 shorter forms, all in ONE request
+const RELAX_MAX_QUERIES = 8; // up to 5 titles lent (Kitsu, a TMDB hit, MangaUpdates) + shorter forms, all in ONE request
 const RELAX_PER_QUERY = 3;
 
 async function aniListRelax(d: V2Deps, queries: string[], legs: AniLeg[], country: string | null) {
@@ -1026,6 +1026,40 @@ async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
   return ((data?.results || []) as Loose[]).filter((r) => (r?.media_type === 'tv' || r?.media_type === 'movie') && r?.adult !== true);
 }
 
+// Kitsu: a spelling lender, never a link source. Its search is typo-tolerant
+// ("naaruto" → Naruto, "solo levling" → Solo Leveling) where AniList's is not,
+// so the relaxed pass asks Kitsu what he probably meant and then asks AniList
+// for THAT title. Only hits close to his text lend; at most two per kind.
+const KITSU_LENDERS = 2;
+async function kitsuLenders(d: V2Deps, q: string, kinds: Array<'anime' | 'manga'>): Promise<string[]> {
+  const words = relaxNorm(q).split(' ').filter(Boolean);
+  // One word of 5+ letters is often a real word ("haiku") whose exact hits bury the title:
+  // its prefix ("haik") is asked too.
+  const asks = uniq([q, ...(words.length === 1 && words[0].length >= 5 ? [words[0].slice(0, -1)] : [])]);
+  const calls = kinds.flatMap((k) => asks.map(async (text) => {
+    const url = `https://kitsu.io/api/edge/${k}?filter%5Btext%5D=${encodeURIComponent(text)}&page%5Blimit%5D=6&fields%5B${k}%5D=canonicalTitle,titles`;
+    const res = await d.pacedFetch('kitsu', url, { headers: { Accept: 'application/vnd.api+json' } });
+    const data = await ok(res, 'kitsu') as Loose;
+    return ((data?.data || []) as Loose[]).map((x) => {
+      const t = x?.attributes?.titles ?? {};
+      return uniq([x?.attributes?.canonicalTitle, t.en_jp, t.en, t.en_us]);
+    });
+  }));
+  const settled = await Promise.allSettled(calls);
+  const out: string[] = [];
+  for (const r of settled) {
+    if (r.status !== 'fulfilled') continue;
+    let taken = 0;
+    for (const names of r.value) {
+      if (taken >= KITSU_LENDERS) break;
+      if (!names.length || !isCloseMatch(q, names[0], names.slice(1))) continue;
+      out.push(...names.filter((n) => /[a-z]/i.test(n)).slice(0, 2));
+      taken += 1;
+    }
+  }
+  return uniq(out);
+}
+
 type LegResult = {
   candidates: FindCandidate[];
   sources: SourceResult[];
@@ -1062,7 +1096,10 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
     // answered and found NOTHING, inside the same budget. Its finds are
     // close matches, marked so, never exact.
     const relaxed = new Set<Leg>();
-    const emptyLegs = (['anime', 'comic', 'novel'] as const).filter((l) => legs.includes(l) && al?.ok && !alv[l]?.length);
+    // A leg whose AniList answer holds nothing near his text: empty, or only other
+    // titles ("haiku" answers "I Like Haiku", never Haikyuu).
+    const nearHis = (c: Candidate) => isExactTitle(q, c) || isCloseMatch(q, c.title, c.alt_titles);
+    const emptyLegs = (['anime', 'comic', 'novel'] as const).filter((l) => legs.includes(l) && al?.ok && !(alv[l] ?? []).some(nearHis));
     // A search across several kinds that already found his exact title
     // somewhere (a live-action series typed unscoped) needs no second pass:
     // that would only add an AniList request and seconds of waiting.
@@ -1076,15 +1113,23 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       const tmdbOrig = (r: Loose) => str(r?.original_name) ?? str(r?.original_title) ?? '';
       const viaTmdb = uniq(tmdbRows.filter((r) => isCloseMatch(q, tmdbName(r), [tmdbOrig(r)]))
         .slice(0, 1).flatMap((r) => [tmdbName(r), tmdbOrig(r)]));
-      const queries = uniq([...viaTmdb, ...queryVariants(q, 6)]).filter((x) => relaxNorm(x) !== relaxNorm(q)).slice(0, RELAX_MAX_QUERIES);
-      if (queries.length) {
+      // MangaUpdates (already answered) and Kitsu forgive typos: their close hits lend their spelling.
+      const viaMu = emptyLegs.some((l) => l !== 'anime') && mu?.ok
+        ? uniq(mu.value.filter((c) => isCloseMatch(q, c.title, c.alt_titles)).slice(0, 1).map((c) => c.title)) : [];
+      const kinds = uniq(emptyLegs.map((l) => (l === 'anime' ? 'anime' : 'manga'))) as Array<'anime' | 'manga'>;
+      const viaKitsu = await deadline(kitsuLenders(dd, q, kinds), signal).catch(() => [] as string[]);
+      const lenders = uniq([...viaKitsu, ...viaTmdb, ...viaMu]);
+      const queries = uniq([...lenders.slice(0, 5), ...queryVariants(q, 6)]).filter((x) => relaxNorm(x) !== relaxNorm(q)).slice(0, RELAX_MAX_QUERIES);
+      if (queries.length && !signal.aborted) {
         const r2 = await settle(deadline(aniListRelax(dd, queries, [...emptyLegs], country), signal));
         if (r2.ok) {
           for (const leg of emptyLegs) {
             const close = (r2.value.byLeg[leg] ?? []).filter((c) =>
-              isCloseMatch(q, c.title, c.alt_titles) || viaTmdb.some((t) => isCloseMatch(t, c.title, c.alt_titles)));
+              isCloseMatch(q, c.title, c.alt_titles) || lenders.some((t) => isCloseMatch(t, c.title, c.alt_titles)));
             if (!close.length) continue;
-            alv[leg] = close.map((c) => ({ ...c, match: 'close' as const }));
+            // His close matches first, then whatever the first pass found (other titles, kept below).
+            const firstPass = (alv[leg] ?? []).filter((c) => !close.some((x) => x.source_id === c.source_id));
+            alv[leg] = [...close.map((c) => ({ ...c, match: 'close' as const })), ...firstPass];
             relaxed.add(leg);
             if (leg === 'anime') {
               alv.rel ??= new Map();
@@ -1134,11 +1179,20 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       // only through an alias (a 2016 commercial listing the film's name as a
       // synonym must not sit above the film itself).
       const ownTitle = (c: FindCandidate) => relaxNorm(c.title) === relaxNorm(q);
-      const ordered = [
-        ...marked.filter((c) => c.exact && ownTitle(c)),
-        ...marked.filter((c) => c.exact && !ownTitle(c)),
-        ...marked.filter((c) => !c.exact),
+      // In a leg the relaxed pass answered, any other source's row that is close to
+      // his text joins the close matches (MangaUpdates forgives typos too).
+      const near = relaxed.has(leg)
+        ? marked.map((c) => (!c.exact && !c.match && isCloseMatch(q, c.title, c.alt_titles) ? { ...c, match: 'close' as const } : c))
+        : marked;
+      // A fan work ("X dj - …") never sits above the work itself.
+      const fan = (c: FindCandidate) => / dj - /i.test(c.title);
+      const tiers = [
+        near.filter((c) => c.exact && ownTitle(c)),
+        near.filter((c) => c.exact && !ownTitle(c)),
+        near.filter((c) => !c.exact && c.match === 'close'),
+        near.filter((c) => !c.exact && c.match !== 'close'),
       ];
+      const ordered = tiers.flatMap((t) => [...t.filter((c) => !fan(c)), ...t.filter(fan)]);
       out[leg] = { candidates: ordered, sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
     }
     // Each source once, for the status code: answered (even "nothing") or why not.

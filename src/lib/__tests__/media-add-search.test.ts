@@ -414,7 +414,7 @@ describe('A6 and exact titles', async () => {
     expect(pickedTitle({ title: '[audit] The Real Name' }, '   ')).toBe('[audit] The Real Name');
   });
 
-  it('the kind holding his exact title comes first; exact rows lead their kind; close matches last and never exact', () => {
+  it('the kind holding his exact title comes first; exact rows lead their kind; close matches next (above unrelated rows) and never exact', () => {
     const groups = [
       { family: 'comic' as const, results: [row('[audit] c1'), row('[audit] c2', { close: true })] },
       { family: 'screen' as const, results: [row('[audit] s1'), row('[audit] Exact', { exact: true, close: true })] },
@@ -422,7 +422,8 @@ describe('A6 and exact titles', async () => {
     const out = orderResults(groups);
     expect(out.map((g) => g.family)).toEqual(['screen', 'comic']);
     expect(out[0].results.map((c) => [c.title, !!c.close])).toEqual([['[audit] Exact', false], ['[audit] s1', false]]);
-    expect(out[1].results.map((c) => c.title)).toEqual(['[audit] c1', '[audit] c2']);
+    // A close match only exists when nothing near his text was found first time: it beats the unrelated rows.
+    expect(out[1].results.map((c) => c.title)).toEqual(['[audit] c2', '[audit] c1']);
   });
 });
 
