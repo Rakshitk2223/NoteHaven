@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, agoText, burstResult, categoryChips, elsewhereText, holdOrder, filterOnChips, matchesElsewhere, followCategory, latestBy, foldTitle, recentStrip, savedWallFilter,
+  DEFAULT_WALL_FILTER, agoText, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, wallSearch, FEW_EXACT, latestBy, foldTitle, recentStrip, savedWallFilter,
   updateTruth, wallEmptyReason, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
@@ -169,18 +169,40 @@ describe('the wall search looks at the whole library', () => {
     item('[audit] Tower Climber', { type: 'Manhwa' }), item('[audit] Tower Keeper', { type: 'Anime', status: 'Watching' }),
     item('[audit] Tower Ends', { type: 'Manhwa', status: 'Completed' }), item('[audit] Sea Song', { type: 'Manhwa' }),
   ];
-  it('counts the matches outside the chip and status he is on', () => {
+  it('lists the matches outside the chip and status he is on ("In your other lists")', () => {
     const fl = f({ query: 'tower', category: 'Manhwa', status: 'active' });
-    const shown = wallView(lib, fl).length;
-    expect(shown).toBe(1);
-    expect(matchesElsewhere(lib, fl, shown)).toBe(2);
-    expect(elsewhereText(2, fl)).toBe('2 matches outside this filter');
-    expect(elsewhereText(1, f({ query: 'x', category: 'Manhwa' }))).toBe('1 match in other categories');
-    expect(elsewhereText(3, f({ query: 'x', status: 'active' }))).toBe('3 matches outside In progress');
+    const here = wallView(lib, fl);
+    expect(here.map((i) => i.title)).toEqual(['[audit] Tower Climber']);
+    const s = wallSearch(lib, fl, here);
+    expect(s.others.map((i) => i.title).sort()).toEqual(['[audit] Tower Ends', '[audit] Tower Keeper']);
+    expect(s.others.some((i) => here.includes(i))).toBe(false);
   });
-  it('nothing to offer without a search, or on All / All', () => {
-    expect(matchesElsewhere(lib, f({ category: 'Manhwa' }), 3)).toBe(0);
-    expect(matchesElsewhere(lib, f({ query: 'tower' }), 3)).toBe(0);
+  it('under In progress with nothing in progress matching, every hit is still found', () => {
+    const fl = f({ query: 'sea song', status: 'completed' });
+    const here = wallView(lib, fl);
+    expect(here).toEqual([]);
+    expect(wallSearch(lib, fl, here).others.map((i) => i.title)).toEqual(['[audit] Sea Song']);
+  });
+  it('nothing to offer without a search; on All / All nothing is "other"', () => {
+    expect(wallSearch(lib, f({ category: 'Manhwa' }), [])).toEqual({ others: [], close: [] });
+    const fl = f({ query: 'tower' });
+    expect(wallSearch(lib, fl, wallView(lib, fl)).others).toEqual([]);
+  });
+  it('close matches (typos) from the whole list when the plain search finds none or few', () => {
+    const lib2 = [...lib, item('[audit] Lantern Court', { type: 'Anime', status: 'Completed' })];
+    const none = f({ query: 'lantrn court', status: 'active' });
+    expect(wallSearch(lib2, none, wallView(lib2, none)).close.map((i) => i.title)).toEqual(['[audit] Lantern Court']);
+    // A typo that happens to hit one other title still offers the one he meant.
+    const lib3 = [...lib2, item('[audit] Twin Lantrn Pact')];
+    const few = f({ query: 'lantrn' });
+    const s = wallSearch(lib3, few, wallView(lib3, few));
+    expect(s.close.map((i) => i.title)).toEqual(['[audit] Lantern Court']);
+    expect(s.close.some((i) => i.title.includes('Twin'))).toBe(false); // the plain hit isn't repeated
+  });
+  it('many plain hits: no close matches (the answer is already there)', () => {
+    const many = Array.from({ length: FEW_EXACT + 1 }, (_, n) => item(`[audit] Tower ${n}`));
+    const fl = f({ query: 'tower' });
+    expect(wallSearch([...many, item('[audit] Towr Keep')], fl, wallView(many, fl)).close).toEqual([]);
   });
 });
 

@@ -80,17 +80,19 @@ function wordDistance(typed: string, pieces: string[]): number {
 }
 
 /**
- * The titles he probably meant, best first, at most 20, ONLY when no title
- * contains what he typed (ignoring case, punctuation and spaces); otherwise
- * an empty list, since the plain filter already has his answer.
+ * The titles he probably meant, best first, at most 20. Without `exclude`:
+ * ONLY when no title contains what he typed (ignoring case, punctuation and
+ * spaces), since the plain filter already has his answer. With `exclude` (the
+ * indexes the plain search already found, a FEW of them): the close matches
+ * among the rest, so one accidental hit doesn't hide the title he meant.
  */
-export function closeTitleMatches(query: string, titles: readonly string[]): FuzzyMatch[] {
+export function closeTitleMatches(query: string, titles: readonly string[], exclude?: ReadonlySet<number>): FuzzyMatch[] {
   const q = fuzzyNorm(query);
   if (!q) return [];
   const qCompact = q.replace(/ /g, '');
   const qWords = q.split(' ');
-  const norm = titles.map(fuzzyNorm);
-  if (norm.some((t) => t.includes(q) || t.replace(/ /g, '').includes(qCompact))) return [];
+  const norm = titles.map((t, i) => (exclude?.has(i) ? '' : fuzzyNorm(t)));
+  if (!exclude && norm.some((t) => t.includes(q) || t.replace(/ /g, '').includes(qCompact))) return [];
 
   const out: Array<FuzzyMatch & { cover: number; len: number }> = [];
   norm.forEach((t, index) => {

@@ -6,10 +6,12 @@
 //   recentStrip(items, ctx)        the strip on top: new chapters first, then what he touched
 //   categoryChips(items)           every category with a title, plus his own empty ones
 //   foldTitle / matchesQuery       the search: every word he typed, in any order, accents ignored
+//   wallSearch(items, filter, here) a search over his WHOLE list: other lists + close matches (typos)
 //
 // "N behind" needs source meta the page holds, so it comes in through ctx.
 
 import { isReadingType, isSearchable, isWatchingType, typeNames } from '@/lib/media-types';
+import { closeTitleMatches } from '@/lib/wall-fuzzy';
 
 /** The fields the wall reads (MediaItem fits). */
 export interface WallItem {
@@ -86,21 +88,31 @@ export function followCategory(f: WallFilter, from: string, to: string | null): 
   return { ...f, category: to?.trim() || 'all' };
 }
 
-/**
- * A search always looks at his WHOLE library: the titles that match what he
- * typed but sit outside the chip / status he's on. 0 with no search.
- */
-export function matchesElsewhere<T extends WallItem>(items: readonly T[], f: WallFilter, shown: number): number {
-  if (!f.query.trim() || (f.category === 'all' && f.status === 'all')) return 0;
-  return Math.max(0, wallView(items, { ...f, category: 'all', status: 'all' }).length - shown);
+/** At most this many plain hits in his whole list and the close matches (typos) show too. */
+export const FEW_EXACT = 3;
+
+export interface WallSearch<T> {
+  /** Matches outside the chip / status he's on ("In your other lists"), in the wall's sort. */
+  others: T[];
+  /** Typo-tolerant matches from his whole list, best first, when the plain search found few. */
+  close: T[];
 }
 
-/** "3 matches in other categories" / "2 matches outside In progress" (the Show button follows). */
-export function elsewhereText(n: number, f: WallFilter): string {
-  const m = `${n.toLocaleString()} match${n === 1 ? '' : 'es'}`;
-  if (f.status === 'all') return `${m} in other categories`;
-  const label = WALL_STATUSES.find((s) => s.id === f.status)?.label ?? 'this filter';
-  return f.category === 'all' ? `${m} outside ${label}` : `${m} outside this filter`;
+/**
+ * A search always looks at his WHOLE list, never only the chip / status he's
+ * on. `here` = what the wall shows for the filter (wallView). Empty with no search.
+ */
+export function wallSearch<T extends WallItem>(items: readonly T[], f: WallFilter, here: readonly T[], ctx: WallContext = {}): WallSearch<T> {
+  if (!f.query.trim()) return { others: [], close: [] };
+  const all = f.category === 'all' && f.status === 'all' ? [...here] : wallView(items, { ...f, category: 'all', status: 'all' }, ctx);
+  const hereIds = new Set(here.map((i) => i.id));
+  const others = all.filter((i) => !hereIds.has(i.id));
+  if (all.length > FEW_EXACT) return { others, close: [] };
+  const hitIds = new Set(all.map((i) => i.id));
+  const exclude = new Set<number>();
+  items.forEach((i, idx) => { if (hitIds.has(i.id)) exclude.add(idx); });
+  const close = closeTitleMatches(f.query, items.map((i) => i.title), exclude).map((m) => items[m.index]);
+  return { others, close };
 }
 
 /**

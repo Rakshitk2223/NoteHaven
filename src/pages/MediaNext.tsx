@@ -49,7 +49,7 @@ import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, elsewhereText, holdOrder, filterOnChips, followCategory, matchesElsewhere, savedWallFilter, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -162,9 +162,10 @@ export default function MediaNext() {
     setFilter((f) => filterOnChips(f, [...chips.map((c) => c.name), ...ownNames]));
   }, [loaded, categoriesLoaded, chips, ownNames]);
   const view = useMemo(() => wallView(items, filter, ctx), [items, filter, ctx]);
-  // A search looks at the whole library: what matches outside the chip / status is offered with Show.
-  const elsewhere = useMemo(() => matchesElsewhere(items, filter, view.length), [items, filter, view.length]);
-  const showAll = () => setFilter((f) => ({ ...f, category: 'all', status: 'all' }));
+  // A search looks at his WHOLE list: hits outside the chip / status show as "In your other lists",
+  // and typos ("Close matches") come from the whole list too when the plain search finds few.
+  const search = useMemo(() => wallSearch(items, filter, view, ctx), [items, filter, view, ctx]);
+  const exactHits = view.length + search.others.length;
   // The selected chip is always in view (the row scrolls sideways on a phone).
   const chipRow = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -403,7 +404,9 @@ export default function MediaNext() {
               <h2 id="your-library" className="text-lg font-bold text-foreground">Your library</h2>
               {loaded && (
                 <p className="hidden text-xs text-muted-foreground sm:block">
-                  {view.length.toLocaleString()} {filter.status === 'all' ? 'titles' : WALL_STATUSES.find((s) => s.id === filter.status)!.label.toLowerCase()} · {WALL_SORTS.find((s) => s.id === filter.sort)!.label}
+                  {filter.query.trim()
+                    ? `${exactHits.toLocaleString()} match${exactHits === 1 ? '' : 'es'} in your list`
+                    : `${view.length.toLocaleString()} ${filter.status === 'all' ? 'titles' : WALL_STATUSES.find((s) => s.id === filter.status)!.label.toLowerCase()}`} · {WALL_SORTS.find((s) => s.id === filter.sort)!.label}
                 </p>
               )}
             </div>
@@ -454,13 +457,14 @@ export default function MediaNext() {
           ) : view.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
               {emptyWhy === 'library' && <p>Nothing here yet.</p>}
-              {emptyWhy === 'query' && (elsewhere > 0 ? <>
-                <p>No matches here · {elsewhereText(elsewhere, filter)}</p>
-                <Button type="button" variant="outline" className="h-11" onClick={showAll}>Show</Button>
-              </> : <>
-                <p>Nothing in your library matches “{filter.query}”.</p>
-                <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
-              </>)}
+              {emptyWhy === 'query' && (search.others.length > 0
+                ? <p>Nothing in this filter matches “{filter.query}”; it’s in your other lists below.</p>
+                : search.close.length > 0
+                  ? <p>Nothing matches “{filter.query}” exactly.</p>
+                  : <>
+                    <p>Nothing in your library matches “{filter.query}”.</p>
+                    <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
+                  </>)}
               {emptyWhy === 'filter' && <>
                 <p>No titles match this filter</p>
                 <Button type="button" variant="outline" className="h-11" onClick={() => setFilter((f) => ({ ...f, category: 'all', status: 'all' }))}>Show all</Button>
@@ -468,12 +472,6 @@ export default function MediaNext() {
             </div>
           ) : (
             <>
-              {elsewhere > 0 && (
-                <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                  {elsewhereText(elsewhere, filter)}
-                  <Button type="button" variant="link" className="h-10 px-1" onClick={showAll}>Show</Button>
-                </p>
-              )}
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
                 {shownView.slice(0, shown).map((item: WallRow) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
@@ -483,6 +481,37 @@ export default function MediaNext() {
               </div>
               {shown < view.length && <div ref={sentinel} aria-hidden="true" className="h-px" />}
             </>
+          )}
+
+          {loaded && search.others.length > 0 && (
+            <div className="flex flex-col gap-3 pt-2">
+              <h3 className="text-sm font-semibold text-foreground">In your other lists <span className="font-normal text-faint">{search.others.length.toLocaleString()}</span></h3>
+              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+                {search.others.slice(0, PAGE).map((item) => (
+                  <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
+                    canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
+                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                ))}
+              </div>
+            </div>
+          )}
+          {loaded && search.close.length > 0 && (
+            <div className="flex flex-col gap-3 pt-2">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Close matches</h3>
+                <p className="text-xs text-muted-foreground">Titles in your list spelled nearly like “{filter.query.trim()}”</p>
+              </div>
+              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+                {search.close.map((item) => (
+                  <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
+                    canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
+                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                ))}
+              </div>
+              {exactHits === 0 && (
+                <Button type="button" variant="outline" className="h-11 self-center" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query.trim()}”</Button>
+              )}
+            </div>
           )}
         </section>
       </div>
