@@ -10,7 +10,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, ImageDown, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
+import { History, ImageDown, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
 import PageShell from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,6 +38,7 @@ import { CategorySheet } from '@/components/media/wall/CategorySheet';
 import { ImportSheet } from '@/components/media/wall/ImportSheet';
 import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
+import { CoverRestoreSheet } from '@/components/media/wall/CoverRestoreSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
 import { latestUndoableBatch, undoBatch, undoPrompt } from '@/lib/media-bulk';
 import { format } from 'date-fns';
@@ -109,6 +110,7 @@ export default function MediaNext() {
   const [importOpen, setImportOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [coversOpen, setCoversOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
@@ -368,6 +370,7 @@ export default function MediaNext() {
         <DropdownMenuItem onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
         {ownSelected && (
           <DropdownMenuItem onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
@@ -584,6 +587,7 @@ export default function MediaNext() {
       <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} />
       {moveOpen && <MoveSheet library={items} onClose={() => setMoveOpen(false)} />}
       {coversOpen && <CoverMoveSheet library={items as never} onClose={() => setCoversOpen(false)} />}
+      {restoreOpen && <CoverRestoreSheet onClose={() => setRestoreOpen(false)} />}
       {categoryEdit != null && (
         <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
           ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}

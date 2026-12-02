@@ -255,6 +255,30 @@ describe('setCover / setCovers (the one writer)', () => {
     expect(tracker.get(1)!.cover_image).toBe(TMDB);
   });
 
+  it('pin (Restore my old covers): cover + pin in ONE guarded write and ONE journal entry; Undo unpins', async () => {
+    seed(base({ cover_image: ANILIST_MANGA, cover_origin: 'source' }));
+    const res = await setCovers([{ id: 1, url: TMDB, origin: 'manual', expect: ANILIST_MANGA }], { kind: 'cover', pin: true });
+    expect(res.written).toEqual([1]);
+    expect(tracker.get(1)).toMatchObject({ cover_image: TMDB, cover_origin: 'manual', cover_pinned: true });
+    expect(journal).toHaveLength(1);
+    expect(journal[0]).toMatchObject({
+      before: { cover_image: ANILIST_MANGA, cover_origin: 'source', cover_pinned: false },
+      after: { cover_image: TMDB, cover_origin: 'manual', cover_pinned: true },
+    });
+    const entry = { media_id: 1, op: 'update' as const, before: journal[0].before as Row, after: journal[0].after as Row };
+    expect(await restoreEntry(entry, 'cover', 'u')).toBe('restored');
+    expect(tracker.get(1)).toMatchObject({ cover_image: ANILIST_MANGA, cover_origin: 'source', cover_pinned: false });
+  });
+
+  it('pin: a pinned row is still never written; a failed journal unpins and puts the cover back', async () => {
+    seed(base({ cover_image: ANILIST_MANGA, cover_pinned: true }));
+    expect((await setCovers([{ id: 1, url: TMDB, origin: 'manual', expect: ANILIST_MANGA }], { pin: true })).skipped[1]).toBe('pinned');
+    seed(base({ cover_image: ANILIST_MANGA, cover_origin: 'source' }));
+    failJournal = true;
+    await expect(setCovers([{ id: 1, url: TMDB, origin: 'manual', expect: ANILIST_MANGA }], { pin: true })).rejects.toBeTruthy();
+    expect(tracker.get(1)).toMatchObject({ cover_image: ANILIST_MANGA, cover_origin: 'source', cover_pinned: false });
+  });
+
   it('Undo restores the old cover, but not once he has pinned the new one', async () => {
     seed(base({ cover_image: TMDB }));
     await setCover(1, ANILIST_MANGA, 'source', { expect: TMDB });

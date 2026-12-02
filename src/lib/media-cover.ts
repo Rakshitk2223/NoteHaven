@@ -23,6 +23,7 @@ import { newBatchId, writeJournal, type BulkKind, type JournalEntry } from '@/li
 import { readSourceMeta } from '@/lib/media-link';
 import { fetchSourceDetail, searchSources, type MediaSource, type TrackerType } from '@/lib/media-sources';
 import { mediaSearchUrl } from '@/lib/edge-function';
+import { scanCoverRestore, type RestoreJournalEntry, type RestoreRow, type RestoreScan } from '@/lib/cover-restore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -202,9 +203,16 @@ async function readRows(ids: number[]): Promise<Map<number, CoverRow>> {
   return out;
 }
 
-/** One guarded write: only while unpinned and still showing `expect`. */
-async function casWrite(uid: string, id: number, patch: { cover_image: string | null; cover_origin: CoverOrigin | null }, expect: string | null, expectOrigin?: CoverOrigin | null): Promise<boolean> {
-  let q = supabase.from('media_tracker').update(patch as never).eq('id', id).eq('user_id', uid).eq('cover_pinned', false);
+/**
+ * One guarded write: only while the pin is `pinnedNow` (normally false: unpinned)
+ * and the row still shows `expect`.
+ */
+async function casWrite(
+  uid: string, id: number,
+  patch: { cover_image: string | null; cover_origin: CoverOrigin | null; cover_pinned?: boolean },
+  expect: string | null, expectOrigin?: CoverOrigin | null, pinnedNow = false,
+): Promise<boolean> {
+  let q = supabase.from('media_tracker').update(patch as never).eq('id', id).eq('user_id', uid).eq('cover_pinned', pinnedNow);
   q = (expect === null ? q.is('cover_image', null) : q.eq('cover_image', expect)) as typeof q;
   if (expectOrigin !== undefined) q = (expectOrigin === null ? q.is('cover_origin', null) : q.eq('cover_origin', expectOrigin)) as typeof q;
   const { data, error } = await q.select('id');
@@ -240,8 +248,14 @@ export class CoverJournalError extends Error {
  * `journal.batchId` (+ `kind`) adds the rows to an EXISTING bulk batch instead
  * of opening a new one, e.g. the Tachimanga import passes its own batchId and
  * kind 'import', so the import's one Undo also takes its covers back.
+ *
+ * `journal.pin` (Restore my old covers): each cover is PINNED in the same
+ * guarded write and the same journal entry, so no link replaces it again and
+ * the batch's Undo unpins it as it puts the previous cover back (and leaves
+ * a row alone once he has unpinned or changed it since).
  */
-export async function setCovers(changes: CoverChange[], journal: { batchId?: string; kind?: BulkKind } = {}): Promise<CoverWriteResult> {
+export async function setCovers(changes: CoverChange[], journal: { batchId?: string; kind?: BulkKind; pin?: boolean } = {}): Promise<CoverWriteResult> {
+  const pin = !!journal.pin;
   const uid = await sessionUserId();
   const rows = await readRows([...new Set(changes.map((c) => c.id))]);
   const skipped: Record<number, CoverWriteReason> = {};
@@ -259,14 +273,14 @@ export async function setCovers(changes: CoverChange[], journal: { batchId?: str
       media_id: c.id,
       op: 'update',
       before: { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null, cover_pinned: false },
-      after: { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, cover_pinned: false },
+      after: { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, cover_pinned: pin },
     }));
     try {
       await writeJournal(batchId, journal.kind ?? 'cover', entries);
     } catch (e) {
       // This chunk can't be undone → put it back (guarded on what we wrote) and stop.
       for (const { c, before } of chunk) {
-        await casWrite(uid, c.id, { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null }, c.url, c.url === null ? null : c.origin)
+        await casWrite(uid, c.id, { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null, ...(pin ? { cover_pinned: false } : {}) }, c.url, c.url === null ? null : c.origin, pin)
           .catch(() => false);
       }
       throw new CoverJournalError({ batchId: written.length ? batchId : null, written: [...written], skipped, unchanged }, e);
@@ -282,7 +296,7 @@ export async function setCovers(changes: CoverChange[], journal: { batchId?: str
     if ((row.cover_image ?? null) !== c.expect) { skipped[c.id] = 'changed'; continue; }
     if (!acceptCover(c.url, row.type, c.origin)) { skipped[c.id] = 'rejected'; continue; }
     if ((row.cover_image ?? null) === c.url && row.cover_origin === c.origin) { unchanged.push(c.id); continue; } // nothing to do
-    const ok = await casWrite(uid, c.id, { cover_image: c.url, cover_origin: c.url === null ? null : c.origin }, c.expect);
+    const ok = await casWrite(uid, c.id, { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, ...(pin ? { cover_pinned: true } : {}) }, c.expect);
     if (ok) chunk.push({ c, before: row }); else skipped[c.id] = 'changed';
     if (chunk.length >= COVER_JOURNAL_CHUNK) await flush();
   }
@@ -405,6 +419,33 @@ export async function loadWrongCovers(): Promise<WrongCover[]> {
     readerCoverOf: (r) => reader.get(r.id)?.[0] ?? null,
     sourceCopyOf: (r) => copyFrom.get(r.id) ?? null,
   });
+}
+
+/**
+ * "Restore my old covers": the journal's link and cover entries plus the titles
+ * they touch, judged by scanCoverRestore (lib/cover-restore). Reads only.
+ */
+export async function loadCoverRestore(): Promise<RestoreScan> {
+  const uid = await sessionUserId();
+  const entries: RestoreJournalEntry[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('media_bulk_journal' as never)
+      .select('id, media_id, kind, before, after, created_at, undone_at')
+      .in('kind', ['link', 'cover']).is('undone_at', null).order('id').range(from, from + 999);
+    if (error) throw error;
+    const page = (data ?? []) as unknown as RestoreJournalEntry[];
+    entries.push(...page);
+    if (page.length < 1000) break;
+  }
+  const ids = [...new Set(entries.filter((e) => e.kind === 'link' && e.media_id != null).map((e) => e.media_id!))];
+  const rows: RestoreRow[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase.from('media_tracker').select('id, title, type, status, cover_image, cover_pinned')
+      .eq('user_id', uid).in('id', ids.slice(i, i + 200));
+    if (error) throw error;
+    rows.push(...((data ?? []) as unknown as RestoreRow[]));
+  }
+  return scanCoverRestore(entries, rows);
 }
 
 /** The bulk one-tap fix: apply each suggestion, one journal batch (one Undo). */
