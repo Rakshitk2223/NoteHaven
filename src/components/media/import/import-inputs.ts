@@ -8,7 +8,7 @@ import type {
   CategoryMap, ImportPlan, PlanImportMapRow, PlanOptions, PlanTrackerRow, ReaderTitle,
 } from '@/lib/tachimanga/types';
 import { readingTypeNames } from '@/lib/media-types';
-import type { ShelfRule, ShelfRules, TieMemory } from '@/lib/tachimanga/weekly';
+import { SHELF_STATUSES, type ShelfRule, type ShelfRules, type ShelfStatus, type TieMemory } from '@/lib/tachimanga/weekly';
 
 const PAGE = 1000;
 
@@ -145,13 +145,16 @@ const writeJson = (key: string, v: Record<string, unknown>) => {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode / quota: not remembered */ }
 };
 
-/** His shelf rules; malformed entries are dropped (the shelf is simply asked again). */
+/** His shelf rules; malformed entries are dropped (the shelf falls back to its default). */
 export function readShelfRules(): ShelfRules {
   const out: ShelfRules = {};
   for (const [k, v] of Object.entries(readJson(SHELF_RULES_KEY))) {
-    const r = v as Partial<ShelfRule> & { category?: unknown };
+    const r = v as Partial<ShelfRule> & { category?: unknown; status?: unknown };
+    // A shelf's status for its new titles rides along (it used to be dropped here).
+    const status = typeof r?.status === 'string' && (SHELF_STATUSES as readonly string[]).includes(r.status) ? { status: r.status as ShelfStatus } : {};
     if (r?.kind === 'never') out[k] = { kind: 'never' };
-    else if (r?.kind === 'category' && typeof r.category === 'string' && r.category) out[k] = { kind: 'category', category: r.category };
+    else if (r?.kind === 'list') out[k] = { kind: 'list', ...status };
+    else if (r?.kind === 'category' && typeof r.category === 'string' && r.category) out[k] = { kind: 'category', category: r.category, ...status };
   }
   return out;
 }

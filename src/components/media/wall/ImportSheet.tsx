@@ -5,16 +5,19 @@
 // PRIVACY (CLAUDE.md #19): reader titles and shelf names are shown here and live
 // only in the hook's memory (rules in localStorage). Nothing is logged or toasted.
 import { useRef } from 'react';
-import { Check, FileUp, Loader2, Lock, Undo2 } from 'lucide-react';
+import { Check, FileUp, Link2, Loader2, Lock, Undo2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { useReaderImport } from '@/hooks/media/useReaderImport';
-import { shelfCategories, BIG_ADD_CONFIRM, type ShelfStatus, type WeeklySummary } from '@/lib/tachimanga/weekly';
+import { useReaderImport, type ReadyExtra } from '@/hooks/media/useReaderImport';
+import { SOURCE_LABEL } from '@/lib/media-sources';
+import { shelfCategories, BIG_ADD_CONFIRM, type CategoryFrom, type NewLine, type ShelfRule, type ShelfStatus, type WeeklySummary } from '@/lib/tachimanga/weekly';
 
 const NEVER = '\u0000never';
+const LIST = '\u0000list';
+const FROM: Record<CategoryFrom, string> = { you: 'your pick', shelf: 'from its shelf', match: 'from its match', reader: 'from the reader', guess: 'a guess' };
 /** A shelf's status for its NEW titles. 'auto' (no status on the rule) = Reading if started, else Plan to Read. */
 const STATUS_CHOICES: Array<{ id: ShelfStatus | 'auto'; label: string }> = [
   { id: 'auto', label: 'Reading' }, { id: 'Plan to Read', label: 'Planned' }, { id: 'Completed', label: 'Completed' }, { id: 'On Hold', label: 'On hold' },
@@ -49,41 +52,49 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
           </>
         ) : p.kind === 'rules' ? (
           <>
-            <DialogTitle className="pr-12 text-xl font-bold text-foreground">{p.all ? 'Shelf rules' : 'Reader import · first time'}</DialogTitle>
-            <DialogDescription>Where each shelf goes. Asked once{p.all ? '; change any of them' : ''}.</DialogDescription>
+            <DialogTitle className="pr-12 text-xl font-bold text-foreground">{p.all ? 'Shelf rules' : 'Your shelves'}</DialogTitle>
+            <DialogDescription>
+              A shelf that is a kind (Manhwa, Manhua…) puts its new titles in that category. Any other shelf (favourites,
+              weekly, finished) is just a list: its titles still sync. Don’t sync leaves a shelf out completely.
+            </DialogDescription>
             <ul className="flex max-h-[55dvh] flex-col divide-y divide-border overflow-y-auto">
               {p.shelves.map((s) => {
                 const rule = p.draft[s.key];
-                const value = rule ? (rule.kind === 'never' ? NEVER : rule.category) : '';
-                const status = rule?.kind === 'category' ? rule.status ?? 'auto' : 'auto';
-                const setStatus = (v: string) => { if (rule?.kind === 'category') imp.setRule(s.key, { kind: 'category', category: rule.category, ...(v === 'auto' ? {} : { status: v as ShelfStatus }) }); };
+                const value = !rule || rule.kind === 'list' ? LIST : rule.kind === 'never' ? NEVER : rule.category;
+                const status = rule && rule.kind !== 'never' ? rule.status ?? 'auto' : 'auto';
+                const withStatus = (r: ShelfRule, v: string): ShelfRule => (r.kind === 'never' ? r : { ...r, status: v === 'auto' ? undefined : v as ShelfStatus });
+                const choose = (v: string) => {
+                  const keep = rule && rule.kind !== 'never' && rule.status ? { status: rule.status } : {};
+                  imp.setRule(s.key, v === NEVER ? { kind: 'never' } : v === LIST ? { kind: 'list', ...keep } : { kind: 'category', category: v, ...keep });
+                };
                 return (
                   <li key={s.key} className="flex flex-col gap-2 py-3">
                     <p className="text-sm"><span className="font-bold text-foreground">{s.name ?? 'Not on a shelf'}</span> <span className="text-xs text-muted-foreground">{s.count} title{s.count === 1 ? '' : 's'}</span></p>
-                    <div className={cn('grid gap-2', value && value !== NEVER ? 'grid-cols-2' : 'grid-cols-1')}>
-                    <Select value={value} onValueChange={(v) => imp.setRule(s.key, v === NEVER ? { kind: 'never' } : { kind: 'category', category: v, ...(rule?.kind === 'category' && rule.status ? { status: rule.status } : {}) })}>
-                      <SelectTrigger aria-label={`Where ${s.name ?? 'titles not on a shelf'} go`}
-                        className={cn('h-12 rounded-xl', value === NEVER && 'border-warning/60 bg-warning/10 text-warning')}>
-                        <SelectValue placeholder="Choose a category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {shelfCategories().map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                        <SelectItem value={NEVER}>Never import</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {value && value !== NEVER && (
-                      <Select value={status} onValueChange={setStatus}>
-                        <SelectTrigger aria-label={`Status for new titles from ${s.name ?? 'no shelf'}`} className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
-                        <SelectContent>{STATUS_CHOICES.map((c) => <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>)}</SelectContent>
+                    <div className={cn('grid gap-2', value !== NEVER ? 'grid-cols-2' : 'grid-cols-1')}>
+                      <Select value={value} onValueChange={choose}>
+                        <SelectTrigger aria-label={`What ${s.name ?? 'titles not on a shelf'} is`}
+                          className={cn('h-12 rounded-xl', value === NEVER && 'border-warning/60 bg-warning/10 text-warning')}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={LIST}>Just a list</SelectItem>
+                          {shelfCategories().map((c) => <SelectItem key={c} value={c}>Category: {c}</SelectItem>)}
+                          <SelectItem value={NEVER}>Don’t sync</SelectItem>
+                        </SelectContent>
                       </Select>
-                    )}
+                      {value !== NEVER && rule && (
+                        <Select value={status} onValueChange={(v) => imp.setRule(s.key, withStatus(rule, v))}>
+                          <SelectTrigger aria-label={`Status for new titles from ${s.name ?? 'no shelf'}`} className="h-12 rounded-xl"><SelectValue /></SelectTrigger>
+                          <SelectContent>{STATUS_CHOICES.map((c) => <SelectItem key={c.id} value={c.id}>New: {c.label}</SelectItem>)}</SelectContent>
+                        </Select>
+                      )}
                     </div>
                   </li>
                 );
               })}
             </ul>
-            <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={p.shelves.some((s) => !p.draft[s.key])} onClick={imp.confirmRules}>
-              <Check className="h-4 w-4" aria-hidden="true" /> Save rules and import
+            <Button type="button" variant="gradient" className="h-12 w-full text-base" onClick={imp.confirmRules}>
+              <Check className="h-4 w-4" aria-hidden="true" /> {p.all ? 'Save' : 'Looks right, continue'}
             </Button>
           </>
         ) : p.kind === 'planning' ? (
@@ -92,9 +103,10 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
             <DialogDescription className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Comparing with your library…</DialogDescription>
           </>
         ) : p.kind === 'ready' || p.kind === 'applying' || p.kind === 'blocked' ? (
-          <Preview summary={p.summary} busy={busy} blocked={p.kind === 'blocked' ? p.reason : null}
+          <Preview summary={p.summary} extra={p.extra} busy={busy} blocked={p.kind === 'blocked' ? p.reason : null}
             onApply={(confirmBigAdd) => void imp.apply({ confirmBigAdd })} onRules={imp.editRules}
-            onPick={imp.pickTie} onNew={imp.tieIsNew} onSkip={imp.skipTie} />
+            onPick={imp.pickTie} onNew={imp.tieIsNew} onSkip={imp.skipTie}
+            onCategory={imp.setCategory} onLink={imp.toggleLink} onSameAs={imp.sameAs} />
         ) : (
           <Done summary={p.summary} outcome={p.outcome} undone={!!p.undone} onUndo={() => void imp.undo()} onDone={close} />
         )}
@@ -116,12 +128,55 @@ function Counts({ items }: { items: Array<{ n: number; label: string; tone: stri
   );
 }
 
-function Preview({ summary, busy, blocked, onApply, onRules, onPick, onNew, onSkip }: {
-  summary: WeeklySummary; busy: boolean; blocked: 'journal-unreachable' | 'needs-confirm' | null;
+function NewTitle({ l, onCategory, onLink, onSkip, onSameAs }: {
+  l: NewLine; onCategory: (k: string, c: string) => void; onLink: (k: string) => void; onSkip: (k: string) => void;
+  onSameAs: (k: string, mediaId: number) => void;
+}) {
+  const m = l.match;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-3 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 font-semibold text-foreground"><span className="text-xs font-bold text-accent-2">New · </span>{l.title}</p>
+        <Button type="button" size="sm" variant="ghost" className="h-9 shrink-0 px-2 text-xs" onClick={() => onSkip(l.origin_key)}>Skip</Button>
+      </div>
+      {m === undefined ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Finding a match…</p>
+      ) : m?.best ? (
+        <button type="button" onClick={() => onLink(l.origin_key)} aria-pressed={l.link}
+          className={cn('flex min-h-9 items-center gap-1.5 rounded-lg border px-2 text-left text-xs',
+            l.link ? 'border-primary/50 bg-primary/10 text-foreground' : 'border-border text-muted-foreground')}>
+          <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{l.link ? 'Link to' : 'Not linked ·'} <b>{m.best.title}</b> · {SOURCE_LABEL[m.best.source as keyof typeof SOURCE_LABEL] ?? m.best.source}{m.sure ? '' : ' · not sure'}</span>
+          <span className="shrink-0 font-semibold text-primary">{l.link ? 'Don’t link' : 'Link it'}</span>
+        </button>
+      ) : (
+        <p className="text-xs text-muted-foreground">No match found · added unlinked (Link it later from its poster)</p>
+      )}
+      {m?.existingId != null && (
+        <Button type="button" size="sm" variant="outline" className="h-9 justify-start border-warning/50 text-xs" onClick={() => onSameAs(l.origin_key, m.existingId!)}>
+          You may already have this one · update yours instead
+        </Button>
+      )}
+      <div className="flex items-center gap-2">
+        <Select value={l.category} onValueChange={(v) => onCategory(l.origin_key, v)}>
+          <SelectTrigger aria-label={`Category for ${l.title}`} className="h-9 w-auto min-w-32 rounded-lg text-xs"><SelectValue /></SelectTrigger>
+          <SelectContent>{shelfCategories().map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+        </Select>
+        <span className="text-[11px] text-faint">{FROM[l.categoryFrom]}{l.chapter != null ? ` · at ch ${l.chapter}` : ''}</span>
+      </div>
+    </div>
+  );
+}
+
+function Preview({ summary, extra, busy, blocked, onApply, onRules, onPick, onNew, onSkip, onCategory, onLink, onSameAs }: {
+  summary: WeeklySummary; extra: ReadyExtra; busy: boolean; blocked: 'journal-unreachable' | 'needs-confirm' | null;
   onApply: (confirmBigAdd: boolean) => void; onRules: () => void;
   onPick: (originKey: string, mediaId: number) => void; onNew: (originKey: string) => void; onSkip: (originKey: string) => void;
+  onCategory: (originKey: string, category: string) => void; onLink: (originKey: string) => void;
+  onSameAs: (originKey: string, mediaId: number) => void;
 }) {
   const ties = summary.lines.skipped.filter((s) => s.reason === 'tie');
+  const matching = extra.matching;
   return (
     <>
       <DialogTitle className="pr-12 text-xl font-bold text-foreground">What will change</DialogTitle>
@@ -138,12 +193,7 @@ function Preview({ summary, busy, blocked, onApply, onRules, onPick, onNew, onSk
             {l.chapter && <span className="shrink-0 text-xs text-muted-foreground">Ch {l.chapter.from ?? 0} → <b className="text-accent-2">Ch {l.chapter.to}</b></span>}
           </p>
         ))}
-        {summary.lines.new.slice(0, 50).map((l) => (
-          <p key={l.origin_key} className="flex items-center justify-between gap-2 text-sm">
-            <span className="truncate font-semibold text-foreground">{l.title}</span>
-            <span className="shrink-0 text-xs text-accent-2">New · {l.category}</span>
-          </p>
-        ))}
+        {summary.lines.new.map((l) => <NewTitle key={l.origin_key} l={l} onCategory={onCategory} onLink={onLink} onSkip={onSkip} onSameAs={onSameAs} />)}
         {ties.map((t) => t.reason === 'tie' && (
           <div key={t.origin_key} className="flex flex-col gap-1.5 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
             <p className="font-semibold text-foreground">{t.title} <span className="font-normal text-muted-foreground">· which of yours is it?</span></p>
@@ -155,13 +205,19 @@ function Preview({ summary, busy, blocked, onApply, onRules, onPick, onNew, onSk
           </div>
         ))}
       </div>
+      {matching && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Finding matches for new titles · {matching.done} of {matching.total}</p>}
+      {extra.newShelves > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {extra.newShelves} {extra.newShelves === 1 ? 'shelf' : 'shelves'} you haven’t set {extra.newShelves === 1 ? 'is' : 'are'} synced as {extra.newShelves === 1 ? 'a list' : 'lists'} (Shelf rules to change).
+        </p>
+      )}
       {blocked === 'journal-unreachable' && <p role="alert" className="text-sm text-destructive">Can’t reach the undo journal right now, so nothing was written. Try again in a moment.</p>}
       {blocked === 'needs-confirm' && <p role="alert" className="text-sm text-warning">This adds more than {BIG_ADD_CONFIRM} new titles. Check the shelf rules, or import anyway.</p>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={onRules}>Shelf rules</Button>
-        <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={busy || summary.nothingToDo}
+        <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={busy || summary.nothingToDo || !!matching}
           onClick={() => onApply(blocked === 'needs-confirm')}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : blocked === 'needs-confirm' ? 'Import anyway' : 'Import'}
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : matching ? 'Finding matches…' : blocked === 'needs-confirm' ? 'Import anyway' : 'Import'}
         </Button>
       </div>
     </>
@@ -169,7 +225,7 @@ function Preview({ summary, busy, blocked, onApply, onRules, onPick, onNew, onSk
 }
 
 function Done({ summary, outcome, undone, onUndo, onDone }: {
-  summary: WeeklySummary; outcome: { added: number; updated: number; failed: number; stoppedEarly: boolean }; undone: boolean;
+  summary: WeeklySummary; outcome: { added: number; updated: number; failed: number; stoppedEarly: boolean; linked: number }; undone: boolean;
   onUndo: () => void; onDone: () => void;
 }) {
   const lines = summary.lines.updated;
@@ -180,7 +236,8 @@ function Done({ summary, outcome, undone, onUndo, onDone }: {
         <div>
           <DialogTitle className="pr-12 text-xl font-bold text-foreground">{undone ? 'Import undone' : 'Import done'}</DialogTitle>
           <DialogDescription>
-            {[summary.ignored.never ? `${summary.ignored.never} never imported` : null,
+            {[outcome.linked ? `${outcome.linked} new linked` : null,
+              summary.ignored.never ? `${summary.ignored.never} not synced` : null,
               // "matches" only when nothing was added or updated.
               !outcome.added && !outcome.updated ? 'Your list matches the backup' : null].filter(Boolean).join(' · ') || ' '}
           </DialogDescription>

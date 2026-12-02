@@ -34,6 +34,8 @@ export interface ApplyOutcome {
   notPutBack: number;
   /** Import-map keys that couldn't be saved: not a failure (the next import re-matches by title). */
   mapNotSaved: number;
+  /** New rows, by reader origin_key (the weekly path links their matches next). */
+  addedIds: Record<string, number>;
 }
 
 // Rows written before their journal entry lands: a small crash window (iOS can
@@ -207,7 +209,7 @@ export async function applyImport(
   if (!userId) throw new Error('Not signed in');
 
   const batchId = newBatchId();
-  const out: ApplyOutcome = { batchId, updated: 0, added: 0, skipped: 0, failed: 0, stoppedEarly: false, notPutBack: 0, mapNotSaved: 0 };
+  const out: ApplyOutcome = { batchId, updated: 0, added: 0, skipped: 0, failed: 0, stoppedEarly: false, notPutBack: 0, mapNotSaved: 0, addedIds: {} };
   const snap = new Map((rows as Snapshot[]).map((r) => [r.id, r]));
   const mapWrites: ImportMapWrite[] = [];
 
@@ -279,6 +281,7 @@ export async function applyImport(
         },
       });
       out.added += 1;
+      out.addedIds[n.reader.origin_key] = id;
       mapWrites.push({ origin_key: n.reader.origin_key, media_id: id, reader_cover: n.reader.thumbnail_url });
     }));
     if (!(await flush(entries))) return out;

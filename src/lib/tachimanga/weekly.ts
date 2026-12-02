@@ -2,17 +2,26 @@
 //
 // Drop the backup → one summary ("N updated · N new · N skipped") → Apply → Undo.
 // This module decides everything that summary says, before Apply, from:
-//   · shelf rules   each reader shelf → a reading category (Manga / Manhwa /
-//                   Manhua / one of his own) or "Never import"; plus a rule for
-//                   titles on no shelf. Asked once, and again only for a NEW shelf.
+//   · shelf rules   each reader shelf is ONE of: a category shelf (its titles are
+//                   Manga / Manhwa / Manhua / one of his own), a plain list (a
+//                   favourites / weekly / finished shelf that cuts across kinds:
+//                   it decides nothing), or "Don't sync" (its titles are left out
+//                   entirely). Nothing has to be answered: a shelf named like a
+//                   category is that category, one named like a status gives that
+//                   status, every other shelf is a list until he says otherwise.
+//   · matches       each NEW title's best source match (found by the import's
+//                   paced search): it says which work to link, which category the
+//                   work belongs in when no shelf says so, and when it's a work
+//                   he already has linked, that it isn't new at all.
 //   · tie memory    a fuzzy match he answered "not this one" (add as new) or
 //                   "skip": remembered by origin_key so it never asks weekly.
 //   · picks / set-backs he makes inside an expanded summary line this time.
 //
-// Rules: Never wins over any mapped shelf, and a title in a Never shelf is left
-// alone completely (never deleted, never status-changed by that fact). New
-// titles in a mapped shelf are added into that category (Reading if a chapter
-// was read, else Plan to Read, at the reader's chapter). Existing rows keep
+// Rules: Don't sync wins over every other shelf, and a title in such a shelf is
+// left alone completely (never deleted, never status-changed by that fact). A new
+// title's category: his pick on the line → its first category shelf → its match's
+// kind → the reader source's language → Manga. Status: the first shelf (by order)
+// that names one, else Reading if a chapter was read, else Plan to Read. Existing rows keep
 // their category (the planner never writes type). "NoteHaven ahead" is left
 // alone and counted as skipped unless he sets one back. Status changes come
 // only from the planner's built-in (Plan to Read + started → Reading).
@@ -28,6 +37,9 @@ import type { ImportMapWrite, ImportPlan, NeedsMatchRow, NewTitleRow, PlanImport
 import { type ImportSelection, matchedRows, rowApplies } from '@/components/media/import/selection';
 import { familyOf, isKnownType, isReadingType, typeNames } from '@/lib/media-types';
 
+/** The fallback category for a new title nothing else places. */
+export const FALLBACK_CATEGORY = 'Manga';
+
 /** The rules key for titles that sit on no shelf (can't collide with a shelf name a person types). */
 export const NO_SHELF = '\u0000no-shelf';
 /** Adding more than this many titles in one run asks once first (a first import, or a wrong rule). */
@@ -37,7 +49,12 @@ export const BIG_ADD_CONFIRM = 50;
 export type ShelfStatus = 'Reading' | 'Plan to Read' | 'Completed' | 'On Hold';
 export const SHELF_STATUSES: readonly ShelfStatus[] = ['Reading', 'Plan to Read', 'Completed', 'On Hold'];
 /** `status` unset = as before: Reading if he's read any of it, else Plan to Read. */
-export type ShelfRule = { kind: 'category'; category: string; status?: ShelfStatus } | { kind: 'never' };
+export type ShelfRule =
+  | { kind: 'category'; category: string; status?: ShelfStatus }
+  /** A list that cuts across kinds (favourites, this week, finished): synced, decides no category. */
+  | { kind: 'list'; status?: ShelfStatus }
+  /** Don't sync: its titles are left out entirely. */
+  | { kind: 'never' };
 export type ShelfRules = Record<string, ShelfRule>;
 /** origin_key → what he answered for a fuzzy tie (a pick becomes an import-map key instead). */
 export type TieMemory = Record<string, 'new' | 'skip'>;
@@ -46,25 +63,44 @@ export type TieMemory = Record<string, 'new' | 'skip'>;
 export const shelfCategories = (): string[] =>
   typeNames().filter((t) => isReadingType(t) && familyOf(t) === 'comic');
 
-/** A rule still usable: Never, or a category that still exists and counts chapters. */
+const statusOk = (st: ShelfStatus | undefined) => st === undefined || SHELF_STATUSES.includes(st);
+/** A rule still usable: Never, a list, or a category that still exists and counts chapters. */
 export const ruleIsValid = (r: ShelfRule | undefined): r is ShelfRule =>
-  !!r && (r.kind === 'never' || (r.kind === 'category' && isKnownType(r.category) && isReadingType(r.category)
-    && (r.status === undefined || SHELF_STATUSES.includes(r.status))));
+  !!r && (r.kind === 'never'
+    || (r.kind === 'list' && statusOk(r.status))
+    || (r.kind === 'category' && isKnownType(r.category) && isReadingType(r.category) && statusOk(r.status)));
+
+/**
+ * A shelf he hasn't set: named like one of his reading categories → that category;
+ * named like a status → a list giving that status; anything else → a plain list.
+ */
+export function defaultRule(key: string): ShelfRule {
+  if (key === NO_SHELF) return { kind: 'list' };
+  const n = key.trim().toLowerCase();
+  const cat = shelfCategories().find((c) => c.toLowerCase() === n);
+  if (cat) return { kind: 'category', category: cat };
+  const st = SHELF_STATUSES.find((x) => x.toLowerCase() === n);
+  return st ? { kind: 'list', status: st } : { kind: 'list' };
+}
+
+/** The rule in force for a shelf: his, when still valid, else the default. */
+export const ruleOf = (key: string, rules: ShelfRules): ShelfRule => (ruleIsValid(rules[key]) ? rules[key] : defaultRule(key));
 
 /** The rule keys a title sits under: its shelves by order, or NO_SHELF. */
 export const shelfKeysOf = (t: Pick<ReaderTitle, 'categories'>): string[] =>
   t.categories.length ? [...t.categories].sort((a, b) => a.order - b.order).map((c) => c.name) : [NO_SHELF];
 
 /**
- * Where a title goes: never (any shelf says Never), a category (the first shelf
- * by order with a valid category rule), or unknown (no shelf of it has a rule yet).
+ * Where a title goes: never (any of its shelves says Don't sync), else synced,
+ * with the category of its first category shelf (null when only lists hold it)
+ * and the status of its first shelf that names one.
  */
-export function ruleFor(t: Pick<ReaderTitle, 'categories'>, rules: ShelfRules): { kind: 'never' } | { kind: 'category'; category: string; status?: ShelfStatus } | { kind: 'unknown' } {
-  const keys = shelfKeysOf(t);
-  const valid = keys.map((k) => rules[k]).filter(ruleIsValid);
-  if (valid.some((r) => r.kind === 'never')) return { kind: 'never' };
-  const cat = valid.find((r): r is Extract<ShelfRule, { kind: 'category' }> => r.kind === 'category');
-  return cat ? { kind: 'category', category: cat.category, ...(cat.status ? { status: cat.status } : {}) } : { kind: 'unknown' };
+export function ruleFor(t: Pick<ReaderTitle, 'categories'>, rules: ShelfRules): { kind: 'never' } | { kind: 'sync'; category: string | null; status?: ShelfStatus } {
+  const all = shelfKeysOf(t).map((k) => ruleOf(k, rules));
+  if (all.some((r) => r.kind === 'never')) return { kind: 'never' };
+  const cat = all.find((r): r is Extract<ShelfRule, { kind: 'category' }> => r.kind === 'category');
+  const status = all.map((r) => (r.kind === 'never' ? undefined : r.status)).find(Boolean);
+  return { kind: 'sync', category: cat?.category ?? null, ...(status ? { status } : {}) };
 }
 
 export interface ShelfToAsk {
@@ -76,9 +112,10 @@ export interface ShelfToAsk {
 }
 
 /**
- * The shelves the rules screen must ask about: in-library shelves (and "no
- * shelf", if any title has none) without a valid rule. Empty = go straight to
- * the summary. Order: his shelf order, "no shelf" last.
+ * Shelves he hasn't set a rule for (in-library shelves, and "no shelf" if any
+ * title has none). Nothing waits on them (each has a default); the first import
+ * shows them pre-filled, later ones just say "N new shelves". With rules = {}:
+ * every shelf. Order: his shelf order, "no shelf" last.
  */
 export function shelvesToAsk(titles: readonly Pick<ReaderTitle, 'categories'>[], rules: ShelfRules): ShelfToAsk[] {
   const counts = new Map<string, { order: number; count: number }>();
@@ -113,26 +150,44 @@ export interface WeeklyInput {
   picks?: ReadonlyMap<string, number>;
   /** This run's "NoteHaven ahead" rows he chose to set back to the reader's chapter. */
   setBack?: ReadonlySet<number>;
+  /** Each new title's best source match, by origin_key (absent = not searched yet). */
+  matches?: ReadonlyMap<string, NewMatch>;
+  /** Categories he picked on a new line, by origin_key. */
+  categories?: ReadonlyMap<string, string>;
+  /** New lines whose link he flipped from its default (a sure match links, an unsure one doesn't). */
+  linkFlip?: ReadonlySet<string>;
   now?: string;
 }
+
+/** A new title's best match, reduced to what the plan needs (the hook keeps the full candidate). */
+export interface NewMatch {
+  /** null = searched, nothing plausible. */
+  best: { title: string; source: string; source_id: string } | null;
+  /** A confident match (the resolver's 'auto' band): linked unless he says no. */
+  sure: boolean;
+  /** The category the matched work belongs in (its kind and country), when one of his fits. */
+  category: string | null;
+  /** One of his titles is already linked to this work: the reader title isn't new. */
+  existingId: number | null;
+}
+
+/** Where a new title's category came from (shown small on its line). */
+export type CategoryFrom = 'you' | 'shelf' | 'match' | 'reader' | 'guess';
 
 export type SkipReason =
   /** NoteHaven's chapter is ahead of the reader's: his number stays. */
   | 'ahead'
   /** A fuzzy match he hasn't answered: pick one, "not this one" (add as new), or skip. */
-  | 'tie'
-  /** New, but none of its shelves has a category yet (only when rules are incomplete). */
-  | 'no-rule';
+  | 'tie';
 
 export interface WeeklyPlan {
   /** What apply runs: the planner's plan, cut down to exactly what the summary says. */
   applyPlan: ImportPlan;
   sel: ImportSelection;
-  /** New titles going in, with their category. */
-  adds: Array<NewTitleRow & { category: string }>;
+  /** New titles going in, with their category and whether their match gets linked. */
+  adds: Array<NewTitleRow & { category: string; categoryFrom: CategoryFrom; link: boolean; match: NewMatch | null }>;
   ahead: PlanRow[];
   ties: NeedsMatchRow[];
-  noRule: NewTitleRow[];
   ignored: { never: number; rememberedSkips: number; nsfw: number };
   /** Matched rows with nothing to write. */
   unchanged: number;
@@ -154,7 +209,12 @@ export function planWeekly(input: WeeklyInput): WeeklyPlan {
     if (ruleFor(t, input.rules).kind === 'never') never += 1;
     else kept.push(t);
   }
-  const picks: PlanImportMapRow[] = [...(input.picks ?? new Map())].map(([origin_key, media_id]) => ({ origin_key, media_id, reader_cover: null }));
+  // A sure match to a work one of his titles is already linked to: that title, not a new one.
+  const allPicks = new Map(input.picks ?? []);
+  for (const [k, m] of input.matches ?? new Map<string, NewMatch>()) {
+    if (m.sure && m.existingId != null && !allPicks.has(k) && ties[k] !== 'skip') allPicks.set(k, m.existingId);
+  }
+  const picks: PlanImportMapRow[] = [...allPicks].map(([origin_key, media_id]) => ({ origin_key, media_id, reader_cover: null }));
   // No category map: shelves don't set status on the weekly path.
   const plan = planImport(kept, input.rows, [...input.map, ...picks], { now: input.now });
 
@@ -177,11 +237,22 @@ export function planWeekly(input: WeeklyInput): WeeklyPlan {
   }
 
   const adds: WeeklyPlan['adds'] = [];
-  const noRule: NewTitleRow[] = [];
   for (const n of [...plan.notInNoteHaven, ...tieAsNew]) {
+    const k = n.reader.origin_key;
+    if (ties[k] === 'skip') { rememberedSkips += 1; continue; }
     const r = ruleFor(n.reader, input.rules);
+    if (r.kind === 'never') continue; // kept[] already left these out
+    const m = input.matches?.get(k) ?? null;
+    const mine = input.categories?.get(k);
+    const usable = (c: string | null | undefined): c is string => !!c && isKnownType(c) && isReadingType(c);
+    const [category, categoryFrom]: [string, CategoryFrom] = usable(mine) ? [mine, 'you']
+      : usable(r.category) ? [r.category, 'shelf']
+        : usable(m?.category) ? [m!.category!, 'match']
+          : usable(n.guessed_type) ? [n.guessed_type!, 'reader']
+            : [FALLBACK_CATEGORY, 'guess'];
+    const link = !!m?.best && (m.sure !== !!input.linkFlip?.has(k));
     // A shelf's status applies to NEW titles only; none set → as before (Reading if started).
-    if (r.kind === 'category') adds.push({ ...n, category: r.category, ...(r.status ? { status: r.status } : {}) }); else noRule.push(n);
+    adds.push({ ...n, category, categoryFrom, link, match: m, ...(r.status ? { status: r.status } : {}) });
   }
 
   const aheadKept = plan.noteHavenAhead.filter((r) => setBack.has(r.media_id));
@@ -204,9 +275,9 @@ export function planWeekly(input: WeeklyInput): WeeklyPlan {
   const unchanged = matchedRows(applyPlan).filter((r) => !rowApplies(r, sel)).length;
 
   const thumbOf = new Map(input.titles.map((t) => [t.origin_key, t.thumbnail_url]));
-  const pickMap = [...(input.picks ?? new Map())].map(([origin_key, media_id]) => ({ origin_key, media_id, reader_cover: thumbOf.get(origin_key) ?? null }));
+  const pickMap = [...allPicks].map(([origin_key, media_id]) => ({ origin_key, media_id, reader_cover: thumbOf.get(origin_key) ?? null }));
 
-  return { applyPlan, sel, adds, ahead, ties: openTies, noRule, ignored: { never, rememberedSkips, nsfw: plan.hidden.nsfw }, unchanged, pickMap };
+  return { applyPlan, sel, adds, ahead, ties: openTies, ignored: { never, rememberedSkips, nsfw: plan.hidden.nsfw }, unchanged, pickMap };
 }
 
 // ---------------------------------------------------------------------------
@@ -221,11 +292,16 @@ export interface UpdatedLine {
   cover?: true;
   latest?: { from: number | null; to: number };
 }
-export interface NewLine { origin_key: string; title: string; category: string; chapter: number | null; status: string }
+export interface NewLine {
+  origin_key: string; title: string; category: string; categoryFrom: CategoryFrom; chapter: number | null; status: string;
+  /** undefined = not searched yet; null = nothing found. */
+  match: NewMatch | null | undefined;
+  /** This line's match will be linked on Import. */
+  link: boolean;
+}
 export type SkippedLine =
   | { reason: 'ahead'; media_id: number; title: string; noteHaven: number | null; reader: number | null }
-  | { reason: 'tie'; origin_key: string; title: string; candidates: NeedsMatchRow['candidates'] }
-  | { reason: 'no-rule'; origin_key: string; title: string };
+  | { reason: 'tie'; origin_key: string; title: string; candidates: NeedsMatchRow['candidates'] };
 
 export interface WeeklySummary {
   updated: number;
@@ -254,12 +330,12 @@ export function summarizeWeekly(w: WeeklyPlan): WeeklySummary {
     updated.push(line);
   }
   const added: NewLine[] = w.adds.map((a) => ({
-    origin_key: a.reader.origin_key, title: a.reader.title, category: a.category, chapter: a.progress, status: a.status,
+    origin_key: a.reader.origin_key, title: a.reader.title, category: a.category, categoryFrom: a.categoryFrom,
+    chapter: a.progress, status: a.status, match: a.match ?? undefined, link: a.link,
   }));
   const skipped: SkippedLine[] = [
     ...w.ahead.map((r): SkippedLine => ({ reason: 'ahead', media_id: r.media_id, title: r.title, noteHaven: r.from, reader: r.to })),
     ...w.ties.map((n): SkippedLine => ({ reason: 'tie', origin_key: n.reader.origin_key, title: n.reader.title, candidates: n.candidates })),
-    ...w.noRule.map((n): SkippedLine => ({ reason: 'no-rule', origin_key: n.reader.origin_key, title: n.reader.title })),
   ];
   return {
     updated: updated.length,

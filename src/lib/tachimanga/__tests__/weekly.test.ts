@@ -4,7 +4,7 @@ import { parseBackupBytes, type SqlJsStatic } from '../parse-core';
 import { buildFixtureTmb, FIXTURE_CATEGORIES, FIXTURE_SEEDS } from '../__fixtures__/make-fixture';
 import type { PlanImportMapRow, PlanTrackerRow, ReaderTitle } from '../types';
 import {
-  BIG_ADD_CONFIRM, NO_SHELF, planWeekly, ruleFor, shelfCategories, shelvesToAsk, summarizeWeekly, type ShelfRules,
+  BIG_ADD_CONFIRM, defaultRule, NO_SHELF, planWeekly, ruleFor, shelfCategories, shelvesToAsk, summarizeWeekly, type NewMatch, type ShelfRules,
 } from '../weekly';
 import { setCustomTypes } from '@/lib/media-types';
 
@@ -61,11 +61,22 @@ describe('shelf rules', () => {
     expect(shelvesToAsk([reader('a')], { [A.name]: { kind: 'category', category: 'Anime' } })).toHaveLength(1);
   });
 
-  it('Never wins over any mapped shelf; else the first mapped shelf by order', () => {
+  it('Don\'t sync wins over any other shelf; else the first category shelf by order; a shelf he never set is a list', () => {
     expect(ruleFor({ categories: [A, N] }, RULES)).toEqual({ kind: 'never' });
-    expect(ruleFor({ categories: [B, A] }, RULES)).toEqual({ kind: 'category', category: 'Manhwa' });
-    expect(ruleFor({ categories: [] }, RULES)).toEqual({ kind: 'category', category: 'Manhua' });
-    expect(ruleFor({ categories: [shelf('[audit] New shelf', 9)] }, RULES)).toEqual({ kind: 'unknown' });
+    expect(ruleFor({ categories: [B, A] }, RULES)).toEqual({ kind: 'sync', category: 'Manhwa' });
+    expect(ruleFor({ categories: [] }, RULES)).toEqual({ kind: 'sync', category: 'Manhua' });
+    expect(ruleFor({ categories: [shelf('[audit] New shelf', 9)] }, RULES)).toEqual({ kind: 'sync', category: null });
+  });
+
+  it('defaults: a shelf named like a category is that category, one named like a status gives it, any other is a list', () => {
+    expect(defaultRule('manhwa')).toEqual({ kind: 'category', category: 'Manhwa' });
+    expect(defaultRule(' Completed ')).toEqual({ kind: 'list', status: 'Completed' });
+    expect(defaultRule('[audit] Favourites')).toEqual({ kind: 'list' });
+    expect(defaultRule(NO_SHELF)).toEqual({ kind: 'list' });
+    // A title on a list AND a category shelf: the category shelf places it, the list gives its status.
+    const fav = shelf('[audit] Fav', 0);
+    expect(ruleFor({ categories: [fav, A] }, { ...RULES, [fav.name]: { kind: 'list', status: 'On Hold' } }))
+      .toEqual({ kind: 'sync', category: 'Manhwa', status: 'On Hold' });
   });
 });
 
@@ -96,8 +107,8 @@ describe('planWeekly + summarizeWeekly', () => {
     expect(s).toMatchObject({ updated: 1, new: 2, skipped: 1, unchanged: 1, bigAdd: false, nothingToDo: false });
     expect(s.lines.updated).toEqual([{ media_id: 2, title: '[audit] Forward One', chapter: { from: 5, to: 9 } }]);
     expect(s.lines.new).toEqual([
-      { origin_key: key('new-manga'), title: '[audit] Brand New Manga', category: 'Manga', chapter: 3, status: 'Reading' },
-      { origin_key: key('new-plan'), title: '[audit] Brand New Unread', category: 'Manhua', chapter: null, status: 'Plan to Read' },
+      expect.objectContaining({ origin_key: key('new-manga'), title: '[audit] Brand New Manga', category: 'Manga', categoryFrom: 'shelf', chapter: 3, status: 'Reading', match: undefined, link: false }),
+      expect.objectContaining({ origin_key: key('new-plan'), title: '[audit] Brand New Unread', category: 'Manhua', chapter: null, status: 'Plan to Read' }),
     ]);
     expect(s.lines.skipped).toEqual([{ reason: 'ahead', media_id: 1, title: '[audit] Ahead One', noteHaven: 40, reader: 30 }]);
     expect(s.ignored).toEqual({ never: 1, rememberedSkips: 0, nsfw: 0 });
@@ -136,9 +147,56 @@ describe('planWeekly + summarizeWeekly', () => {
     expect(picked.pickMap).toEqual([{ origin_key: key('tie'), media_id: 11, reader_cover: null }]);
   });
 
-  it('a new title on a shelf with no rule yet is skipped, not guessed', () => {
-    const s = summarizeWeekly(planWeekly({ titles: [reader('x', { categories: [shelf('[audit] Unruled', 7)] })], rows: [], map: [], rules: RULES }));
-    expect(s.lines.skipped).toEqual([{ reason: 'no-rule', origin_key: key('x'), title: '[audit] x' }]);
+  it('a new title only on lists is still added: placed by the reader\'s language, then Manga', () => {
+    const lists = shelf('[audit] Weekly', 7);
+    const s = summarizeWeekly(planWeekly({ titles: [reader('x', { categories: [lists] })], rows: [], map: [], rules: RULES }));
+    expect(s.lines.new).toEqual([expect.objectContaining({ origin_key: key('x'), category: 'Manhwa', categoryFrom: 'reader' })]);
+    expect(s.skipped).toBe(0);
+  });
+
+  describe('new titles and their matches', () => {
+    const lists = shelf('[audit] Weekly', 7);
+    const m = (over: Partial<NewMatch> = {}): NewMatch => ({ best: { title: '[audit] Work', source: 'anilist', source_id: '42' }, sure: true, category: 'Manhua', existingId: null, ...over });
+    const t = reader('x', { categories: [lists], source_lang: 'en' as never });
+    const plan = (over: Record<string, unknown> = {}) => planWeekly({ titles: [t], rows: [], map: [], rules: RULES, ...over });
+
+    it('a sure match links and places it (when no shelf does); an unsure one shows, unlinked', () => {
+      const sure = summarizeWeekly(plan({ matches: new Map([[key('x'), m()]]) }));
+      expect(sure.lines.new[0]).toMatchObject({ category: 'Manhua', categoryFrom: 'match', link: true });
+      const unsure = summarizeWeekly(plan({ matches: new Map([[key('x'), m({ sure: false })]]) }));
+      expect(unsure.lines.new[0]).toMatchObject({ link: false });
+      // He flips either way.
+      expect(summarizeWeekly(plan({ matches: new Map([[key('x'), m({ sure: false })]]), linkFlip: new Set([key('x')]) })).lines.new[0].link).toBe(true);
+      expect(summarizeWeekly(plan({ matches: new Map([[key('x'), m()]]), linkFlip: new Set([key('x')]) })).lines.new[0].link).toBe(false);
+      // Nothing found: added, unlinked, by the fallback.
+      expect(summarizeWeekly(plan({ matches: new Map([[key('x'), m({ best: null, sure: false, category: null })]]) })).lines.new[0])
+        .toMatchObject({ link: false, category: 'Manga', categoryFrom: 'guess' });
+    });
+
+    it('a category shelf beats the match; his pick beats both', () => {
+      const onA = reader('y', { categories: [A] });
+      const w = planWeekly({ titles: [onA], rows: [], map: [], rules: RULES, matches: new Map([[key('y'), m()]]) });
+      expect(summarizeWeekly(w).lines.new[0]).toMatchObject({ category: 'Manhwa', categoryFrom: 'shelf' });
+      const mine = planWeekly({ titles: [onA], rows: [], map: [], rules: RULES, matches: new Map([[key('y'), m()]]), categories: new Map([[key('y'), 'Manga']]) });
+      expect(summarizeWeekly(mine).lines.new[0]).toMatchObject({ category: 'Manga', categoryFrom: 'you' });
+      expect(mine.sel.adds.get(key('y'))).toBe('Manga');
+    });
+
+    it('a sure match to a work he already has linked is that title: an update, never a duplicate', () => {
+      const rows = [row(7, '[audit] Other Name', { link_status: 'linked', source: 'anilist', source_id: '42', current_chapter: 3 })];
+      const w = planWeekly({ titles: [t], rows, map: [], rules: RULES, matches: new Map([[key('x'), m({ existingId: 7 })]]) });
+      const s = summarizeWeekly(w);
+      expect(s.new).toBe(0);
+      expect(s.lines.updated).toEqual([expect.objectContaining({ media_id: 7, chapter: { from: 3, to: 10 } })]);
+      expect(w.pickMap).toEqual([{ origin_key: key('x'), media_id: 7, reader_cover: null }]);
+      // Unsure: stays new (the line offers "update yours instead").
+      expect(summarizeWeekly(planWeekly({ titles: [t], rows, map: [], rules: RULES, matches: new Map([[key('x'), m({ existingId: 7, sure: false })]]) })).new).toBe(1);
+    });
+
+    it('Skip on a new line leaves it out (remembered like a tie skip)', () => {
+      const s = summarizeWeekly(plan({ ties: { [key('x')]: 'skip' } }));
+      expect(s).toMatchObject({ new: 0, ignored: { rememberedSkips: 1 } });
+    });
   });
 
   it('a custom reading category takes new titles', () => {
@@ -183,8 +241,9 @@ describe('a shelf status (new titles only)', () => {
     expect(s.lines.new).toEqual([]);
   });
   it('ruleFor carries the status; a rule with an unknown status is not valid', () => {
-    expect(ruleFor({ categories: [B] }, PLANNED)).toEqual({ kind: 'category', category: 'Manga', status: 'Plan to Read' });
-    expect(ruleFor({ categories: [B] }, { [B.name]: { kind: 'category', category: 'Manga', status: 'Watching' as never } })).toEqual({ kind: 'unknown' });
+    expect(ruleFor({ categories: [B] }, PLANNED)).toEqual({ kind: 'sync', category: 'Manga', status: 'Plan to Read' });
+    // Not valid → the shelf's default (a list).
+    expect(ruleFor({ categories: [B] }, { [B.name]: { kind: 'category', category: 'Manga', status: 'Watching' as never } })).toEqual({ kind: 'sync', category: null });
   });
 });
 
