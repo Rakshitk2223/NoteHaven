@@ -140,3 +140,38 @@ describe('fast taps all count (the steppers never disable while a save is in fli
     expect(s.shown.get(1)?.current_chapter).toBe(13); // settles on what the server holds
   });
 });
+
+describe('a failure in the middle of a burst', () => {
+  it('the failed tap is rolled back and reported with Retry; the taps around it still land; Retry adds it back', async () => {
+    const db = { current_season: null, current_episode: null, current_chapter: 10 } as Pos;
+    let calls = 0;
+    const shown = new Map<number, Partial<Pos>>();
+    const notices: RunnerNotice[] = [];
+    const r = createProgressRunner({
+      // Like casProgressWrite for a step: on a compare-and-swap miss it re-reads and re-plans on the server's value.
+      write: async (_i, _base, plan) => {
+        calls += 1;
+        if (calls === 2) throw new TypeError('Failed to fetch');
+        const base = { ...db };
+        const p = plan(base);
+        const after = { ...base, ...p.patch };
+        db.current_chapter = after.current_chapter;
+        return { result: { field: p.field, from: base[p.field], to: after[p.field] ?? 0, before: base, after, clamped: false, rolledOver: false }, wrote: true, confirmed: { ...after } };
+      },
+      patch: (id, p) => shown.set(id, { ...(shown.get(id) ?? {}), ...p }),
+      invalidate: () => {}, cancel: () => {}, setBusy: () => {},
+      notify: (n) => notices.push(n), isOffline: () => true,
+    });
+    const at = () => ({ ...item, current_chapter: (shown.get(1)?.current_chapter ?? 10) as number });
+    const taps = [r.run(at(), step(1), { explicit: false })];
+    taps.push(r.run(at(), step(1), { explicit: false }));
+    taps.push(r.run(at(), step(1), { explicit: false }));
+    await Promise.all(taps);
+    expect(db.current_chapter).toBe(12); // taps 1 and 3 landed; tap 2 didn't
+    expect(shown.get(1)?.current_chapter).toBe(12); // the screen shows what the server holds, never 13
+    expect(notices).toEqual([expect.objectContaining({ kind: 'failed', offline: true })]);
+    await (notices[0] as Extract<RunnerNotice, { kind: 'failed' }>).retry();
+    expect(db.current_chapter).toBe(13);
+    expect(shown.get(1)?.current_chapter).toBe(13);
+  });
+});
