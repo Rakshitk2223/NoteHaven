@@ -162,10 +162,13 @@ export function useLinkRun(enabled: boolean, opts: { rows?: LinkRow[]; load?: bo
   const cancel = useCallback(() => { if (!mod) return; setIntent(null); mod.getResolver().cancel(); }, [mod, setIntent]);
 
   // One view for the pill, the chips, the queue and the auto list (duplicates never auto-link).
-  const view = mod && state ? buildLinkView(state, mod.isCurrent, mod.findDuplicates) : null;
+  // Built only while wanted (the menu or a link sheet open, a run live), once per change of his
+  // rows or the proposals: with the wall's list, a +1 changes the rows, and rebuilding this
+  // (every proposal's candidates against every title) on each tap made taps slow.
+  const view = useMemo(() => (want && mod && state ? buildLinkView(state, mod.isCurrent, mod.findDuplicates) : null), [want, mod, state]);
+  const tally = useMemo(() => (want && mod && state ? mod.tally(state.rows, state.proposals) : null), [want, mod, state]);
   // "812/1,259" even when no run is live in this tab (paused before a reload, say).
-  const counts = progress && ACTIVE.has(progress.state) ? { done: progress.done, total: progress.total }
-    : mod && state ? mod.tally(state.rows, state.proposals) : null;
+  const counts = progress && ACTIVE.has(progress.state) ? { done: progress.done, total: progress.total } : tally;
 
   return {
     ready: !!mod && !!state,

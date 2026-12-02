@@ -2,7 +2,7 @@
 // they stay out of the hero, "New for you" and the Dashboard door until he says
 // Keep, and "Check my links (N)" lists them. The source facts come from
 // media_source_meta (public, read-only) in a few batched reads.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { linkSuspect } from '@/lib/link-suspect';
@@ -48,15 +48,25 @@ export function useLinkSuspects(items: MediaItem[], enabled: boolean) {
   const [keeps, setKeeps] = useState<Set<string>>(() => readKeeps());
   const meta = useMemo(() => facts.data ?? new Map<string, LinkSourceFacts>(), [facts.data]);
   const isKept = useCallback((row: MediaItem) => isKeptIn(keeps, row), [keeps]);
+  // One verdict per title object, kept until the facts or his Keeps change: a +1 hands back a new
+  // object for that one title only, so only it is judged again. And the same Set comes back while
+  // the answer is the same, so the strip, the hero and the Dashboard door don't recompute.
+  const verdicts = useMemo(() => new WeakMap<MediaItem, boolean>(), [facts.data, keeps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastSuspects = useRef<Set<number>>(new Set());
   const suspects = useMemo(() => {
     const s = new Set<number>();
     if (!facts.data) return s;
     for (const row of linked) {
       if (isKeptIn(keeps, row)) continue;
-      if (linkSuspect(row, facts.data.get(metaKey(row.source!, row.source_id!)) ?? null).suspect) s.add(row.id);
+      let v = verdicts.get(row);
+      if (v === undefined) { v = linkSuspect(row, facts.data.get(metaKey(row.source!, row.source_id!)) ?? null).suspect; verdicts.set(row, v); }
+      if (v) s.add(row.id);
     }
+    const prev = lastSuspects.current;
+    if (prev.size === s.size && [...s].every((id) => prev.has(id))) return prev;
+    lastSuspects.current = s;
     return s;
-  }, [facts.data, linked, keeps]);
+  }, [facts.data, linked, keeps, verdicts]);
   // The Dashboard door reads this list (it never loads the source facts).
   useEffect(() => { if (facts.data) writeSuspectIds(suspects); }, [facts.data, suspects]);
   const keep = useCallback((row: MediaItem) => setKeeps(addKeep(row)), []);
