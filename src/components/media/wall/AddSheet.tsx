@@ -23,6 +23,7 @@ import { addScopeLine, enterAction, linkModeRows, orderResults, preferOrigin, sp
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, partsCountLabel, showFacts } from '@/lib/show-parts';
 import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
+import { useKnownParts } from '@/hooks/media/useKnownParts';
 import type { MediaItem } from '@/components/media/types';
 import { posterLabel } from './wall-view';
 
@@ -158,6 +159,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   // Link mode is about ONE title: only source results, each with Link; a single exact match of its kind first.
   const linkView = useMemo(() => (linkItem ? linkModeRows(results, linkItem.type) : null), [results, linkItem]);
   const shownGroups = linkView ? linkView.groups : results;
+  // Part counts already stored for these shows (a finished walk): the row says that number, never a stale "5+".
+  const knownParts = useKnownParts(useMemo(() => results.flatMap((g) => g.results), [results]));
   /** One result row (the list and the link mode's Best match share it). */
   const renderRow = (c: AddCandidate, prevClose: boolean) => {
     const key = `${c.source}:${c.source_id}`;
@@ -191,7 +194,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
                 {/* Never a number the sheet then contradicts: "5+" while the search may not have seen them all,
                     the sheet's own count for the show this title is already linked to. */}
-                {partsCountLabel(c.parts!.length, c.partsTotal, sameShow(c) ? { count: linkedParts.data?.parts.length ?? 0 } : null)} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                {partsCountLabel(c.parts!.length, c.partsTotal, { count: Math.max(sameShow(c) ? linkedParts.data?.parts.length ?? 0 : 0, knownParts.get(`${c.source}:${c.source_id}`) ?? 0) })} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
             )}
           </div>

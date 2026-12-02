@@ -365,7 +365,7 @@ export default function MediaNext() {
         {linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state) && (
           <DropdownMenuItem onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` · ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · pause</DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
@@ -592,6 +592,7 @@ export default function MediaNext() {
       )}
       {checkOpen && (
         <CheckLinksSheet open={checkOpen} onOpenChange={setCheckOpen} rows={items} sourceMeta={linkCheck.meta} judge={linkSuspect}
+          state={!linkCheck.ready ? 'loading' : linkCheck.failed ? 'failed' : 'ready'} onRetry={() => { void linkCheck.retry(); }}
           isKept={linkCheck.isKept} onKeep={linkCheck.keep}
           onFindRight={(row) => { setCheckOpen(false); onLink(row); }}
           onUnlink={(row) => setUnlinkRow(row)} />

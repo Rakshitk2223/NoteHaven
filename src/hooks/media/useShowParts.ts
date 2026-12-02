@@ -14,6 +14,9 @@ export type ShowItem = MediaItem & {
 
 
 /** The show's parts, by show-parts chooseParts: the stored walk, the add-time parts, or (linked elsewhere) the structure's seasons. */
+/** Same as the update pass's tier (media-update UPDATE_MAX_AGE_MS, not imported: it stays off the cold load). */
+export const PARTS_FRESH_MS = 6 * 60 * 60 * 1000;
+
 export function useShowParts(item: ShowItem | null) {
   return useQuery({
     queryKey: ['showParts', item?.source, item?.source_id, item?.structure_source, item?.structure_id],
@@ -21,9 +24,9 @@ export function useShowParts(item: ShowItem | null) {
     staleTime: 10 * 60_000,
     queryFn: async () => {
       const read = async (source: string, id: string) => {
-        const { data, error } = await supabase.from('media_source_meta').select('parts, parts_complete').eq('source', source).eq('source_id', id).maybeSingle();
+        const { data, error } = await supabase.from('media_source_meta').select('parts, parts_complete, fetched_at').eq('source', source).eq('source_id', id).maybeSingle();
         if (error) return null; // migration 32 not pasted, or no row yet: no parts view
-        return data as { parts: unknown; parts_complete: boolean | null } | null;
+        return data as { parts: unknown; parts_complete: boolean | null; fetched_at: string | null } | null;
       };
       const p = await read(item!.source!, item!.source_id!);
       const primary = p ? { parts: parseParts(p.parts), complete: p.parts_complete !== false } : null;
@@ -36,7 +39,9 @@ export function useShowParts(item: ShowItem | null) {
         cached: parseParts(findPartsOf(item!.id)),
         structure: st ? { parts: parseParts(st.parts), complete: st.parts_complete !== false } : null,
       });
-      return { parts: choice.parts, complete: choice.complete };
+      // When the source row was last fetched: a walk is not rerun on open within PARTS_FRESH_MS of it.
+      const checkedAt = Date.parse(p?.fetched_at ?? '') || null;
+      return { parts: choice.parts, complete: choice.complete, checkedAt };
     },
   });
 }

@@ -37,7 +37,7 @@ import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, po
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
-import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
+import { PARTS_FRESH_MS, useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
 import { pickCover } from '@/components/media/cover-row';
 import { copyCover, setCover } from '@/lib/media-cover';
 import { setCoverPinned, unlinkEntry } from '@/lib/media-link';
@@ -84,8 +84,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   useEffect(() => { setPartKey(null); }, [id]);
   // A linked show with no stored parts, or an unfinished walk: fetch them once (the update pass, under the lock).
   const [askedParts, setAskedParts] = useState<number | null>(null);
+  // Not rerun on every open: stored parts fetched within the update tier (6 h) show at once, with
+  // "Check for more parts" to force it; a walk that ended this session isn't rerun either (the updater).
+  const freshParts = !!show.data?.checkedAt && Date.now() - show.data.checkedAt < PARTS_FRESH_MS;
   const needsWalk = !!item && isWatchable(item) && item.link_status === 'linked' && show.isSuccess
-    && (!(show.data?.parts.length) || show.data?.complete === false);
+    && (!(show.data?.parts.length) || (show.data?.complete === false && !freshParts));
   useEffect(() => { if (needsWalk && id != null && walkPartsOnOpen(id)) setAskedParts(id); }, [needsWalk, id]);
   // The walk, live: a spinner only while a request is queued or running; failed → a message and Retry;
   // ended incomplete → the count it found and a quiet "Check for more parts" (never a spinner forever).

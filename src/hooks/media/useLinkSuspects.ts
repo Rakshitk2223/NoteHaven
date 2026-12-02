@@ -57,5 +57,7 @@ export function useLinkSuspects(items: MediaItem[], enabled: boolean) {
   const keep = useCallback((row: MediaItem) => setKeeps(addKeep(row)), []);
   /** Ready once judged (or nothing to judge / the read failed): the hero may be chosen then. */
   const ready = !enabled ? false : pairs.length === 0 || facts.isFetched;
-  return { suspects, meta, isKept, keep, ready };
+  /** The source facts couldn't be read: no verdict at all (never a false "nothing looks off"). */
+  const failed = facts.isError;
+  return { suspects, meta, isKept, keep, ready, failed, retry: facts.refetch };
 }

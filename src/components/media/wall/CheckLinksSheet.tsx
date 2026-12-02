@@ -47,6 +47,9 @@ export interface CheckLinksSheetProps {
   onFindRight: (row: MediaItem) => void;
   /** The existing unlink: its own confirm and Undo. */
   onUnlink: (row: MediaItem) => void;
+  /** loading: the wall or its links' source facts are still coming (never an all-clear yet); failed: they couldn't be read. */
+  state?: 'loading' | 'failed' | 'ready';
+  onRetry?: () => void;
 }
 
 const COUNTRY: Record<string, string> = { CN: 'China', JP: 'Japan', KR: 'Korea', TW: 'Taiwan', HK: 'Hong Kong', US: 'USA', GB: 'UK' };
@@ -82,7 +85,7 @@ interface Cell {
 const tab = 'flex h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const chip = 'flex h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-export function CheckLinksSheet({ open, onOpenChange, rows, sourceMeta, judge, isKept, onKeep, onFindRight, onUnlink }: CheckLinksSheetProps) {
+export function CheckLinksSheet({ open, onOpenChange, rows, sourceMeta, judge, isKept, onKeep, onFindRight, onUnlink, state = 'ready', onRetry }: CheckLinksSheetProps) {
   const [mode, setMode] = useState<'suspects' | 'all'>('suspects');
   const [category, setCategory] = useState<string>('all');
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -131,12 +134,12 @@ export function CheckLinksSheet({ open, onOpenChange, rows, sourceMeta, judge, i
           <button type="button" aria-pressed={mode === 'suspects'} onClick={() => setMode('suspects')}
             className={cn(tab, mode === 'suspects' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
             <TriangleAlert className="h-4 w-4" aria-hidden="true" />
-            Suspects only <span className="text-muted-foreground">{suspects.length}</span>
+            Suspects only {state === 'ready' && <span className="text-muted-foreground">{suspects.length}</span>}
           </button>
           <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}
             className={cn(tab, mode === 'all' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
             <Link2 className="h-4 w-4" aria-hidden="true" />
-            All linked <span className="text-muted-foreground">{inCategory.length}</span>
+            All linked {state === 'ready' && <span className="text-muted-foreground">{inCategory.length}</span>}
           </button>
         </div>
 
@@ -155,7 +158,21 @@ export function CheckLinksSheet({ open, onOpenChange, rows, sourceMeta, judge, i
           </div>
         )}
 
-        {shown.length === 0 ? (
+        {state !== 'ready' ? (
+          state === 'loading' ? (
+            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Checking your links">
+              <p className="text-sm text-muted-foreground">Checking your links…</p>
+              <div className="grid grid-cols-2 gap-3 min-[360px]:grid-cols-3 sm:grid-cols-4 lg:grid-cols-5">
+                {Array.from({ length: 6 }, (_, i) => <div key={i} className="loading-shimmer aspect-[2/3] rounded-xl" />)}
+              </div>
+            </div>
+          ) : (
+            <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card px-4 py-8 text-center">
+              <p className="text-sm text-muted-foreground">Couldn’t read what your links point to, so nothing is judged yet.</p>
+              {onRetry && <Button variant="outline" className="h-[44px]" onClick={onRetry}>Try again</Button>}
+            </div>
+          )
+        ) : shown.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card px-4 py-8 text-center">
             {cells.length === 0 ? (
               <p className="text-sm text-muted-foreground">No linked titles yet. Link a title and it shows up here.</p>

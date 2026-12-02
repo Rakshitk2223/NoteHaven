@@ -151,3 +151,27 @@ describe('the reason line leads with the strongest signal', () => {
     expect(orderSignals(['new30', 'origin', 'title', 'alias'])).toEqual(['alias', 'title', 'origin', 'new30']);
   });
 });
+
+describe('another kind of work when the source row has only a format', () => {
+  it('his Anime linked to a "Japan · Manga" row (no medium stored) reads Another kind of work first', () => {
+    const r = linkSuspect(
+      row({ type: 'Anime', title: 'Lantern Court', status: 'Watching', current_chapter: 80 }),
+      meta({ title: 'Ranta Koto', alt_titles: [], medium: null, format: 'Manga', country: 'JP', latest_chapter: 40 }),
+    );
+    expect(r.suspect).toBe(true);
+    expect(orderSignals(r.signals)[0]).toBe('medium');
+  });
+  it('format fallback: comics, novels and video formats; a known medium wins', async () => {
+    const { sourceKind } = await import('@/lib/link-suspect');
+    expect(sourceKind({ medium: null, format: 'Manhwa' })).toBe('read');
+    expect(sourceKind({ medium: null, format: 'One-shot' })).toBe('read');
+    expect(sourceKind({ medium: null, format: 'Light Novel' })).toBe('novel');
+    expect(sourceKind({ medium: null, format: 'TV' })).toBe('video');
+    expect(sourceKind({ medium: null, format: 'Movie' })).toBe('video');
+    expect(sourceKind({ medium: 'anime', format: 'Manga' })).toBe('video');
+    expect(sourceKind({ medium: null, format: null })).toBeUndefined();
+    expect(mediumMismatch('Anime', { medium: null, format: 'Manga' })).toBe(true);
+    expect(mediumMismatch('Movie', { medium: null, format: 'Manga' })).toBe(true);
+    expect(mediumMismatch('Manga', { medium: null, format: 'Manga' })).toBe(false);
+  });
+});

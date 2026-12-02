@@ -511,7 +511,8 @@ export interface LibraryUpdater {
    */
   checkSoon(ids: number[]): void;
   /** A show opened without its parts (or with an incomplete walk): fetch its full detail now, so the edge stores them. */
-  walkPartsSoon(ids: number[]): void;
+  /** force: his "Check for more parts" tap (a walk that ended within UPDATE_MAX_AGE_MS is otherwise not rerun). */
+  walkPartsSoon(ids: number[], opts?: { force?: boolean }): void;
   cancel(): void;
   getProgress(): UpdateProgress;
   subscribe(fn: (p: UpdateProgress) => void): () => void;
@@ -584,9 +585,16 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   const partsStale: UpdateRow[] = [];
 
   const endWalk = (id: number) => [...(progress.walked ?? []).filter((x) => x !== id), id];
+  /** When each title's walk last ended this session: not rerun within UPDATE_MAX_AGE_MS unless he forces it. */
+  const walkedAt = new Map<number, number>();
+  /** Titles he asked to walk again by hand ("Check for more parts"). */
+  const forceWalk = new Set<number>();
 
   /** The full detail for a parts-stale title: fills its parts in media_source_meta; its latest is already written. */
   async function walkParts(row: UpdateRow): Promise<void> {
+    const forced = forceWalk.delete(row.id);
+    const last = walkedAt.get(row.id);
+    if (!forced && last !== undefined && d.now() - last < UPDATE_MAX_AGE_MS) { emit({ walked: endWalk(row.id) }); return; }
     const started = d.now();
     emit({ current: row.id });
     let ok = true;
@@ -597,6 +605,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
     }
     // One failure is reported once (never retried in a loop): the sheet offers Retry.
     const failed = (progress.walkFailed ?? []).filter((x) => x !== row.id);
+    if (ok) walkedAt.set(row.id, d.now()); // a failed walk may be asked again any time
     emit({ current: null, walkFailed: ok ? failed : [...failed, row.id], walked: endWalk(row.id) });
     await pace(started);
   }
@@ -682,8 +691,9 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
     async run(runOpts = {}) {
       return start(!!runOpts.force, !!runOpts.wait, false);
     },
-    walkPartsSoon(ids) {
+    walkPartsSoon(ids, opts = {}) {
       let added = false;
+      if (opts.force) for (const id of ids) if (Number.isFinite(id)) forceWalk.add(id);
       for (const id of ids) if (Number.isFinite(id) && !partsQueue.includes(id)) { partsQueue.push(id); added = true; }
       if (!added) return;
       emit({ urgent: [...urgent, ...partsQueue], walkFailed: (progress.walkFailed ?? []).filter((x) => !ids.includes(x)), walked: (progress.walked ?? []).filter((x) => !ids.includes(x)) });

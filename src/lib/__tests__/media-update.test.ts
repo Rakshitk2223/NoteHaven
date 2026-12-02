@@ -525,6 +525,24 @@ describe('walkPartsSoon (a show opened without its parts)', () => {
   });
 });
 
+describe('a walk that ended is not rerun on every open', () => {
+  it('asked again within the tier: no new call (it ends at once); "Check for more parts" (force) walks again', async () => {
+    let calls = 0;
+    const r = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '73', latest_checked_at: NOW });
+    const h = harness([r], { fetchDetail: async () => { calls += 1; return detail(); } });
+    h.updater.walkPartsSoon([r.id]);
+    await new Promise((res) => setTimeout(res, 30));
+    expect(calls).toBe(1);
+    h.updater.walkPartsSoon([r.id]); // he reopened the title
+    await new Promise((res) => setTimeout(res, 30));
+    expect(calls).toBe(1);
+    expect(h.updater.getProgress().walked).toEqual([r.id]);
+    h.updater.walkPartsSoon([r.id], { force: true });
+    await new Promise((res) => setTimeout(res, 30));
+    expect(calls).toBe(2);
+  });
+});
+
 describe('a failed parts walk is reported once, never retried in a loop', () => {
   it('the source refuses: one call, the title is flagged walkFailed; asking again clears it and tries once more', async () => {
     let calls = 0;

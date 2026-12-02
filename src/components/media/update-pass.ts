@@ -56,7 +56,7 @@ export function walkPartsOnOpen(id: number): boolean {
 /** Retry on tap after a failed parts walk: ask again now (bypasses the once-per-session guard). */
 export function retryPartsWalk(id: number): void {
   partsAsked.add(id);
-  void import('@/lib/media-update').then(({ getUpdater }) => getUpdater().walkPartsSoon([id])).catch(() => undefined);
+  void import('@/lib/media-update').then(({ getUpdater }) => getUpdater().walkPartsSoon([id], { force: true })).catch(() => undefined);
 }
 
 export interface WalkState {

@@ -110,10 +110,29 @@ const KIND: Record<string, 'read' | 'novel' | 'video'> = { comic: 'read', novel:
  * his comic, a comic on his anime… Or a one-shot when he's past chapter 1.
  * A category of family 'other' (or none) never contradicts.
  */
+/**
+ * What kind of work the source row is: its medium, else its format. Rows stored
+ * before the edge wrote `medium` (or by an older path) carry only a format
+ * ("Manga", "TV", "Novel"), and those must still count (an Anime linked to a
+ * "Japan · Manga" row is another kind of work).
+ */
+export function sourceKind(meta: Pick<SuspectMeta, 'format' | 'medium'>): 'read' | 'novel' | 'video' | undefined {
+  const byMedium = meta.medium ? KIND[meta.medium.toLowerCase()] : undefined;
+  if (byMedium) return byMedium;
+  const f = (meta.format ?? '').trim();
+  if (!f) return undefined;
+  if (/novel/i.test(f)) return 'novel';
+  const named = findType(f);
+  if (named?.family && KIND[named.family]) return KIND[named.family];
+  if (/^(one[- ]?shot|doujinshi|webtoon|comic)$/i.test(f)) return 'read';
+  if (/^(tv|tv[ _]short|ona|ova|special|movie|music|film)$/i.test(f)) return 'video';
+  return undefined;
+}
+
 export function mediumMismatch(type: string | null | undefined, meta: Pick<SuspectMeta, 'format' | 'medium'>, chapter?: number | null): boolean {
   const def = typeDef(type);
   const mine = def.family ? KIND[def.family] : undefined;
-  const theirs = meta.medium ? KIND[meta.medium] : undefined;
+  const theirs = sourceKind(meta);
   if (mine && theirs && mine !== theirs) return true;
   return def.kind === 'chapters' && /^one[- ]?shot$/i.test(meta.format ?? '') && (chapter ?? 0) >= 2;
 }
