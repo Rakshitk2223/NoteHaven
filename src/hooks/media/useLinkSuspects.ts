@@ -18,15 +18,20 @@ async function loadFacts(pairs: Array<{ source: string; id: string }>): Promise<
   const out = new Map<string, LinkSourceFacts>();
   const bySource = new Map<string, string[]>();
   for (const p of pairs) bySource.set(p.source, [...(bySource.get(p.source) ?? []), p.id]);
+  // Every chunk at once (one round trip, not ten in a row: the hero waits on this).
+  const reads: Array<PromiseLike<void>> = [];
   for (const [source, ids] of bySource) {
     for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data, error } = await supabase.from('media_source_meta')
+      reads.push(supabase.from('media_source_meta')
         .select('source, source_id, title, alt_titles, country, format, medium, latest_chapter')
-        .eq('source', source).in('source_id', ids.slice(i, i + CHUNK));
-      if (error) throw error;
-      for (const r of (data ?? []) as Array<LinkSourceFacts & { source: string; source_id: string }>) out.set(metaKey(r.source, r.source_id), r);
+        .eq('source', source).in('source_id', ids.slice(i, i + CHUNK))
+        .then(({ data, error }) => {
+          if (error) throw error;
+          for (const r of (data ?? []) as Array<LinkSourceFacts & { source: string; source_id: string }>) out.set(metaKey(r.source, r.source_id), r);
+        }));
     }
   }
+  await Promise.all(reads);
   return out;
 }
 

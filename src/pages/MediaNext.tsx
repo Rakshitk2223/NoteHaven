@@ -124,6 +124,7 @@ export default function MediaNext() {
   // state, or opening one opens both (the hidden one pinned top-left over the page).
   const [menuAt, setMenuAt] = useState<'desk' | 'phone' | null>(null);
   const menuOpen = menuAt !== null;
+  const [confirmUndo, setConfirmUndo] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
@@ -132,7 +133,8 @@ export default function MediaNext() {
   const [unlinkRow, setUnlinkRow] = useState<MediaItem | null>(null);
   const [linkPicks, setLinkPicks] = useState<Map<number, number>>(() => new Map());
   const checking = useCheckingIds();
-  const linkRun = useLinkRun(true);
+  // His rows are the wall's own list; the proposals (~450 KB) are read only when the ⋯ menu or a link sheet opens.
+  const linkRun = useLinkRun(true, { rows: items as never, load: menuOpen || queueOpen || autoOpen });
 
   useEffect(() => {
     try { localStorage.setItem(FILTER_KEY, JSON.stringify({ category: filter.category, status: filter.status, sort: filter.sort })); } catch { /* ignore */ }
@@ -147,7 +149,8 @@ export default function MediaNext() {
 
   const { apply, applyPatch, undo } = useProgressMutation({ setEditingItem, setUpdatingIds });
 
-  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000 });
+  // Read when the ⋯ menu opens (it walks recent batches and their titles), never on load.
+  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, enabled: menuOpen || confirmUndo });
   // "Wrong covers · N": counted when the ⋯ menu opens (it reads the whole library), never on load.
   const wrongCount = useQuery({
     queryKey: ['mediaWrongCovers', 'count'], enabled: menuOpen, staleTime: 5 * 60_000,
@@ -313,7 +316,6 @@ export default function MediaNext() {
 
   // The Undo confirm names the batch; an Undo earlier this session is remembered so an
   // OLDER batch that surfaces next (an insert-only batch leaves no rows) is never undone silently.
-  const [confirmUndo, setConfirmUndo] = useState(false);
   const lastUndoneAt = (() => { try { return sessionStorage.getItem('notehaven.lastUndoneAt'); } catch { return null; } })();
   const prompt = bulk.data ? undoPrompt(bulk.data, lastUndoneAt, (iso) => format(new Date(iso), 'EEE d MMM, HH:mm')) : null;
 

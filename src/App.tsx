@@ -4,7 +4,9 @@ import { consumeUpdatedFlag, onRouteChange } from "@/lib/app-update";
 import { useEffect, lazy, Suspense } from 'react';
 import { MotionConfig } from "framer-motion";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { clearPersistedQueries, PERSIST_MAX_AGE_MS, PERSIST_SHAPE, shouldPersistQuery, wallPersister } from "@/lib/query-persist";
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { SidebarProvider } from "@/contexts/SidebarContext";
@@ -67,7 +69,7 @@ const queryClient = new QueryClient({
 const QueryCacheAuthReset = () => {
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') queryClient.clear();
+      if (event === 'SIGNED_OUT') { queryClient.clear(); void clearPersistedQueries(); }
     });
     return () => subscription.unsubscribe();
   }, []);
@@ -178,7 +180,12 @@ const AppShell = () => {
 };
 
 const App = () => (
-  <QueryClientProvider client={queryClient}>
+  // The Media wall's queries are kept on this device between visits (lib/query-persist:
+  // listed keys only, tied to his user id, cleared on sign-out, dropped when PERSIST_SHAPE changes).
+  <PersistQueryClientProvider client={queryClient} persistOptions={{
+    persister: wallPersister, maxAge: PERSIST_MAX_AGE_MS, buster: PERSIST_SHAPE,
+    dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+  }}>
     <AuthProvider>
       <QueryCacheAuthReset />
       <LinkJobResume />
@@ -190,7 +197,7 @@ const App = () => (
         </SidebarProvider>
       </PreferencesProvider>
     </AuthProvider>
-  </QueryClientProvider>
+  </PersistQueryClientProvider>
 );
 
 export default App;

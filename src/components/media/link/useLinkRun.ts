@@ -6,11 +6,11 @@
 // device, and the resolver resumes from the proposals it already saved. It
 // follows his eyes: a tab hidden for a while lets go (lib/media-resolve), and
 // any visible tab with the intent "running" picks the run up.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { runUpdatePass } from '../update-pass';
 import type { ResolverProgress } from '@/lib/media-resolve';
-import { type LinkState, buildLinkView, loadLinkState, unlinkedCount, type QueueItem } from './link-data';
+import { type LinkRow, type LinkState, buildLinkView, loadLinkState, unlinkedCount, type QueueItem } from './link-data';
 
 type ResolveModule = typeof import('@/lib/media-resolve');
 type Intent = 'running' | 'paused' | null;
@@ -50,29 +50,58 @@ export interface LinkRun {
 }
 
 const ACTIVE = new Set(['running', 'waiting', 'paused']);
+/** A proposals read this recent is reused when the menu reopens. */
+const STATE_FRESH_MS = 2 * 60_000;
 
-export function useLinkRun(enabled: boolean): LinkRun {
+/**
+ * `opts.rows`: his rows from the caller's own list (the wall's), so only the
+ * proposals are read. `opts.load`: read the proposals now (the ⋯ menu, the
+ * queue or the auto list is open). Proposals carry every candidate (~450 KB),
+ * so the wall reads them on demand, never on open; a live run always reads them.
+ */
+export function useLinkRun(enabled: boolean, opts: { rows?: LinkRow[]; load?: boolean } = {}): LinkRun {
   const [mod, setMod] = useState<ResolveModule | null>(null);
   const [progress, setProgress] = useState<ResolverProgress | null>(null);
-  const [state, setState] = useState<LinkState | null>(null);
+  const [loaded, setState] = useState<LinkState | null>(null);
+  const givenRows = opts.rows;
+  const state = useMemo<LinkState | null>(() => (givenRows ? (loaded ? { rows: givenRows, proposals: loaded.proposals } : null) : loaded), [givenRows, loaded]);
+  const running = !!progress && ACTIVE.has(progress.state);
+  const want = enabled && ((opts.load ?? true) || running);
+  const wantRef = useRef(want);
+  wantRef.current = want;
+  const proposalsOnly = !!givenRows;
+  const inflight = useRef<Promise<void> | null>(null);
+  const loadedAt = useRef(0);
   const [intent, setIntentState] = useState<Intent>(readIntent);
   const lastDone = useRef(-1);
   const lastState = useRef<string | null>(null);
   const queryClient = useQueryClient();
 
   const setIntent = useCallback((v: Intent) => { writeIntent(v); setIntentState(v); }, []);
+  // One read at a time: a second ask while one is in flight shares it (the
+  // subscription's first tick used to read everything a second time on open).
   const refresh = useCallback(async () => {
-    try { setState(await loadLinkState()); } catch (e) { console.error('Link state load failed:', e); }
-  }, []);
+    if (inflight.current) return inflight.current;
+    const p = (async () => {
+      try { setState(await loadLinkState({ proposalsOnly })); loadedAt.current = Date.now(); } catch (e) { console.error('Link state load failed:', e); }
+    })().finally(() => { inflight.current = null; });
+    inflight.current = p;
+    return p;
+  }, [proposalsOnly]);
+  // Background re-reads (proposals landing, another tab's run) only once they're wanted.
+  const refreshIfWanted = useCallback(() => (wantRef.current ? refresh() : Promise.resolve()), [refresh]);
 
-  // Load the engine + state once the feature is live (migration 29).
+  // Load the engine once the feature is live (migration 29).
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     void import('@/lib/media-resolve').then((m) => { if (!cancelled) setMod(m); });
-    void refresh();
     return () => { cancelled = true; };
-  }, [enabled, refresh]);
+  }, [enabled]);
+  // The state: when first wanted, and again when wanted after a while (the ⋯ menu reopened).
+  useEffect(() => {
+    if (want && (!loaded || Date.now() - loadedAt.current > STATE_FRESH_MS)) void refresh();
+  }, [want]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live progress; re-read the counts as proposals land (not every tick) and when a run stops.
   useEffect(() => {
@@ -83,14 +112,14 @@ export function useLinkRun(enabled: boolean): LinkRun {
       setProgress(p);
       const moved = p.state !== lastState.current;
       lastState.current = p.state;
-      if (p.done - lastDone.current >= 10 || (moved && !ACTIVE.has(p.state))) { lastDone.current = p.done; void refresh(); }
+      if (p.done - lastDone.current >= 10 || (moved && !ACTIVE.has(p.state))) { lastDone.current = p.done; void refreshIfWanted(); }
       if (moved && (p.state === 'done' || p.state === 'cancelled')) {
         setIntent(null);
         // Linking let go of the sources: give what he approved meanwhile its details.
         void runUpdatePass(queryClient, { wait: true });
       }
     });
-  }, [mod, refresh, setIntent, queryClient]);
+  }, [mod, refreshIfWanted, setIntent, queryClient]);
 
   // Resume after a tab close (not when he'd paused it).
   const resumed = useRef(false);
@@ -114,10 +143,10 @@ export function useLinkRun(enabled: boolean): LinkRun {
     const t = window.setInterval(() => {
       if (!r.getProgress().runningElsewhere) return;
       take();
-      if (++ticks % 6 === 0) void refresh();
+      if (++ticks % 6 === 0) void refreshIfWanted();
     }, 5000);
     return () => { document.removeEventListener('visibilitychange', take); window.clearInterval(t); };
-  }, [mod, intent, refresh]);
+  }, [mod, intent, refreshIfWanted]);
 
   // Every start he taps takes over: he never has to find the tab that has it.
   const start = useCallback(() => { if (!mod) return; setIntent('running'); void mod.getResolver().start({ takeOver: true }); }, [mod, setIntent]);
@@ -142,7 +171,8 @@ export function useLinkRun(enabled: boolean): LinkRun {
     ready: !!mod && !!state,
     progress,
     intent,
-    unlinked: state ? unlinkedCount(state) : 0,
+    // From his rows alone: the wall knows it before (or without) reading any proposal.
+    unlinked: givenRows ? unlinkedCount({ rows: givenRows, proposals: [] }) : state ? unlinkedCount(state) : 0,
     counts,
     queue: view?.queue ?? [],
     autoMatched: view?.autoMatched ?? [],

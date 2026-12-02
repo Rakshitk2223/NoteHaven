@@ -14,13 +14,17 @@ export interface LinkState {
   proposals: ProposalRow[];
 }
 
-/** His rows (the resolver's columns) and his proposals, paged past 1000. */
-export async function loadLinkState(): Promise<LinkState> {
+/**
+ * His rows (the resolver's columns) and his proposals, paged past 1000.
+ * `proposalsOnly`: the caller already has his rows (the wall's own list), so
+ * only the proposals are read (rows come back empty).
+ */
+export async function loadLinkState(opts: { proposalsOnly?: boolean } = {}): Promise<LinkState> {
   const { data: { session } } = await supabase.auth.getSession();
   const uid = session?.user?.id;
   if (!uid) return { rows: [], proposals: [] };
   const [rows, proposals] = await Promise.all([
-    fetchAllRows<LinkRow>(() => supabase.from('media_tracker')
+    opts.proposalsOnly ? Promise.resolve([] as LinkRow[]) : fetchAllRows<LinkRow>(() => supabase.from('media_tracker')
       .select('id, title, type, status, cover_image, current_chapter, current_episode, link_status, source, source_id, updated_at, last_activity_at')
       .eq('user_id', uid).order('id') as never),
     fetchAllRows<ProposalRow>(() => supabase.from('media_link_proposals' as never)
