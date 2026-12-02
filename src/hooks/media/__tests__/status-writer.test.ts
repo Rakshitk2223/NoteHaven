@@ -9,6 +9,23 @@ function harness(update: (id: number, from: string, to: string) => Promise<boole
 }
 
 describe('status changes: rollback, Retry, Undo', () => {
+  it('History (migration 33): a saved change logs once, its Undo logs as undo; a failed or changed one logs nothing', async () => {
+    const logged: unknown[] = [];
+    let mode: 'ok' | 'throw' | 'changed' = 'ok';
+    const notices: StatusNotice[] = [];
+    const w = createStatusWriter({
+      update: async () => { if (mode === 'throw') throw new TypeError('Failed to fetch'); return mode === 'ok'; },
+      patch: () => {}, notify: (n) => notices.push(n), isOffline: () => false,
+      log: (...a) => { logged.push(a); },
+    });
+    await w.write(1, 'Plan to Watch', 'Completed');
+    await (notices[0] as Extract<StatusNotice, { kind: 'saved' }>).undo();
+    expect(logged).toEqual([[1, 'Plan to Watch', 'Completed', 'log'], [1, 'Completed', 'Plan to Watch', 'undo']]);
+    mode = 'throw'; await w.write(1, 'Plan to Watch', 'Completed');
+    mode = 'changed'; await w.write(1, 'Plan to Watch', 'Completed');
+    expect(logged).toHaveLength(2);
+  });
+
   it('offline: rolls back at once and offers Retry; Retry online saves', async () => {
     let fail = true;
     const h = harness(async () => { if (fail) throw new TypeError('Failed to fetch'); return true; });

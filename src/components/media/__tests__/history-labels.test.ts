@@ -22,6 +22,11 @@ describe('historyLines: one write, one line', async () => {
     // Either row order from the database.
     expect(historyLines([r(10, 'current_season', 1, 2, null), r(11, 'current_episode', 12, 7, 2)]).map((l) => `${l.fromText} → ${l.toText}`)).toEqual(['E12 → S2 · E7']);
   });
+  it('a film marked Watched (field status, migration 33) reads as its statuses', () => {
+    const row = { id: 20, media_id: 7, field: 'status', from_value: null, to_value: null, season: null, kind: 'log', from_status: 'Plan to Watch', to_status: 'Completed', created_at: at };
+    expect(historyLines([row]).map((l) => `${l.fromText} → ${l.toText}`)).toEqual(['Plan to Watch → Completed']);
+    expect(historyLines([{ ...row, from_status: null }])[0].fromText).toBe('No status');
+  });
   it('rows from different writes stay separate lines', () => {
     const lines = historyLines([r(12, 'current_episode', 7, 8, 2, '2026-12-02T11:00:00Z'), r(10, 'current_season', 1, 2, null)]);
     expect(lines.map((l) => `${l.fromText} → ${l.toText}`)).toEqual(['S2 · E7 → S2 · E8', 'Season 1 → Season 2']);

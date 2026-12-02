@@ -15,6 +15,8 @@ export interface StatusDeps {
   patch: (id: number, status: string) => void;
   notify: (n: StatusNotice) => void;
   isOffline: () => boolean;
+  /** After a saved change (History, migration 33): best-effort, never awaited. */
+  log?: (id: number, from: string, to: string, kind: 'log' | 'undo') => void;
 }
 
 export function createStatusWriter(d: StatusDeps) {
@@ -30,6 +32,7 @@ export function createStatusWriter(d: StatusDeps) {
       return false;
     }
     if (!ok) { d.patch(id, from); d.notify({ kind: 'changed' }); return false; }
+    d.log?.(id, from, to, opts.undo ? 'undo' : 'log');
     if (!opts.undo) d.notify({ kind: 'saved', from, to, undo: () => write(id, to, from, { undo: true }) });
     return true;
   };

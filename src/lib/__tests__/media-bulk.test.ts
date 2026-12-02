@@ -5,6 +5,8 @@ type Row = Record<string, unknown>;
 const tracker = new Map<number, Row>();
 let journal: Row[] = [];
 const logs: Row[] = [];
+/** Migration 33: the journal's FK is ON DELETE SET NULL (was CASCADE). */
+let setNull = false;
 
 function builder(table: string) {
   const q = {
@@ -51,7 +53,11 @@ function builder(table: string) {
       const hit = [...tracker.values()].filter((r) => q.matches(r));
       for (const r of hit) {
         if (q._op === 'update') tracker.set(r.id as number, { ...r, ...q._patch });
-        if (q._op === 'delete') { tracker.delete(r.id as number); journal = journal.filter((j) => j.media_id !== r.id); }
+        if (q._op === 'delete') {
+          tracker.delete(r.id as number);
+          if (setNull) for (const j of journal) { if (j.media_id === r.id) j.media_id = null; }
+          else journal = journal.filter((j) => j.media_id !== r.id);
+        }
       }
       return Promise.resolve({ data: hit.map((r) => ({ id: r.id })), error: null });
     },
@@ -66,7 +72,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: fake }));
 
 const { writeJournal, undoBatch, latestUndoableBatch } = await import('../media-bulk');
 
-beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; });
+beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; setNull = false; });
 
 describe('bulk journal + undo', () => {
   it('restores rows that still hold what the change wrote, and logs a History undo row', async () => {
@@ -104,6 +110,20 @@ describe('bulk journal + undo', () => {
     expect(r).toMatchObject({ removed: 1, skipped: 1 });
     expect(tracker.has(7)).toBe(false);
     expect(tracker.has(8)).toBe(true);
+  });
+
+  it('after migration 33 (SET NULL): a removed title’s entry is closed; an entry for a deleted title is skipped', async () => {
+    setNull = true;
+    tracker.set(7, { id: 7, user_id: 'u', title: 'A', current_chapter: 3 });
+    await writeJournal('b5', 'import', [{ media_id: 7, op: 'insert', before: {}, after: { title: 'A', current_chapter: 3 } }]);
+    expect(await undoBatch('b5')).toMatchObject({ removed: 1 });
+    expect(journal[0]).toMatchObject({ media_id: null });
+    expect(journal[0].undone_at).toBeTruthy();
+    // A title he deleted himself: its entry stays, pointing nowhere; Undo skips it and closes it.
+    journal.push({ id: 9, batch_id: 'b6', kind: 'cover', op: 'update', media_id: null, before: { cover_image: 'a' }, after: { cover_image: 'b' }, undone_at: null });
+    expect(await latestUndoableBatch()).toBeNull();
+    expect(await undoBatch('b6')).toEqual({ restored: 0, removed: 0, skipped: 1, failed: 0 });
+    expect(journal.find((j) => j.id === 9)!.undone_at).toBeTruthy();
   });
 
   it('refuses to journal an entry with nothing to guard an undo on', async () => {

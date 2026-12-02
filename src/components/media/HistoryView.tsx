@@ -5,20 +5,23 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { CoverArt } from './CoverArt';
-import { historyLines, originLabel } from './history-labels';
+import { historyLines, isMissingColumn, originLabel, STATUS_COLS } from './history-labels';
 
 const PAGE = 50;
 
 interface LogRow {
   id: number;
   media_id: number;
-  field: 'current_chapter' | 'current_episode' | 'current_season';
+  field: 'current_chapter' | 'current_episode' | 'current_season' | 'status';
   from_value: number | null;
   to_value: number | null;
   season: number | null;
   kind: 'log' | 'undo';
   /** Migration 29: who wrote it besides him (e.g. 'tachimanga'); absent before 29. */
   origin?: string | null;
+  /** Migration 33: a film marked Watched (field 'status'); absent before 33. */
+  from_status?: string | null;
+  to_status?: string | null;
   created_at: string;
   media_tracker: { id: number; title: string; type: string; cover_image: string | null } | null;
 }
@@ -43,9 +46,10 @@ export function HistoryView({ onOpen }: { onOpen: (mediaId: number) => void }) {
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .range(from, from + PAGE - 1);
-      // origin arrives with migration 29; without it, History still loads (just unlabelled).
-      let { data, error } = await run(`${BASE}, origin`);
-      if (error && ((error as { code?: string }).code === '42703' || (error as { code?: string }).code === 'PGRST204')) ({ data, error } = await run(BASE));
+      // origin arrives with migration 29, the status columns with 33; History loads without either.
+      let { data, error } = await run(`${BASE}, origin, ${STATUS_COLS}`);
+      if (error && isMissingColumn(error)) ({ data, error } = await run(`${BASE}, origin`));
+      if (error && isMissingColumn(error)) ({ data, error } = await run(BASE));
       if (error) throw error;
       return (data ?? []) as unknown as LogRow[];
     },

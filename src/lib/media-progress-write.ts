@@ -92,6 +92,43 @@ export async function appendProgressLog(
   }
 }
 
+// A status History row (migration 33: field 'status', from_status / to_status).
+// Before 33 the insert is refused (the field CHECK, or the columns unknown):
+// stop trying for the session, quietly. A status change never waits on this.
+let statusLogMissing = false;
+const STATUS_LOG_NOT_READY = new Set(['23514', 'PGRST204', '42703', 'PGRST205', '42P01']);
+
+/**
+ * Append one History row for a status change (a film marked Watched, its Undo).
+ * Best-effort: never throws, never shows an error; the status itself is saved.
+ */
+export async function appendStatusLog(
+  item: { id: number; user_id: string },
+  from: string | null,
+  to: string,
+  kind: 'log' | 'undo',
+): Promise<void> {
+  if (statusLogMissing || logTableMissing || from === to) return;
+  try {
+    const { error } = await supabase.from('media_progress_log' as never).insert([{
+      user_id: item.user_id, media_id: item.id, field: 'status', from_status: from, to_status: to, kind,
+    }] as never);
+    if (error) {
+      if (STATUS_LOG_NOT_READY.has((error as { code?: string }).code ?? '')) statusLogMissing = true;
+      else console.warn('media_progress_log status insert failed (the status itself was saved):', error.message);
+    }
+  } catch (e) {
+    console.warn('media_progress_log status insert threw (the status itself was saved):', e);
+  }
+}
+
+/** appendStatusLog for the signed-in user (a status change from the wall or the title sheet). */
+export async function logStatusChange(id: number, from: string | null, to: string, kind: 'log' | 'undo'): Promise<void> {
+  if (statusLogMissing) return;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session?.user) await appendStatusLog({ id, user_id: session.user.id }, from, to, kind);
+}
+
 export interface CasWriteOptions {
   /** Set-to-N, undo, an import value: never overwrite a position it didn't see. */
   explicit: boolean;

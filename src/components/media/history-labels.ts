@@ -18,10 +18,22 @@ export interface HistRow {
   season: number | null;
   kind: string;
   origin?: string | null;
+  /** field 'status' (migration 33): a film marked Watched, its Undo. */
+  from_status?: string | null;
+  to_status?: string | null;
   created_at: string;
 }
 
 export type HistLine<T extends HistRow> = T & { fromText: string; toText: string };
+
+/** Migration 33's status columns, selected when they exist. */
+export const STATUS_COLS = 'from_status, to_status';
+
+/** The select named a column this database doesn't have yet (a migration not pasted). */
+export const isMissingColumn = (error: unknown): boolean => {
+  const code = (error as { code?: string } | null)?.code;
+  return code === '42703' || code === 'PGRST204';
+};
 
 /**
  * History lines, newest first. One write that moved both the season and the
@@ -40,6 +52,10 @@ export function historyLines<T extends HistRow>(rows: readonly T[]): HistLine<T>
       const e = a.field === 'current_season' ? b : a;
       out.push({ ...e, fromText: logValueText('current_episode', e.from_value, s.from_value), toText: logValueText('current_episode', e.to_value, s.to_value) });
       i++;
+      continue;
+    }
+    if (a.field === 'status') {
+      out.push({ ...a, fromText: a.from_status || 'No status', toText: a.to_status || 'No status' });
       continue;
     }
     out.push({ ...a, fromText: logValueText(a.field, a.from_value, a.season), toText: logValueText(a.field, a.to_value, a.season) });

@@ -4,6 +4,8 @@
 import { createElement, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { logStatusChange } from '@/lib/media-progress-write';
+import { kindOf } from '@/lib/media-types';
 import { useToast } from '@/components/ui/use-toast';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import type { MediaItem } from '@/components/media/types';
@@ -29,6 +31,11 @@ export function useStatusSetter() {
         for (const key of [WALL_KEY, ['dashboardMediaDoor'] as const]) qc.setQueryData<MediaItem[]>(key, (old) => old?.map((i) => (i.id === id ? { ...i, status } : i)));
       },
       isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
+      // A film's Watched (and its Undo) is a History line (migration 33; nothing before it).
+      log: (id, from, to, kind) => {
+        const type = qc.getQueryData<MediaItem[]>(WALL_KEY)?.find((i) => i.id === id)?.type;
+        if (kindOf(type) === 'one-shot') void logStatusChange(id, from, to, kind);
+      },
       notify: (n) => {
         if (n.kind === 'saved') toast({ title: `${n.from} → ${n.to}`, action: action('Undo', () => { void n.undo(); }) });
         else if (n.kind === 'failed') toast({ title: n.text, description: 'The status is as it was.', variant: 'destructive', action: action('Retry', () => { void n.retry(); }) });

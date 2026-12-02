@@ -11,7 +11,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, FolderInput, ImageIcon, Link2, Minus, MoreHorizontal, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
 import { removeAdded } from '@/lib/media-add';
 import { moveTitles } from '@/lib/media-category-move';
-import { typeNames } from '@/lib/media-types';
+import { kindOf, typeNames } from '@/lib/media-types';
+import { logStatusChange } from '@/lib/media-progress-write';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -27,7 +28,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
-import { historyLines, originLabel } from '@/components/media/history-labels';
+import { historyLines, isMissingColumn, originLabel, STATUS_COLS } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalk, type WalkState } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
@@ -57,7 +58,7 @@ interface TitleSheetProps {
   onLink: (item: MediaItem) => void;
 }
 
-interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; created_at: string }
+interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; from_status?: string | null; to_status?: string | null; created_at: string }
 
 
 export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink }: TitleSheetProps) {
@@ -110,11 +111,14 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     enabled: id != null,
     staleTime: 30_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('media_progress_log')
-        .select('id, field, from_value, to_value, season, kind, origin, created_at')
+      const BASE = 'id, field, from_value, to_value, season, kind, origin, created_at';
+      const run = (cols: string) => supabase.from('media_progress_log').select(cols as never)
         .eq('media_id', id!).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8);
+      // The status columns arrive with migration 33; without them History reads as before.
+      let { data, error } = await run(`${BASE}, ${STATUS_COLS}`);
+      if (error && isMissingColumn(error)) ({ data, error } = await run(BASE));
       if (error) throw error;
-      return (data ?? []) as LogRow[];
+      return (data ?? []) as unknown as LogRow[];
     },
   });
 
@@ -144,6 +148,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
       for (const key of [WALL_KEY, ['dashboardMediaDoor'] as const]) qc.setQueryData<MediaItem[]>(key, (old) => old?.map((i) => (i.id === id ? { ...i, status } : i)));
     },
     isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
+    // A film's status change (Watched, its Undo) is a History line (migration 33; nothing before it).
+    log: (id, from, to, kind) => {
+      if (kindOf(item.type) !== 'one-shot') return;
+      void logStatusChange(id, from, to, kind).then(() => qc.invalidateQueries({ queryKey: ['mediaHistory'] }));
+    },
     notify: (n) => {
       if (n.kind === 'saved') {
         toast({ title: `${n.from} → ${n.to}`, description: item.title, action: <ToastAction altText="Undo" onClick={() => { void n.undo(); }}>Undo</ToastAction> });

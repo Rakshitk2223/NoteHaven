@@ -635,7 +635,7 @@ export type Database = {
           created_at: string
           id: number
           kind: string
-          media_id: number
+          media_id: number | null
           op: string
           undone_at: string | null
           user_id: string
@@ -659,14 +659,14 @@ export type Database = {
           created_at?: string
           id?: never
           kind?: string
-          media_id?: number
+          media_id?: number | null
           op?: string
           undone_at?: string | null
           user_id?: string
         }
         Relationships: [
           {
-            foreignKeyName: "media_bulk_journal_media_id_fkey"
+            foreignKeyName: "media_bulk_journal_media_id_fkey_set_null"
             columns: ["media_id"]
             isOneToOne: false
             referencedRelation: "media_tracker"
@@ -871,6 +871,7 @@ export type Database = {
         Row: {
           created_at: string
           field: string
+          from_status: string | null
           from_value: number | null
           id: number
           kind: string
@@ -878,12 +879,14 @@ export type Database = {
           origin: string | null
           part_key: string | null
           season: number | null
+          to_status: string | null
           to_value: number | null
           user_id: string
         }
         Insert: {
           created_at?: string
           field: string
+          from_status?: string | null
           from_value?: number | null
           id?: never
           kind?: string
@@ -891,12 +894,14 @@ export type Database = {
           origin?: string | null
           part_key?: string | null
           season?: number | null
+          to_status?: string | null
           to_value?: number | null
           user_id?: string
         }
         Update: {
           created_at?: string
           field?: string
+          from_status?: string | null
           from_value?: number | null
           id?: never
           kind?: string
@@ -904,6 +909,7 @@ export type Database = {
           origin?: string | null
           part_key?: string | null
           season?: number | null
+          to_status?: string | null
           to_value?: number | null
           user_id?: string
         }

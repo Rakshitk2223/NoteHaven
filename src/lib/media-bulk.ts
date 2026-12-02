@@ -116,7 +116,8 @@ async function restorableIn(batchId: string): Promise<number> {
   const entries = (data ?? []) as unknown as Array<Pick<JournalEntry, 'media_id' | 'after'>>;
   const cols = new Set<string>(['id']);
   for (const e of entries) for (const k of Object.keys(e.after ?? {})) if (!UNGUARDED_COLUMNS.has(k)) cols.add(k);
-  const ids = [...new Set(entries.map((e) => e.media_id))];
+  // Migration 33: an entry whose title was deleted keeps media_id null (nothing to restore).
+  const ids = [...new Set(entries.map((e) => e.media_id).filter((m): m is number => m != null))];
   const current = new Map<number, Record<string, unknown>>();
   for (let i = 0; i < ids.length; i += 200) {
     const { data: rows, error: e2 } = await supabase.from('media_tracker').select([...cols].join(', ') as never).in('id', ids.slice(i, i + 200));
@@ -187,8 +188,9 @@ interface StoredEntry extends JournalEntry {
  * or 'skipped' (changed since, or nothing to guard on). Throws on a request error.
  */
 export async function restoreEntry(e: JournalEntry, kind: BulkKind, userId: string): Promise<'restored' | 'removed' | 'skipped'> {
-  // Never act without a guard (a row written before hasGuard existed, say).
-  if (!hasGuard(e.after)) return 'skipped';
+  // Never act without a guard (a row written before hasGuard existed, say), and
+  // never on an entry whose title was deleted (migration 33 keeps it, media_id null).
+  if (!hasGuard(e.after) || e.media_id == null) return 'skipped';
   if (e.op === 'insert') {
     // The change created this title: remove it, unless it's been touched since.
     // Tags live in media_tags (deleting would cascade them away): any tag = his now.
@@ -263,8 +265,9 @@ export async function undoBatch(batchId: string): Promise<UndoOutcome> {
       const r = await restoreEntry(e, e.kind, userId);
       out[r] += 1;
       if (r === 'restored' && e.kind === 'link') unlinked.push(e.media_id);
-      // Removed rows took their journal row with them (ON DELETE CASCADE).
-      if (r !== 'removed') handled.push(e.id);
+      // A removed title's entry: before migration 33 it went with the row (CASCADE)
+      // and this marks nothing; after 33 it stays (media_id null) and is closed here.
+      handled.push(e.id);
     } catch (err) {
       console.error('Bulk undo failed for one row:', err);
       out.failed += 1;
