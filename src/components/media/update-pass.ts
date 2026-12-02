@@ -59,13 +59,26 @@ export function retryPartsWalk(id: number): void {
   void import('@/lib/media-update').then(({ getUpdater }) => getUpdater().walkPartsSoon([id])).catch(() => undefined);
 }
 
-/** Whether this title's parts walk failed this session (the sheet shows a message and Retry). Returns the unsubscribe. */
-export function watchWalkFailed(id: number, fn: (failed: boolean) => void): () => void {
+export interface WalkState {
+  /** Queued or running right now: a request is behind the spinner. */
+  pending: boolean;
+  /** Its walk ended this session (answered, failed or skipped). */
+  ended: boolean;
+  /** The source couldn't answer (the sheet shows a message and Retry). */
+  failed: boolean;
+}
+
+/** This title's parts walk, live. Returns the unsubscribe. */
+export function watchWalk(id: number, fn: (s: WalkState) => void): () => void {
   let stop = () => {};
   let dead = false;
   void import('@/lib/media-update').then(({ getUpdater }) => {
     if (dead) return;
-    stop = getUpdater().subscribe((p) => fn(!!p.walkFailed?.includes(id)));
+    stop = getUpdater().subscribe((p) => fn({
+      pending: p.current === id || !!p.urgent?.includes(id),
+      ended: !!p.walked?.includes(id),
+      failed: !!p.walkFailed?.includes(id),
+    }));
   }).catch(() => undefined);
   return () => { dead = true; stop(); };
 }

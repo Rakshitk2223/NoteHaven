@@ -29,7 +29,7 @@ import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
 import { historyLines, originLabel } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
-import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalkFailed } from '@/components/media/update-pass';
+import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalk, type WalkState } from '@/components/media/update-pass';
 import { aheadOfLatest } from '@/lib/media-update';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -87,8 +87,10 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   const needsWalk = !!item && isWatchable(item) && item.link_status === 'linked' && show.isSuccess
     && (!(show.data?.parts.length) || show.data?.complete === false);
   useEffect(() => { if (needsWalk && id != null && walkPartsOnOpen(id)) setAskedParts(id); }, [needsWalk, id]);
-  // The source couldn't give the parts: one plain message and Retry on tap (never a spinner forever).
-  const [walkFailed, setWalkFailed] = useState(false);
+  // The walk, live: a spinner only while a request is queued or running; failed → a message and Retry;
+  // ended incomplete → the count it found and a quiet "Check for more parts" (never a spinner forever).
+  const [walk, setWalk] = useState<WalkState>({ pending: false, ended: false, failed: false });
+  const walkFailed = walk.failed;
   const [editing, setEditing] = useState(false);
   // The ⋯ menu: fix a wrong title by hand (cover, link).
   const [coverOpen, setCoverOpen] = useState(false);
@@ -98,8 +100,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   useEffect(() => { setEditing(false); setCoverOpen(false); setConfirmUnlink(false); setConfirmDelete(false); setMoveTo(null); }, [id]);
   // Escape still closes the sheet while an Undo toast is up.
   useEffect(() => (id == null ? undefined : closeOnEscapeOverToasts(onClose)), [id, onClose]);
-  useEffect(() => { setWalkFailed(false); return id == null ? undefined : watchWalkFailed(id, setWalkFailed); }, [id]);
-  const retryWalk = () => { if (id == null) return; setWalkFailed(false); setAskedParts(id); retryPartsWalk(id); };
+  useEffect(() => { setWalk({ pending: false, ended: false, failed: false }); return id == null ? undefined : watchWalk(id, setWalk); }, [id]);
+  const retryWalk = () => { if (id == null) return; setWalk({ pending: true, ended: false, failed: false }); setAskedParts(id); retryPartsWalk(id); };
   const history = useQuery({
     queryKey: ['mediaHistory', 'title', id],
     enabled: id != null,
@@ -313,6 +315,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
         {hasParts && (
           <ShowParts item={item as ShowItem} parts={parts} complete={show.data!.complete} busy={busy}
+            walking={walk.pending || (askedParts === item.id && !walk.ended && !walk.failed)}
             walkFailed={walkFailed && !checking.has(item.id)} onRetryWalk={retryWalk}
             onStep={(i, d) => onStep(i, d)} onSet={onSet} onUsePoster={(u) => void applyPoster(u)}
             selected={partKey} onSelect={setPartKey} />

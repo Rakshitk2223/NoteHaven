@@ -146,6 +146,13 @@ export function originMismatch(type: string | null | undefined, meta: Pick<Suspe
   return false;
 }
 
+/** Strongest first, for the reason line: another kind of work explains a different name, so it leads. */
+const SIGNAL_ORDER: readonly string[] = ['medium', 'alias', 'title', 'origin', 'ahead', 'new30'];
+export function orderSignals<T extends string>(signals: ReadonlyArray<T>): T[] {
+  const rank = (s: string) => { const i = SIGNAL_ORDER.indexOf(s); return i < 0 ? SIGNAL_ORDER.length : i; };
+  return [...signals].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Is this linked title probably linked to the wrong work? An unlinked row never is. */
 export function linkSuspect(row: SuspectRow, meta: SuspectMeta | null | undefined): LinkSuspect {
   if (row.link_status !== 'linked' || !meta) return { suspect: false, signals: [], titleScore: null };

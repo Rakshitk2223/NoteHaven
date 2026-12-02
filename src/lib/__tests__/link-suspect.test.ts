@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { linkSuspect, mainScore, mediumMismatch, originMismatch, pairScore, titleScore } from '@/lib/link-suspect';
+import { linkSuspect, mainScore, mediumMismatch, orderSignals, originMismatch, pairScore, titleScore } from '@/lib/link-suspect';
 import { setCustomTypes } from '@/lib/media-types';
 
 // Invented titles only.
@@ -140,5 +140,14 @@ describe('linkSuspect', () => {
     expect(linkSuspect(row({ link_status: 'unlinked', title: 'Lantern Court' }), meta({ title: 'Glass Orchard', country: 'CN' })).suspect).toBe(false);
     expect(linkSuspect(row({ link_status: null }), meta({ country: 'CN' })).suspect).toBe(false);
     expect(linkSuspect(row(), null)).toEqual({ suspect: false, signals: [], titleScore: null });
+  });
+});
+
+describe('the reason line leads with the strongest signal', () => {
+  it('an Anime linked to a manga: "Another kind of work" before "Different name"', () => {
+    const r = linkSuspect(row({ type: 'Anime', title: 'Lantern Court' }), meta({ title: 'Glass Orchard', alt_titles: [], medium: 'comic', country: 'JP' }));
+    expect(r.signals.sort()).toEqual(['medium', 'title']);
+    expect(orderSignals(r.signals)).toEqual(['medium', 'title']);
+    expect(orderSignals(['new30', 'origin', 'title', 'alias'])).toEqual(['alias', 'title', 'origin', 'new30']);
   });
 });

@@ -50,10 +50,12 @@ interface ShowPartsProps {
   onSelect: (key: string) => void;
   /** The rest of the parts couldn't be loaded: say so, with Retry (no endless "loading"). */
   walkFailed?: boolean;
+  /** A parts request is queued or running for it (the only time "More parts loading" spins). */
+  walking?: boolean;
   onRetryWalk?: () => void;
 }
 
-export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePoster, selected, onSelect, walkFailed, onRetryWalk }: ShowPartsProps) {
+export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePoster, selected, onSelect, walkFailed, walking, onRetryWalk }: ShowPartsProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [working, setWorking] = useState<string | null>(null);
@@ -75,7 +77,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
   // Counted only from the COMPLETE part list, so it never changes under him ("5 seasons and an OVA" →
   // "6 seasons and 3 OVAs" as the walk fills in): until then no summary; the Watch order list
   // says once that more parts are loading (or couldn't load, with Retry).
-  const summary = !complete ? null
+  const summary = !complete && (walking || walkFailed) ? null
     : ep <= 0 || (mine && mine.season === 1 && ep < (mine.episodes ?? Infinity)) ? aheadSummary(views, cursor) ?? partsSummary(views) : partsSummary(views);
   const sel = views.find((v) => v.key === selected) ?? mine;
   // "Season 2", not "Season 2 · <Show> 2": a part's name only when it says something of its own.
@@ -204,7 +206,7 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
       </div>
 
       <section aria-label="Watch order" className="flex flex-col gap-2">
-        <p className="text-base font-bold text-foreground">Watch order <span className="text-xs font-normal text-muted-foreground">{complete ? `${views.length} part${views.length === 1 ? '' : 's'}` : `${views.length}+ parts`}</span></p>
+        <p className="text-base font-bold text-foreground">Watch order <span className="text-xs font-normal text-muted-foreground">{complete || !walking ? `${views.length} part${views.length === 1 ? '' : 's'}` : `${views.length}+ parts`}</span></p>
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {views.map((v, i) => {
             const isMine = i === at;
@@ -251,9 +253,14 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
               <span>Couldn’t load the rest of the parts.</span>
               <Button type="button" size="sm" variant="outline" className="h-10" onClick={onRetryWalk}>Retry</Button>
             </li>
-          ) : (
+          ) : walking ? (
             <li className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> More parts loading</li>
-          ))}
+          ) : onRetryWalk ? (
+            // The walk ended without the whole list and nothing is asking: what it found stands, more on tap.
+            <li className="px-3 py-1">
+              <Button type="button" variant="ghost" size="sm" className="h-10 px-0 text-xs text-muted-foreground hover:text-foreground" onClick={onRetryWalk}>Check for more parts</Button>
+            </li>
+          ) : null)}
         </ul>
         {(ahead || (atEnd && !next)) && (
           <button type="button" disabled={busy} onClick={() => onSet(item, { current_season: (item.current_season ?? 1) + 1, current_episode: 0 })}

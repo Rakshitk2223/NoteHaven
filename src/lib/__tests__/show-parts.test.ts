@@ -265,3 +265,14 @@ describe('episode 0 never reads "Episode 0"', () => {
     expect(episodeLine(null, 0)).toBe('not started');
   });
 });
+
+describe('partsCountLabel: the link row and the sheet agree', async () => {
+  const { partsCountLabel } = await import('@/lib/show-parts');
+  it('"5+" while the search may not have seen them all; the sheet\'s count once it knows more', () => {
+    expect(partsCountLabel(5, null)).toBe('5+');
+    expect(partsCountLabel(5, 7)).toBe('7');
+    expect(partsCountLabel(5, undefined)).toBe('5');
+    expect(partsCountLabel(5, null, { count: 8 })).toBe('8'); // the sheet walked to 8
+    expect(partsCountLabel(5, null, { count: 0 })).toBe('5+'); // the sheet knows nothing yet
+  });
+});

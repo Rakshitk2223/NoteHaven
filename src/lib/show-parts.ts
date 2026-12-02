@@ -302,6 +302,17 @@ export function partOwnName(partTitle: string, showTitles: readonly string[]): s
 }
 
 /**
+ * "N parts inside" on an Add / Link row (pure). `partsTotal` null = the search
+ * may not have seen them all ("5+"). `known` = what the title sheet already
+ * holds for this same show (link mode on a linked title): the row then says the
+ * sheet's number, so the two never disagree.
+ */
+export function partsCountLabel(found: number, partsTotal: number | null | undefined, known?: { count: number } | null): string {
+  if (known && known.count > 0) return String(Math.max(found, known.count, partsTotal ?? 0));
+  return partsTotal === null ? `${found}+` : String(Math.max(partsTotal ?? 0, found));
+}
+
+/**
  * The facts line on a show row in Add / Link: "5 seasons · 130 episodes",
  * films / specials / OVAs counted apart ("5 seasons · 1 film"). Never a fact it
  * can't state: a franchise the search may not have seen whole gets no line at

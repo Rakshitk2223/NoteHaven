@@ -488,3 +488,60 @@ describe('Add says where a pick lands and what it searches', async () => {
     expect(addScopeLine('zz Novels', 'all', null)).toMatchObject({ adds: 'Adds to zz Novels', switchTo: null });
   });
 });
+
+describe('K: the right labels in the add box', async () => {
+  const { workLabel, preferOrigin, splitLibraryHits, isDoujin, asksForDoujin, titleKey, libraryIndex } = await import('@/lib/media-add-search');
+
+  it('a row says what the source says it is, never the category he is standing in', () => {
+    expect(workLabel({ medium: 'screen', format: 'TV', country: 'US' })).toBe('TV');
+    expect(workLabel({ medium: 'screen', format: 'Movie', country: 'JP' })).toBe('Film');
+    expect(workLabel({ medium: 'anime', format: 'TV', country: 'JP' })).toBe('Anime');
+    expect(workLabel({ medium: 'comic', format: 'Manhwa', country: null })).toBe('Manhwa');
+    expect(workLabel({ medium: 'comic', format: 'Doujinshi', country: 'JP' })).toBe('Manga'); // from the country, consistently
+    expect(workLabel({ medium: 'comic', format: null, country: 'CN' })).toBe('Manhua');
+  });
+
+  it('under a country category (KDrama) works made there come first; close matches stay last', () => {
+    const r = (id: string, country: string | null, close = false) => ({ source: 'tmdb', source_id: id, country, close }) as never;
+    const g = preferOrigin([{ family: 'screen', results: [r('us', 'US'), r('jp', 'JP'), r('kr', 'KR'), r('kr2', 'KR', true)] }], 'KDrama');
+    expect(g[0].results.map((c) => c.source_id)).toEqual(['kr', 'us', 'jp', 'kr2']);
+    expect(preferOrigin([{ family: 'screen', results: [r('us', 'US'), r('kr', 'KR')] }], 'Series')[0].results.map((c) => c.source_id)).toEqual(['us', 'kr']);
+  });
+
+  it('his own titles on a category: its kind on top, the other kinds below under "Also in your list"', () => {
+    const hits = [{ id: 1, title: 'A', type: 'Anime' }, { id: 2, title: 'A', type: 'Manga' }, { id: 3, title: 'A', type: 'Manhwa' }];
+    expect(splitLibraryHits(hits, 'Manga')).toEqual({ top: [hits[1], hits[2]], also: [hits[0]] });
+    expect(splitLibraryHits(hits, null)).toEqual({ top: hits, also: [] });
+  });
+
+  it('the same show on TMDB and TVmaze (same title, same year) is one row, TMDB first', () => {
+    const tv = (source: 'tmdb' | 'tvmaze', year: number | null) => ({ ...cand({ source, source_id: `${source}${year}`, title: 'Harbor Lights', medium: 'screen', format: 'TV', year }), fit: 'exact' as const, lane: `tv:${source}`, category: 'Series' });
+    const out = mergeWorks([tv('tvmaze', 2017), tv('tmdb', 2017)] as never, { sameYear: true });
+    expect(out.map((x) => [x.source, x.alsoOn])).toEqual([['tmdb', ['tvmaze']]]);
+    expect(mergeWorks([tv('tmdb', 2017), tv('tvmaze', 1994)] as never, { sameYear: true })).toHaveLength(2); // a remake stays apart
+    expect(mergeWorks([tv('tmdb', 2017), tv('tvmaze', null)] as never, { sameYear: true })).toHaveLength(2);
+  });
+
+  it('"in your list" ignores a leading article, apostrophes, punctuation and spaces', () => {
+    expect(titleKey("The Ocean's Eleven")).toBe(titleKey('Oceans Eleven'));
+    const find = libraryIndex([{ id: 5, title: "Ocean's Eleven", type: 'Movie', link_status: 'linked', source: 'tmdb', source_id: '161' }]);
+    expect(find({ source: 'tmdb', source_id: 'other', title: 'The Oceans Eleven', alt_titles: [] }, 'Movie')).toEqual({ open: 5 });
+    expect(matchLibrary([{ id: 5, title: "Ocean's Eleven", type: 'Movie' }], 'oceans')).toHaveLength(1);
+  });
+
+  it('doujinshi are dropped unless he asks for them', () => {
+    expect(isDoujin({ format: 'Doujinshi' })).toBe(true);
+    expect(isDoujin({ format: 'Manga' })).toBe(false);
+    expect(asksForDoujin('ember pact dj')).toBe(true);
+    expect(asksForDoujin('ember pact doujinshi')).toBe(true);
+    expect(asksForDoujin('djinn tales')).toBe(true); // a word starting "dj" counts: he sees them, never loses a title
+    expect(asksForDoujin('ember pact')).toBe(false);
+    const h = harness();
+    h.s.setQuery('ember pact'); h.flush();
+    h.leg('comic').answer(ok([
+      cand({ source: 'mangaupdates', source_id: 'w', title: 'Ember Pact', format: 'Manhwa' }),
+      cand({ source: 'mangaupdates', source_id: 'd', title: 'Ember Pact (Doujinshi)', format: 'Doujinshi' }),
+    ], [['mangaupdates', 'ok']]));
+    expect(h.s.getState().results.map((r) => r.source_id)).toEqual(['w']);
+  });
+});

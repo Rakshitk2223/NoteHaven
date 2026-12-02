@@ -510,6 +510,18 @@ describe('walkPartsSoon (a show opened without its parts)', () => {
     expect(fetched).toEqual(['anilist:71', 'tmdb:800']);
     expect(h.writes).toEqual([]); // a parts walk writes no latest: the edge stores the parts
     expect(h.updater.getProgress()).toMatchObject({ state: 'done', urgent: [] });
+    // Both walks ENDED (the sheet stops its spinner even if the source's list stays incomplete).
+    expect([...(h.updater.getProgress().walked ?? [])].sort()).toEqual([st.id, tv.id].sort());
+  });
+
+  it('a title that can\'t be walked (no longer linked) still ends: never a spinner with nothing behind it', async () => {
+    const r = row({ type: 'Anime', status: 'Watching', source: null as never, source_id: null as never, link_status: 'unlinked' as never, latest_checked_at: NOW });
+    const h = harness([r], { fetchDetail: async () => detail() });
+    h.updater.walkPartsSoon([r.id]);
+    await new Promise((res) => setTimeout(res, 30));
+    expect(h.updater.getProgress()).toMatchObject({ urgent: [], walked: [r.id] });
+    h.updater.walkPartsSoon([r.id]); // asking again: in flight again until it ends
+    expect(h.updater.getProgress().walked).toEqual([]);
   });
 });
 

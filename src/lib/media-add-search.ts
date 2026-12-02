@@ -15,7 +15,7 @@
 
 import type { Candidate, LegOutcome, MediaSource, SearchLeg, ShowExtras, SourceState, TypelessSearchAdapter } from '@/lib/media-sources';
 import type { EdgeFailure } from '@/lib/edge-function';
-import { familyOf, inferType, kindOf, sourcesFor, type SearchFamily } from '@/lib/media-types';
+import { familyOf, findType, inferType, kindOf, sourcesFor, type SearchFamily } from '@/lib/media-types';
 import { typeFit } from '@/lib/media-match';
 import { normalizeTitle } from '@/lib/title-match';
 import { holdSourcesForSearch } from '@/lib/source-yield';
@@ -93,10 +93,13 @@ export type AddCandidate = Candidate & ShowExtras & {
  * becomes one row: the source that ranks first for that category wins, the
  * others go in `alsoOn`, and a library match on any of them carries over (pure).
  */
-export function mergeWorks(list: readonly AddCandidate[]): AddCandidate[] {
+export function mergeWorks(list: readonly AddCandidate[], opts: { sameYear?: boolean } = {}): AddCandidate[] {
   const out: AddCandidate[] = [];
   const names = (c: AddCandidate) => new Set([c.title, ...c.alt_titles].map(normalizeTitle).filter(Boolean));
-  const near = (a: number | null, b: number | null) => a == null || b == null || Math.abs(a - b) <= 1;
+  // Shows (TMDB + TVmaze): the same title AND the same known year, or they stay apart (remakes share names).
+  const near = (a: number | null, b: number | null) => (opts.sameYear
+    ? a != null && b != null && a === b
+    : a == null || b == null || Math.abs(a - b) <= 1);
   const rank = (c: AddCandidate) => { const i = sourcesFor(c.category).indexOf(c.source as never); return i < 0 ? 99 : i; };
   for (const c of list) {
     const mine = names(c);
@@ -165,14 +168,21 @@ export interface AddSearch<T extends LibraryEntry = LibraryEntry> {
 // Pure helpers
 // ---------------------------------------------------------------------------
 
-/** His titles matching `q`: title starts-with first, then contains; normalised (case, accents, punctuation). */
+/**
+ * A title as the "is it in his list" checks compare it: normalised (case,
+ * accents, punctuation, a leading article) with the spaces taken out too, so
+ * "Ocean's Eleven", "Oceans Eleven" and "The Oceans-Eleven" are one title.
+ */
+export const titleKey = (s: string | null | undefined): string => normalizeTitle(s).replace(/ /g, '');
+
+/** His titles matching `q`: title starts-with first, then contains; normalised (case, accents, punctuation, spaces). */
 export function matchLibrary<T extends LibraryEntry>(rows: readonly T[], q: string, max = LIBRARY_HITS_MAX): T[] {
-  const n = normalizeTitle(q);
+  const n = titleKey(q);
   if (!n) return [];
   const starts: T[] = [];
   const contains: T[] = [];
   for (const r of rows) {
-    const t = normalizeTitle(r.title);
+    const t = titleKey(r.title);
     if (t.startsWith(n)) starts.push(r);
     else if (t.includes(n)) contains.push(r);
   }
@@ -192,6 +202,58 @@ const failedLane = (reason: EdgeFailure): LaneStatus =>
 
 const isFailed = (s: LaneStatus) => s === 'busy' || s === 'down' || s === 'timeout';
 
+/** A fan doujinshi (MangaUpdates' type), not the work itself. */
+export const isDoujin = (c: { format?: string | null }): boolean => /doujin/i.test(c.format ?? '');
+/** He's looking for one: the query says "dj" or "doujin". */
+export const asksForDoujin = (q: string): boolean => /(^|[^\p{L}])(dj|doujin)/iu.test(q);
+
+const COMIC_BY_COUNTRY: Record<string, string> = { KR: 'Manhwa', CN: 'Manhua', TW: 'Manhua', HK: 'Manhua', JP: 'Manga' };
+
+/**
+ * What a result IS, in the source's own terms (pure): never the category he's
+ * standing in (that's only where a pick lands, and the sheet says so). A comic
+ * by its format, else its country; anime; a film or a TV show; a novel.
+ */
+export function workLabel(c: { medium: string; format: string | null; country: string | null }): string {
+  const f = (c.format ?? '').trim();
+  if (c.medium === 'comic') {
+    const named = findType(f);
+    if (named && named.family === 'comic') return named.name;
+    return COMIC_BY_COUNTRY[(c.country ?? '').toUpperCase()] ?? (f || 'Comic');
+  }
+  if (c.medium === 'anime') return /movie/i.test(f) ? 'Anime film' : 'Anime';
+  if (c.medium === 'screen') return /^movie$/i.test(f) ? 'Film' : 'TV';
+  if (c.medium === 'novel') return 'Novel';
+  return f || 'Other';
+}
+
+/**
+ * Under a category made for countries (KDrama, JDrama, his Donghua…): works
+ * made there first, inside each kind, keeping close matches last and the
+ * order otherwise (pure). Any other category: unchanged.
+ */
+export function preferOrigin(groups: readonly ResultGroup[], target: string | null): ResultGroup[] {
+  const origin = (findType(target)?.origin ?? []).map((o) => o.toUpperCase());
+  if (!origin.length) return [...groups];
+  const rank = (c: AddCandidate) => (c.close ? 2 : origin.includes((c.country ?? '').toUpperCase()) ? 0 : 1);
+  return groups.map((g) => ({ ...g, results: g.results.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c) }));
+}
+
+/**
+ * His own titles the box matched, split for a category (pure): those of the
+ * category's kind of work go on top; the rest go below the results under
+ * "Also in your list". On All (no target) everything is on top.
+ */
+export function splitLibraryHits<T extends LibraryEntry>(hits: readonly T[], target: string | null): { top: T[]; also: T[] } {
+  if (!target) return { top: [...hits], also: [] };
+  const kind = (t: string | null | undefined) => {
+    const f = familyOf(t);
+    return f === 'comic' ? 'read' : f === 'anime' || f === 'screen' ? 'video' : f ?? `type:${(t ?? '').toLowerCase()}`;
+  };
+  const mine = kind(target);
+  return { top: hits.filter((h) => kind(h.type) === mine), also: hits.filter((h) => kind(h.type) !== mine) };
+}
+
 /** Library lookups for "already tracked": by source id, else same title in the same category. */
 /** Titles match within a KIND (comics, anime, screen…), not only the exact category: "Naruto" in Anime meets a Naruto result. */
 const kindKey = (type: string | null | undefined) => (familyOf(type) ?? `type:${(type ?? '').toLowerCase()}`);
@@ -204,7 +266,7 @@ export function libraryIndex(rows: readonly LibraryEntry[]) {
   const byTitle = new Map<string, LibraryEntry>();
   for (const r of rows) {
     if (r.source && r.source_id && r.link_status === 'linked') bySource.set(`${r.source}:${r.source_id}`, r.id);
-    const k = `${normalizeTitle(r.title)}|${kindKey(r.type)}`;
+    const k = `${titleKey(r.title)}|${kindKey(r.type)}`;
     // Prefer a linked row when two share a name.
     if (!byTitle.has(k) || r.link_status === 'linked') byTitle.set(k, r);
   }
@@ -213,7 +275,7 @@ export function libraryIndex(rows: readonly LibraryEntry[]) {
     if (hit !== undefined) return { open: hit };
     if (!category) return undefined;
     for (const t of [c.title, ...c.alt_titles]) {
-      const r = byTitle.get(`${normalizeTitle(t)}|${kindKey(category)}`);
+      const r = byTitle.get(`${titleKey(t)}|${kindKey(category)}`);
       if (r) return r.link_status === 'linked' ? { open: r.id } : { link: r.id };
     }
     return undefined;
@@ -237,8 +299,10 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
   let findInLibrary = libraryIndex([]);
   let state: AddSearchState<T> = { query: '', phase: 'idle', library: [], lanes: [], results: [], groups: [], scope: deps.scope ?? 'all', bare: null, canRetry: false };
   const legsNow = () => LEGS_OF[state.scope];
-  /** One leg's rows; comics merged to one row per work. */
-  const rowsOf = (l: SearchLeg) => (l === 'comic' ? mergeWorks(byLeg.get(l) ?? []) : byLeg.get(l) ?? []);
+  /** One leg's rows; comics merged to one row per work, and a show on TMDB and TVmaze to one row (TMDB first). */
+  const rowsOf = (l: SearchLeg) => (l === 'comic' ? mergeWorks(byLeg.get(l) ?? [])
+    : l === 'tv' ? mergeWorks(byLeg.get(l) ?? [], { sameYear: true })
+      : byLeg.get(l) ?? []);
   const groupsOf = (legs: readonly SearchLeg[]): ResultGroup[] => GROUP_ORDER
     .filter((f) => legs.some((l) => FAMILY_OF_LEG[l] === f))
     .map((family) => ({ family, results: legs.filter((l) => FAMILY_OF_LEG[l] === family).flatMap(rowsOf) }));
@@ -274,9 +338,12 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
   const toCandidates = (leg: SearchLeg, list: Array<Omit<Candidate, 'fit'> & ShowExtras>): AddCandidate[] => {
     const seen = new Set<string>();
     const out: AddCandidate[] = [];
+    const wantsDoujin = asksForDoujin(state.query);
     for (const c of list) {
       const key = `${c.source}:${c.source_id}`;
       if (seen.has(key)) continue;
+      // Fan doujinshi clutter a comic search: only when he asks for them ("dj", "doujin").
+      if (!wantsDoujin && isDoujin(c)) continue;
       seen.add(key);
       const category = inferType(c);
       out.push({

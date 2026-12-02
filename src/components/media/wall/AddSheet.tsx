@@ -19,9 +19,10 @@ import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
 import { landingCategory, searchScopeOf, typeNames } from '@/lib/media-types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { addScopeLine, enterAction, linkModeRows, orderResults, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
+import { addScopeLine, enterAction, linkModeRows, orderResults, preferOrigin, splitLibraryHits, workLabel, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
-import { parseParts, showFacts } from '@/lib/show-parts';
+import { parseParts, partsCountLabel, showFacts } from '@/lib/show-parts';
+import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
 import type { MediaItem } from '@/components/media/types';
 import { posterLabel } from './wall-view';
 
@@ -56,6 +57,11 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const { addPicked, addBare, undo, linkTo, unlink } = useAddEntry();
   const [openParts, setOpenParts] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // Link mode on a linked show: the parts its title sheet already knows (the same cached query).
+  const linkedParts = useShowParts(linkItem && linkItem.link_status === 'linked' ? (linkItem as ShowItem) : null);
+  const sameShow = (c: AddCandidate) => !!linkItem && (
+    (c.source === linkItem.source && c.source_id === linkItem.source_id)
+    || (!!linkItem.structure_source && c.source === linkItem.structure_source && c.source_id === linkItem.structure_id));
   // "Save as typed" from All: the category is his choice, shown in the row (default: his last one).
   const [typedCat, setTypedCat] = useState<string | null>(null);
   const typedCategory = target ?? typedCat ?? box.bare?.category ?? null;
@@ -67,7 +73,10 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
 
   const widen = () => box.setScope('all');
   const narrowed = box.scope !== 'all';
-  const hits = linkItem ? [] : box.library.slice(0, 4);
+  // His own titles: on a category, those of its kind on top; his other kinds below the results ("Also in your list").
+  const libHits = useMemo(() => splitLibraryHits(linkItem ? [] : box.library.slice(0, 4), target), [box.library, linkItem, target]);
+  const hits = libHits.top;
+  const inListType = (id: number) => library.find((r) => r.id === id)?.type ?? null;
 
   /** A picked result lands in the category he's on when it fits it (media-types landingCategory); the row says where. */
   const landIn = (c: AddCandidate): string | undefined => landingCategory(target, c);
@@ -144,7 +153,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const searching = box.phase === 'searching';
   // Close matches (the edge's relaxed search: a typo, a half-remembered title) go last, under their own heading.
   // His exact title first (the edge marks it), across kinds; close matches last.
-  const results = useMemo(() => orderResults(box.groups), [box.groups]);
+  // Under a category made for a country (KDrama, his Donghua…), works made there first.
+  const results = useMemo(() => preferOrigin(orderResults(box.groups), target), [box.groups, target]);
   // Link mode is about ONE title: only source results, each with Link; a single exact match of its kind first.
   const linkView = useMemo(() => (linkItem ? linkModeRows(results, linkItem.type) : null), [results, linkItem]);
   const shownGroups = linkView ? linkView.groups : results;
@@ -166,20 +176,22 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
               {/* Link mode: year and country on every row (same-named works are told apart only by them). */}
               {(linkItem
                 ? [c.year ?? 'Year unknown', c.country ? COUNTRY[c.country] ?? c.country : 'Country unknown', c.format]
-                : [landIn(c) ?? c.format, c.country ? COUNTRY[c.country] ?? c.country : null, c.year]).filter(Boolean).join(' · ')}
+                // What the source says it is (kind · country · year), never the category he's standing in.
+                : [workLabel(c), c.country ? COUNTRY[c.country] ?? c.country : null, c.year]).filter(Boolean).join(' · ')}
             </p>
             <p className="truncate text-xs text-muted-foreground">
               {/* What he's getting: a show's seasons / episodes / films from its parts; else what the source counts. */}
               {showFacts(parseParts(c.parts), c.partsTotal) ?? (c.chapters ? plural(c.chapters, 'chapter') : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? plural(c.episodes, 'episode') : '')}
             </p>
             <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]}{c.alsoOn?.length ? ` · also on ${c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}` : ''}</p>
-            {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list</p>}
+            {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list{inListType(c.inLibraryId) ? ` · ${inListType(c.inLibraryId)}` : ''}</p>}
             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
             {(c.parts?.length ?? 0) >= 2 && (
               <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
-                {/* Never a number the sheet then contradicts: "5+" while the search may not have seen them all. */}
-                {c.partsTotal === null ? `${c.parts!.length}+` : Math.max(c.partsTotal ?? 0, c.parts!.length)} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                {/* Never a number the sheet then contradicts: "5+" while the search may not have seen them all,
+                    the sheet's own count for the show this title is already linked to. */}
+                {partsCountLabel(c.parts!.length, c.partsTotal, sameShow(c) ? { count: linkedParts.data?.parts.length ?? 0 } : null)} parts inside {partsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
             )}
           </div>
@@ -233,7 +245,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
         <form onSubmit={(e) => {
           e.preventDefault();
           // Enter does what the "Save as typed" row says, only when no row is listed (never auto-picks).
-          const rowsListed = hits.length + results.reduce((n, g) => n + g.results.length, 0);
+          const rowsListed = hits.length + libHits.also.length + results.reduce((n, g) => n + g.results.length, 0);
           if (enterAction({ query: box.query, rowsListed, linkMode: !!linkItem }) === 'save') void saveTyped();
         }}
           className="flex h-12 items-center gap-2 rounded-xl border border-primary/70 bg-card pl-3.5 pr-1.5 focus-within:ring-2 focus-within:ring-ring">
@@ -256,7 +268,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-bold text-foreground">{h.title}</p>
-                  <p className="text-xs font-semibold text-accent-2">In your list{row ? ` · ${posterLabel(row).main}` : ''}</p>
+                  <p className="text-xs font-semibold text-accent-2">In your list · {h.type}{row ? ` · ${posterLabel(row).main}` : ''}</p>
                 </div>
                 <Button type="button" variant="outline" className="h-11" onClick={() => onOpenTitle(h.id)}>Open</Button>
               </div>
@@ -296,6 +308,21 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
                 </button>
               )}
             </>
+          )}
+
+          {libHits.also.length > 0 && (
+            <section aria-label="Also in your list" className="flex flex-col gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-faint">Also in your list</h3>
+              {libHits.also.map((h) => (
+                <div key={h.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-2">
+                  <div className="min-w-0 flex-1 px-1">
+                    <p className="truncate text-sm font-semibold text-foreground">{h.title}</p>
+                    <p className="text-xs text-muted-foreground">In your list · {h.type}</p>
+                  </div>
+                  <Button type="button" variant="outline" className="h-11" onClick={() => onOpenTitle(h.id)}>Open</Button>
+                </div>
+              ))}
+            </section>
           )}
 
           {!linkItem && box.query.trim() && (

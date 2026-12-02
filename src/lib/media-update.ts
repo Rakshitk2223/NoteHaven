@@ -138,6 +138,8 @@ export interface UpdateProgress {
   message: string | null;
   /** Titles whose parts walk (walkPartsSoon) the source couldn't answer this session: the sheet says so, with Retry. */
   walkFailed?: number[];
+  /** Titles whose parts walk ENDED this session (answered, failed or skipped): nothing is in flight for them. */
+  walked?: number[];
 }
 
 export interface UpdateDeps {
@@ -519,7 +521,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   const d: UpdateDeps = { ...defaultDeps, ...overrides };
   const paceMs = opts.paceMs ?? UPDATE_PACE_MS;
   const pollMs = opts.pollMs ?? 2000;
-  let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, current: null, urgent: [], waitingFor: null, message: null, walkFailed: [] };
+  let progress: UpdateProgress = { state: 'idle', done: 0, total: 0, grew: 0, failed: 0, current: null, urgent: [], waitingFor: null, message: null, walkFailed: [], walked: [] };
   /** checkSoon's queue, oldest first. */
   const urgent: number[] = [];
   /** walkPartsSoon's queue (one full detail each). */
@@ -581,6 +583,8 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
   /** Batched titles whose parts need one full action=detail, at the end of the pass. */
   const partsStale: UpdateRow[] = [];
 
+  const endWalk = (id: number) => [...(progress.walked ?? []).filter((x) => x !== id), id];
+
   /** The full detail for a parts-stale title: fills its parts in media_source_meta; its latest is already written. */
   async function walkParts(row: UpdateRow): Promise<void> {
     const started = d.now();
@@ -593,7 +597,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
     }
     // One failure is reported once (never retried in a loop): the sheet offers Retry.
     const failed = (progress.walkFailed ?? []).filter((x) => x !== row.id);
-    emit({ current: null, walkFailed: ok ? failed : [...failed, row.id] });
+    emit({ current: null, walkFailed: ok ? failed : [...failed, row.id], walked: endWalk(row.id) });
     await pace(started);
   }
 
@@ -651,6 +655,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
         emit({ urgent: [...urgent, ...partsQueue] });
         const [row] = await d.loadRowsById([id]).catch(() => [] as UpdateRow[]);
         if (checkable(row)) await walkParts(row);
+        else emit({ walked: endWalk(id) }); // nothing to ask: the sheet stops waiting
         continue;
       }
       // Skip a row an urgent check already covered in this pass.
@@ -681,7 +686,7 @@ export function createUpdater(overrides: Partial<UpdateDeps> = {}, opts: { paceM
       let added = false;
       for (const id of ids) if (Number.isFinite(id) && !partsQueue.includes(id)) { partsQueue.push(id); added = true; }
       if (!added) return;
-      emit({ urgent: [...urgent, ...partsQueue], walkFailed: (progress.walkFailed ?? []).filter((x) => !ids.includes(x)) });
+      emit({ urgent: [...urgent, ...partsQueue], walkFailed: (progress.walkFailed ?? []).filter((x) => !ids.includes(x)), walked: (progress.walked ?? []).filter((x) => !ids.includes(x)) });
       if (!running) void start(false, false, true);
     },
     checkSoon(ids) {

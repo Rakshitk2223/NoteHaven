@@ -13,6 +13,7 @@ import { CoverArt } from '@/components/media/CoverArt';
 import type { MediaItem } from '@/components/media/types';
 import { cn } from '@/lib/utils';
 import { closeOnEscapeOverToasts, keepOpenOnToast } from './keep-open';
+import { orderSignals } from '@/lib/link-suspect';
 
 /** What the linked source says about the work (media_source_meta), as much as is known. */
 export interface LinkSourceFacts {
@@ -60,7 +61,7 @@ const REASON: Record<string, string> = {
   new30: 'New count looks off',
 };
 const reasonOf = (signals: ReadonlyArray<string>): string =>
-  signals.length ? signals.map((s) => REASON[s] ?? s).join(' · ') : 'Looks off';
+  signals.length ? orderSignals(signals).map((s) => REASON[s] ?? s).join(' · ') : 'Looks off';
 const PAGE = 60;
 
 const formatName = (f: string): string => {
