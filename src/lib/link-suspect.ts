@@ -6,15 +6,18 @@
 //   title   his title scores < 0.5 against every name the source has for it
 //   medium  the source is another kind of work: a comic / novel / video
 //           mismatch with his category, or a one-shot he's past chapter 1 of
-//   alias   a name collision: his title matches only one of the source's
-//           ALTERNATIVE names (its main name is another work's), and the
-//           source's country or format contradicts his category
-//   origin  the source's country isn't one of his category's countries, or
-//           its format names a category that contradicts his. NOT raised when
-//           the source's main name is his title (≥ 0.9): that's the right
-//           work filed under another category (a manhwa kept under Manhua).
-//           His own categories are judged as the built-in they behave like
-//           (edgeTypeOf), so a custom name alone never contradicts.
+//   alias   a name collision OUTSIDE comics: his title matches only one of the
+//           source's ALTERNATIVE names (its main name is another work's), and
+//           the source's country or format contradicts his category
+//   origin  outside comics only: the source's country isn't one of his
+//           category's countries, or its format names a category that
+//           contradicts his. NOT raised when the source's main name is his
+//           title (≥ 0.9). His own categories are judged as the built-in they
+//           behave like (edgeTypeOf), so a custom name alone never contradicts.
+// Inside the comic family a country is NEVER a signal (owner's ruling,
+// 2026-12-02): he files Manhwa / Manhua / Manga loosely, and the source's main
+// name there is usually a romanization, so his English title matching only an
+// alternative name is normal, not a collision.
 //   ahead   he has logged ≥ 10 chapters past the source's latest
 //   new30   the source's latest is ≥ 30 chapters past him while he's Reading
 // SUSPECT = title, medium or alias alone, OR any two of origin / ahead / new30.
@@ -133,6 +136,8 @@ function judgedDef(type: string | null | undefined): MediaTypeDef {
  */
 export function originMismatch(type: string | null | undefined, meta: Pick<SuspectMeta, 'country' | 'format' | 'medium'>): boolean {
   const def = judgedDef(type);
+  // Comics: Manhwa / Manhua / Manga are filed loosely; a country or comic format says nothing.
+  if (def.family === 'comic') return false;
   const country = (meta.country ?? '').toUpperCase();
   if (def.origin?.length && country && !def.origin.includes(country)) return true;
   const named = findType(meta.format);

@@ -78,7 +78,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">Move covers to my storage</DialogTitle>
         <DialogDescription>
           {queue.length
-            ? `${queue.length.toLocaleString()} covers live on other sites, which some networks block. This copies them into your own storage (the same pictures), the ones you’re reading and watching first. About 300 a day.`
+            ? `${queue.length.toLocaleString()} covers live on other sites, which some networks block. This copies them into your own storage (the same pictures), the ones you’re reading and watching first.`
             : 'Every cover is already in your storage (or pinned by you).'}
         </DialogDescription>
 

@@ -12,6 +12,9 @@ const meta = (over: Partial<NonNullable<Parameters<typeof linkSuspect>[1]>> = {}
 
 // The source's main name is a variant of his (0.5–0.9): the origin signal still counts.
 const VARIANT = { title: 'Ember Pakt Story', alt_titles: ['Ember Pact'] };
+// Outside comics, where a country still contradicts: a KDrama linked to a show made elsewhere.
+const DRAMA = { type: 'KDrama' };
+const SHOW = { medium: 'screen', format: 'TV' };
 
 afterEach(() => setCustomTypes([]));
 
@@ -27,10 +30,10 @@ describe('title score', () => {
 
 describe('origin', () => {
   it('country outside the category, a format naming a contradicting category', () => {
-    expect(originMismatch('Manhwa', { country: 'CN' })).toBe(true);
-    expect(originMismatch('Manhwa', { country: 'KR' })).toBe(false);
-    expect(originMismatch('Manhua', { country: null, format: 'Manhwa' })).toBe(true); // KR format on his CN category
-    expect(originMismatch('Manhua', { country: 'TW', format: 'Manhua' })).toBe(false);
+    expect(originMismatch('KDrama', { country: 'CN' })).toBe(true);
+    expect(originMismatch('KDrama', { country: 'KR' })).toBe(false);
+    expect(originMismatch('JDrama', { country: null, format: 'KDrama' })).toBe(true); // a KR format on his JP category
+    expect(originMismatch('JDrama', { country: 'JP', format: 'JDrama' })).toBe(false);
     expect(originMismatch('Manga', { medium: 'novel' })).toBe(false); // another kind of work is mediumMismatch
     expect(originMismatch('Anime', { country: 'CN', format: 'ONA', medium: 'anime' })).toBe(false); // Anime names no countries
   });
@@ -43,7 +46,7 @@ describe('origin', () => {
     expect(originMismatch('Donghua', { country: 'JP', medium: 'anime' })).toBe(false); // behaves like Anime: no countries
     expect(originMismatch('Donghua', { country: 'CN', format: 'ONA', medium: 'anime' })).toBe(false);
     expect(originMismatch('Webtoon', { country: 'KR', format: 'Manhwa' })).toBe(false); // behaves like Manhwa
-    expect(originMismatch('Webtoon', { country: 'JP', format: 'Manga' })).toBe(true); // a real contradiction stays
+    expect(originMismatch('Webtoon', { country: 'JP', format: 'Manga' })).toBe(false); // a comic: never by country
   });
 });
 
@@ -74,14 +77,14 @@ describe('linkSuspect', () => {
   });
 
   it('each soft signal alone is NOT enough', () => {
-    expect(linkSuspect(row(), meta({ ...VARIANT, country: 'CN' }))).toMatchObject({ suspect: false, signals: ['origin'] });
+    expect(linkSuspect(row(DRAMA), meta({ ...VARIANT, ...SHOW, country: 'CN' }))).toMatchObject({ suspect: false, signals: ['origin'] });
     expect(linkSuspect(row({ current_chapter: 80 }), meta())).toMatchObject({ suspect: false, signals: ['ahead'] }); // 80 ≥ 55 + 10
     expect(linkSuspect(row({ current_chapter: 20 }), meta())).toMatchObject({ suspect: false, signals: ['new30'] }); // 55 − 20 = 35
   });
 
   it('any two of origin / ahead / new30 make a suspect', () => {
-    expect(linkSuspect(row({ current_chapter: 20 }), meta({ ...VARIANT, country: 'CN' }))).toMatchObject({ suspect: true, signals: ['origin', 'new30'] });
-    expect(linkSuspect(row({ current_chapter: 80 }), meta({ ...VARIANT, country: 'JP' }))).toMatchObject({ suspect: true, signals: ['origin', 'ahead'] });
+    expect(linkSuspect(row({ ...DRAMA, current_chapter: 20 }), meta({ ...VARIANT, ...SHOW, country: 'CN' }))).toMatchObject({ suspect: true, signals: ['origin', 'new30'] });
+    expect(linkSuspect(row({ ...DRAMA, current_chapter: 80 }), meta({ ...VARIANT, ...SHOW, country: 'JP' }))).toMatchObject({ suspect: true, signals: ['origin', 'ahead'] });
   });
 
   it('the right work filed under another category is NOT a suspect: his title is the source\'s main name', () => {
@@ -100,11 +103,25 @@ describe('linkSuspect', () => {
     expect(r.suspect).toBe(false);
   });
 
-  it('a name collision: his title is only an ALTERNATIVE name, the main name is another work, and it was made elsewhere', () => {
-    const r = linkSuspect(row({ current_chapter: 50 }), meta({ title: 'Kuro no Hoshi', alt_titles: ['Ember Pact', 'Kuro no Hoshi'], country: 'JP', format: 'Manga', latest_chapter: 58 }));
+  it('outside comics, a name collision: his title is only an ALTERNATIVE name, the main name is another work, made elsewhere', () => {
+    const r = linkSuspect(row(DRAMA), meta({ ...SHOW, title: 'Kuro no Hoshi', alt_titles: ['Ember Pact', 'Kuro no Hoshi'], country: 'JP' }));
     expect(r).toMatchObject({ suspect: true, signals: ['alias'] });
     // Same alt-only match, but made where his category says: just another name for the right work.
-    expect(linkSuspect(row(), meta({ title: 'Kuro no Hoshi', alt_titles: ['Ember Pact'], country: 'KR' })).suspect).toBe(false);
+    expect(linkSuspect(row(DRAMA), meta({ ...SHOW, title: 'Kuro no Hoshi', alt_titles: ['Ember Pact'], country: 'KR' })).suspect).toBe(false);
+  });
+
+  // The three ways he files comics across Manhwa / Manhua / Manga: the source's main name a
+  // romanization, his English title one of its alternatives, a real backlog. Never a suspect.
+  it.each([
+    ['his Manhwa, the source says China', 'Manhwa', 'CN', 'Manhua', 'Yan Huo Qi Yue'],
+    ['his Manhua, the source says Korea', 'Manhua', 'KR', 'Manhwa', 'Bulggot-ui Gyeyak'],
+    ['his Manhwa, the source says Japan', 'Manhwa', 'JP', 'Manga', 'Honoo no Keiyaku'],
+  ])('comics filed across countries: %s', (_l, type, country, format, romanized) => {
+    const r = linkSuspect(row({ type, current_chapter: 20 }), meta({ title: romanized, alt_titles: ['Ember Pact', romanized], country, format }));
+    expect(r.signals).toEqual(['new30']); // no origin, no alias
+    expect(r.suspect).toBe(false);
+    // The same with him past its latest: still one soft signal.
+    expect(linkSuspect(row({ type, current_chapter: 80 }), meta({ title: romanized, alt_titles: ['Ember Pact'], country, format })).signals).toEqual(['ahead']);
   });
 
   it('another kind of work is enough on its own (a show or a novel on his comic)', () => {
