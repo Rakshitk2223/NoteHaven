@@ -15,13 +15,27 @@
 // Renaming one of his categories is the same move for every title in it.
 
 import { supabase } from '@/integrations/supabase/client';
-import { familyOf, findType, typeNames, type MediaTypeDef } from '@/lib/media-types';
+import { familyOf, findType, isKnownType, kindOf, typeNames, type MediaTypeDef } from '@/lib/media-types';
 import { newBatchId, restoreEntries, writeJournal, type JournalEntry } from '@/lib/media-bulk';
 
 /** What the linked source says about a title (media_source_meta). */
 export interface SourceFacts { country: string | null; format: string | null; medium: string | null }
 
-export interface MoveRow { id: number; title: string; type: string; link_status?: string | null }
+export interface MoveRow { id: number; title: string; type: string; link_status?: string | null; status?: string | null }
+
+/**
+ * His status in the target category's words (pure): a move between a reading
+ * and a watching category maps Plan to Watch ↔ Plan to Read and Watching ↔
+ * Reading; Completed / Dropped / On Hold (and anything else) stay. Only between
+ * two KNOWN categories: a rename's new name isn't one yet, and keeps the status.
+ */
+export function statusForCategory(status: string, from: string, to: string): string {
+  if (!isKnownType(from) || !isKnownType(to)) return status;
+  const reading = kindOf(to) === 'chapters';
+  if (reading === (kindOf(from) === 'chapters')) return status;
+  if (reading) return status === 'Watching' ? 'Reading' : status === 'Plan to Watch' ? 'Plan to Read' : status;
+  return status === 'Reading' ? 'Watching' : status === 'Plan to Read' ? 'Plan to Watch' : status;
+}
 
 const MEDIUM_FAMILY: Record<string, string> = { comic: 'comic', anime: 'anime', screen: 'screen', novel: 'novel' };
 /** Origins never used to suggest a move (his call: a US / unknown origin says nothing about the category). */
@@ -122,8 +136,11 @@ export interface MoveOutcome {
 
 export interface MoveDeps {
   userId: () => Promise<string>;
-  /** CAS: set type = to where id in ids and type = from; returns the ids updated. */
-  update: (userId: string, ids: number[], from: string, to: string) => Promise<number[]>;
+  /**
+   * CAS: set type = to where id in ids and type = from; returns the ids updated.
+   * With a status pair, the status moves in the SAME write (guarded on the old one).
+   */
+  update: (userId: string, ids: number[], from: string, to: string, status?: { from: string; to: string }) => Promise<number[]>;
   journal: (batchId: string, entries: JournalEntry[]) => Promise<void>;
   rollback: (entries: JournalEntry[], userId: string) => Promise<unknown>;
 }
@@ -134,9 +151,11 @@ const defaultDeps: MoveDeps = {
     if (!session?.user) throw new Error('Not signed in');
     return session.user.id;
   },
-  update: async (userId, ids, from, to) => {
-    const { data, error } = await supabase.from('media_tracker').update({ type: to } as never)
-      .eq('user_id', userId).in('id', ids).eq('type', from).select('id');
+  update: async (userId, ids, from, to, status) => {
+    let q = supabase.from('media_tracker').update((status ? { type: to, status: status.to } : { type: to }) as never)
+      .eq('user_id', userId).in('id', ids).eq('type', from);
+    if (status) q = q.eq('status', status.from);
+    const { data, error } = await q.select('id');
     if (error) throw error;
     return (data ?? []).map((r) => (r as { id: number }).id);
   },
@@ -154,11 +173,14 @@ export async function moveTitles(moves: ReadonlyArray<{ row: MoveRow; to: string
   const userId = await d.userId();
   const batchId = newBatchId();
   const out: MoveOutcome = { batchId, moved: 0, skipped: 0, failed: 0 };
-  const groups = new Map<string, { from: string; to: string; ids: number[] }>();
+  const groups = new Map<string, { from: string; to: string; status?: { from: string; to: string }; ids: number[] }>();
   for (const m of moves) {
     if (m.row.type === m.to) continue;
-    const k = `${m.row.type}\u0000${m.to}`;
-    const g = groups.get(k) ?? { from: m.row.type, to: m.to, ids: [] };
+    // Across kinds (a film → a comic) the status follows: never "Plan to Watch" on a Manhwa.
+    const st = m.row.status ? statusForCategory(m.row.status, m.row.type, m.to) : null;
+    const status = m.row.status && st && st !== m.row.status ? { from: m.row.status, to: st } : undefined;
+    const k = `${m.row.type}\u0000${m.to}\u0000${status ? `${status.from}\u0000${status.to}` : ''}`;
+    const g = groups.get(k) ?? { from: m.row.type, to: m.to, status, ids: [] };
     g.ids.push(m.row.id);
     groups.set(k, g);
   }
@@ -166,8 +188,11 @@ export async function moveTitles(moves: ReadonlyArray<{ row: MoveRow; to: string
     for (let i = 0; i < g.ids.length; i += MOVE_CHUNK) {
       const ids = g.ids.slice(i, i + MOVE_CHUNK);
       let done: number[];
-      try { done = await d.update(userId, ids, g.from, g.to); } catch { out.failed += ids.length; continue; }
-      const entries: JournalEntry[] = done.map((id) => ({ media_id: id, op: 'update', before: { type: g.from }, after: { type: g.to } }));
+      try { done = await d.update(userId, ids, g.from, g.to, g.status); } catch { out.failed += ids.length; continue; }
+      // Undo puts both back (guarded on both).
+      const before = g.status ? { type: g.from, status: g.status.from } : { type: g.from };
+      const after = g.status ? { type: g.to, status: g.status.to } : { type: g.to };
+      const entries: JournalEntry[] = done.map((id) => ({ media_id: id, op: 'update', before, after }));
       if (entries.length) {
         try {
           await d.journal(batchId, entries);

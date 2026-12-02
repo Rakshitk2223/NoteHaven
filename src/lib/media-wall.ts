@@ -11,7 +11,7 @@
 // "N behind" needs source meta the page holds, so it comes in through ctx.
 
 import { isReadingType, isSearchable, isWatchingType, typeNames } from '@/lib/media-types';
-import { closeTitleMatches } from '@/lib/wall-fuzzy';
+import { closeTitleMatches, FUZZY_MAX_RESULTS } from '@/lib/wall-fuzzy';
 
 /** The fields the wall reads (MediaItem fits). */
 export interface WallItem {
@@ -90,11 +90,13 @@ export function followCategory(f: WallFilter, from: string, to: string | null): 
 
 /** At most this many plain hits in his whole list and the close matches (typos) show too. */
 export const FEW_EXACT = 3;
+/** Close matches shown before "Show more". */
+export const CLOSE_SHOWN = 8;
 
 export interface WallSearch<T> {
   /** Matches outside the chip / status he's on ("In your other lists"), in the wall's sort. */
   others: T[];
-  /** Typo-tolerant matches from his whole list, best first, when the plain search found few. */
+  /** Typo-tolerant matches from his whole list when the plain search found few: what he follows first, then closest (≤ 20). */
   close: T[];
 }
 
@@ -111,7 +113,10 @@ export function wallSearch<T extends WallItem>(items: readonly T[], f: WallFilte
   const hitIds = new Set(all.map((i) => i.id));
   const exclude = new Set<number>();
   items.forEach((i, idx) => { if (hitIds.has(i.id)) exclude.add(idx); });
-  const close = closeTitleMatches(f.query, items.map((i) => i.title), exclude).map((m) => items[m.index]);
+  // Every close title, then what he's following (Reading / Watching) first, closeness kept within each part.
+  const ranked = closeTitleMatches(f.query, items.map((i) => i.title), exclude, Infinity).map((m) => items[m.index]);
+  const following = (i: T) => statusMatches(i.status, 'active');
+  const close = [...ranked.filter(following), ...ranked.filter((i) => !following(i))].slice(0, FUZZY_MAX_RESULTS);
   return { others, close };
 }
 

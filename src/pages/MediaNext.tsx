@@ -49,7 +49,7 @@ import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -168,6 +168,8 @@ export default function MediaNext() {
   // and typos ("Close matches") come from the whole list too when the plain search finds few.
   const search = useMemo(() => wallSearch(items, filter, view, ctx), [items, filter, view, ctx]);
   const exactHits = view.length + search.others.length;
+  const [closeAll, setCloseAll] = useState(false);
+  useEffect(() => { setCloseAll(false); }, [filter.query]);
   // The selected chip is always in view (the row scrolls sideways on a phone).
   const chipRow = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -514,12 +516,15 @@ export default function MediaNext() {
                 <p className="text-xs text-muted-foreground">Titles in your list spelled nearly like “{filter.query.trim()}”</p>
               </div>
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
-                {search.close.map((item) => (
+                {(closeAll ? search.close : search.close.slice(0, CLOSE_SHOWN)).map((item) => (
                   <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
                     canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
                     onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
                 ))}
               </div>
+              {!closeAll && search.close.length > CLOSE_SHOWN && (
+                <Button type="button" variant="ghost" className="h-11 self-center" onClick={() => setCloseAll(true)}>Show {search.close.length - CLOSE_SHOWN} more</Button>
+              )}
               {exactHits === 0 && (
                 <Button type="button" variant="outline" className="h-11 self-center" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query.trim()}”</Button>
               )}

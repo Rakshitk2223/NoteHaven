@@ -86,7 +86,7 @@ function wordDistance(typed: string, pieces: string[]): number {
  * indexes the plain search already found, a FEW of them): the close matches
  * among the rest, so one accidental hit doesn't hide the title he meant.
  */
-export function closeTitleMatches(query: string, titles: readonly string[], exclude?: ReadonlySet<number>): FuzzyMatch[] {
+export function closeTitleMatches(query: string, titles: readonly string[], exclude?: ReadonlySet<number>, max = FUZZY_MAX_RESULTS): FuzzyMatch[] {
   const q = fuzzyNorm(query);
   if (!q) return [];
   const qCompact = q.replace(/ /g, '');
@@ -108,5 +108,5 @@ export function closeTitleMatches(query: string, titles: readonly string[], excl
     out.push({ index, title: titles[index], distance, cover: qWords.length / words.length, len: t.length });
   });
   out.sort((a, b) => a.distance - b.distance || b.cover - a.cover || a.len - b.len || a.index - b.index);
-  return out.slice(0, FUZZY_MAX_RESULTS).map(({ index, title, distance }) => ({ index, title, distance }));
+  return out.slice(0, max).map(({ index, title, distance }) => ({ index, title, distance }));
 }

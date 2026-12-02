@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
-  DEFAULT_WALL_FILTER, agoText, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, wallSearch, FEW_EXACT, latestBy, foldTitle, recentStrip, savedWallFilter,
+  DEFAULT_WALL_FILTER, agoText, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, wallSearch, FEW_EXACT, CLOSE_SHOWN, latestBy, foldTitle, recentStrip, savedWallFilter,
   updateTruth, wallEmptyReason, wallSignal, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
@@ -198,6 +198,16 @@ describe('the wall search looks at the whole library', () => {
     const s = wallSearch(lib3, few, wallView(lib3, few));
     expect(s.close.map((i) => i.title)).toEqual(['[audit] Lantern Court']);
     expect(s.close.some((i) => i.title.includes('Twin'))).toBe(false); // the plain hit isn't repeated
+  });
+  it('close matches: what he is following (Reading / Watching) first, then the closest; at most 20', () => {
+    const near = Array.from({ length: 25 }, (_, n) => item(`[audit] Lantern Court ${n}`, { status: 'Completed' }));
+    const reading = item('[audit] Lantern Court Saga Extra Long Name', { status: 'Reading' }); // the least close of them all
+    const lib4 = [...near, reading];
+    const q = f({ query: 'lantrn court', status: 'all' });
+    const s = wallSearch(lib4, q, wallView(lib4, q));
+    expect(s.close[0]).toBe(reading);
+    expect(s.close).toHaveLength(20);
+    expect(CLOSE_SHOWN).toBe(8);
   });
   it('many plain hits: no close matches (the answer is already there)', () => {
     const many = Array.from({ length: FEW_EXACT + 1 }, (_, n) => item(`[audit] Tower ${n}`));

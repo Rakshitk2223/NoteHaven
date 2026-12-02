@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
 const { setCustomTypes } = await import('@/lib/media-types');
-const { suggestMove, groupSuggestions, moveTitles, leaveKey, MOVE_CHUNK } = await import('@/lib/media-category-move');
+const { suggestMove, groupSuggestions, moveTitles, leaveKey, MOVE_CHUNK, statusForCategory } = await import('@/lib/media-category-move');
 const { nameProblem, toTypeDefs } = await import('@/lib/media-categories');
 type MoveRow = import('@/lib/media-category-move').MoveRow;
 type SourceFacts = import('@/lib/media-category-move').SourceFacts;
@@ -109,6 +109,35 @@ describe('moveTitles (journaled before done)', () => {
     const h2 = deps();
     expect(await moveTitles([{ row: row('Anime'), to: 'Anime' }], h2.d)).toMatchObject({ moved: 0, failed: 0 });
     expect(h2.journaled).toHaveLength(0);
+  });
+});
+
+describe('a move across kinds carries the status (never "Plan to Watch" on a Manhwa)', () => {
+  it('maps Plan to ↔ and Watching ↔ Reading between reading and watching categories; the rest stay', () => {
+    expect(statusForCategory('Plan to Watch', 'Movie', 'Manhwa')).toBe('Plan to Read');
+    expect(statusForCategory('Watching', 'Anime', 'Manga')).toBe('Reading');
+    expect(statusForCategory('Reading', 'Manhwa', 'Anime')).toBe('Watching');
+    expect(statusForCategory('Plan to Read', 'Manga', 'Movie')).toBe('Plan to Watch');
+    for (const s of ['Completed', 'Dropped', 'On Hold']) expect(statusForCategory(s, 'Movie', 'Manhwa')).toBe(s);
+  });
+  it('same kind, or a name that is not a category yet (a rename): unchanged', () => {
+    expect(statusForCategory('Reading', 'Manhua', 'Manhwa')).toBe('Reading');
+    expect(statusForCategory('Watching', 'Anime', 'Movie')).toBe('Watching');
+    expect(statusForCategory('Reading', 'Manhwa', 'Brand New Name')).toBe('Reading');
+  });
+  it('the type and status move in ONE guarded write, journaled together, so Undo restores both', async () => {
+    const calls: unknown[][] = [];
+    const journaled: unknown[][] = [];
+    const r = { ...row('Movie'), status: 'Plan to Watch' };
+    const out = await moveTitles([{ row: r, to: 'Manhwa' }], {
+      userId: async () => 'u',
+      update: async (...a: unknown[]) => { calls.push(a.slice(1)); return a[1] as number[]; },
+      journal: async (_b: string, e: unknown[]) => { journaled.push(e); },
+      rollback: async () => undefined,
+    });
+    expect(out).toMatchObject({ moved: 1 });
+    expect(calls).toEqual([[[r.id], 'Movie', 'Manhwa', { from: 'Plan to Watch', to: 'Plan to Read' }]]);
+    expect(journaled[0][0]).toEqual({ media_id: r.id, op: 'update', before: { type: 'Movie', status: 'Plan to Watch' }, after: { type: 'Manhwa', status: 'Plan to Read' } });
   });
 });
 

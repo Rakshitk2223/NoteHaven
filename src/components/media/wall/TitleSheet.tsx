@@ -184,7 +184,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   /** Change category: the journaled category writer (type only, guarded on the one he saw), with Undo. */
   const changeCategory = async (to: string) => {
     const from = item.type;
-    const out = await moveTitles([{ row: { id: item.id, title: item.title, type: from }, to }]).catch(() => null);
+    const out = await moveTitles([{ row: { id: item.id, title: item.title, type: from, status: item.status }, to }]).catch(() => null);
     refreshLists();
     void qc.invalidateQueries({ queryKey: ['mediaBulkLatest'] });
     if (!out || !out.moved) { toast({ title: 'Couldn’t move it', description: out?.skipped ? 'It changed since.' : 'Nothing changed. Try again.', variant: 'destructive' }); return; }
@@ -244,7 +244,9 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
               <Select value={item.status} onValueChange={(v) => void setStatus(v)}>
                 <SelectTrigger aria-label="Status" className="h-8 w-auto gap-1.5 rounded-full border-primary/50 bg-primary/15 px-3 text-xs font-semibold"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {statusOptionsFor(reading, true).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  {/* A status outside this kind's list (an old cross-kind move) still shows, never a blank pill. */}
+                  {[...statusOptionsFor(reading, true), ...(item.status && !statusOptionsFor(reading, true).includes(item.status) ? [item.status] : [])]
+                    .map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                 </SelectContent>
               </Select>
               <DropdownMenu>
