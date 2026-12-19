@@ -46,11 +46,21 @@ export function NotesList<N extends ListNote>(p: Props<N>) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-3 border-b border-border px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] md:pt-4">
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" className="-ml-2 h-11 w-11 lg:hidden" onClick={p.onMenu} aria-label="Main menu">
+          <Button variant="ghost" size="icon" className="-ml-2 h-[44px] w-[44px] lg:hidden" onClick={p.onMenu} aria-label="Main menu">
             <Menu className="h-5 w-5" />
           </Button>
           <h1 className="min-w-0 flex-1 truncate text-h1 font-heading">Notes</h1>
-          <Button size="icon" className="h-11 w-11 md:h-10 md:w-10" onClick={p.onCreate} disabled={p.loading || p.creating} aria-label="New note">
+          {/* One tap to search everything on the phone, as on every PageShell page. */}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-[44px] w-[44px] lg:hidden"
+            onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
+            aria-label="Search"
+          >
+            <Search className="h-5 w-5" />
+          </Button>
+          <Button size="icon" className="h-[44px] w-[44px] md:h-[40px] md:w-[40px]" onClick={p.onCreate} disabled={p.loading || p.creating} aria-label="New note">
             {p.creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
           </Button>
         </div>

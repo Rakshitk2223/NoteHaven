@@ -10,8 +10,6 @@ import {
   Search,
   Settings as SettingsIcon,
   Cake,
-  ChevronLeft,
-  ChevronRight,
   Wallet,
   CreditCard,
   Calendar,
@@ -23,6 +21,7 @@ import {
   Briefcase
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { useSidebar } from "@/contexts/SidebarContext";
@@ -271,15 +270,29 @@ const AppSidebar = () => {
           "flex items-center border-b border-sidebar-border h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] lg:h-16 lg:pt-0",
           isCollapsed ? "lg:justify-center lg:px-2" : "justify-between px-4"
         )}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img src="/icon-512.png" alt="NoteHaven" className="h-9 w-9 flex-shrink-0 rounded-xl object-cover shadow-glow ring-1 ring-white/10" />
-            <span className={cn(
-              "font-heading font-bold text-lg gradient-text-soft truncate",
-              isCollapsed && "lg:hidden"
-            )}>
-              NoteHaven
-            </span>
-          </div>
+          {/* The logo is the collapse / expand toggle (no separate arrow button). */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={toggle}
+                aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!isCollapsed}
+                className="flex min-w-0 items-center gap-2.5 rounded-lg p-1 -m-1 touch:min-h-[44px] transition-[background-color,transform] duration-fast ease-out-soft hover:bg-secondary/60 active:scale-[0.96] active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <img src="/icon-512.png" alt="" className="h-[36px] w-[36px] flex-shrink-0 rounded-xl object-cover shadow-glow ring-1 ring-white/10" />
+                <span className={cn(
+                  "font-heading font-bold text-lg gradient-text-soft truncate",
+                  isCollapsed && "lg:hidden"
+                )}>
+                  NoteHaven
+                </span>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="max-lg:hidden">
+              {isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            </TooltipContent>
+          </Tooltip>
           <Button
             variant="ghost"
             size="icon"
@@ -288,16 +301,6 @@ const AppSidebar = () => {
             aria-label="Close menu"
           >
             <X className="h-4 w-4" />
-          </Button>
-          {/* Desktop toggle button */}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={toggle}
-            className={cn("hidden lg:flex", isCollapsed && "lg:hidden")}
-            title="Collapse sidebar"
-          >
-            <ChevronLeft className="h-4 w-4" />
           </Button>
         </div>
 
@@ -308,30 +311,19 @@ const AppSidebar = () => {
             title="Search (⌘K)"
             className={cn(
               "group flex items-center rounded-lg border border-sidebar-border bg-secondary/40 text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground hover:bg-secondary/70 w-full",
-              isCollapsed ? "lg:justify-center lg:h-10 lg:w-10 lg:mx-auto lg:p-0" : "gap-2 px-3 py-2"
+              isCollapsed ? "lg:justify-center lg:h-[40px] lg:w-[40px] lg:mx-auto lg:p-0" : "gap-2 px-3 py-2"
             )}
           >
             <Search className="h-4 w-4 flex-shrink-0" />
             <span className={cn("text-sm", isCollapsed && "lg:hidden")}>Search…</span>
             <kbd className={cn(
-              "ml-auto rounded border border-border bg-background/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider",
+              "ml-auto rounded border border-border bg-background/60 px-1.5 py-0.5 text-[12px] font-medium tracking-wider",
               isCollapsed && "lg:hidden"
             )}>
               ⌘K
             </kbd>
           </button>
         </div>
-
-        {/* Expand button (collapsed, desktop) */}
-        {isCollapsed && (
-          <button
-            onClick={toggle}
-            title="Expand sidebar"
-            className="hidden lg:flex items-center justify-center h-8 w-8 mx-auto mt-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        )}
 
         {/* Main Navigation */}
         <nav className={cn(
