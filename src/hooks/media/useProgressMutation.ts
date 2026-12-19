@@ -31,6 +31,7 @@ import {
   type ProgressResult,
 } from '@/lib/media-progress-write';
 import { checkAfterWrite } from '@/lib/media-update';
+import { holdReload } from '@/lib/app-update';
 import type { MediaItem, MediaPages, ProgressField } from '@/components/media/types';
 
 export type { ProgressChange };
@@ -42,6 +43,10 @@ interface Options {
 }
 
 type Plan = ProgressPlan;
+
+// Titles with a save queued or in flight (every mounted copy of the hook): while any is,
+// an app update waits, or a reload mid-burst would drop the taps still in the chain.
+const saving = new Set<number>();
 
 export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options) {
   const queryClient = useQueryClient();
@@ -77,7 +82,11 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
     patch: (id, p) => patchCachedItem(id, p as Partial<MediaItem>),
     invalidate: (key, o) => { void queryClient.invalidateQueries({ queryKey: [key], ...(o?.refetch === false ? { refetchType: 'none' as const } : {}) }); },
     cancel: (key) => { void queryClient.cancelQueries({ queryKey: [key], predicate: (q) => q.state.data !== undefined }); },
-    setBusy: (id, busy) => setUpdatingIds((prev) => { const n = new Set(prev); if (busy) n.add(id); else n.delete(id); return n; }),
+    setBusy: (id, busy) => {
+      if (busy) saving.add(id); else saving.delete(id);
+      holdReload('media-progress', saving.size > 0);
+      setUpdatingIds((prev) => { const n = new Set(prev); if (busy) n.add(id); else n.delete(id); return n; });
+    },
     isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
     notify: (n) => {
       if (n.kind === 'conflict') {
