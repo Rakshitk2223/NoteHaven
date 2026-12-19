@@ -27,6 +27,9 @@ before calling it done. Check 1180 and 1920 when the layout changes.
 Touch targets are at least 40 × 40 px with a mouse and **44 × 44 px on any touch screen** (phone and
 iPad: the `touch:` variant, `@media (pointer: coarse)`). The primitives (Button sizes, tabs, filter
 pills) already do this. Inputs use a 16 px font below `sm` so iOS doesn't zoom in.
+`touch:` beats `sm:` / `md:` / `lg:` whatever the order (the variant is `html &` inside the media
+query, one step more specific), so `md:h-[32px] touch:h-[44px]` is 44 on an iPad. Prefer
+`touch:min-h-[44px]` for a control that is sometimes taller than 44.
 
 **Sizes in px, not rem.** His Text size setting changes the root font size (Small = 14 px), and a rem
 height shrinks with it: `h-10` became 35 px. Control heights and widths use px (`h-[40px]`,

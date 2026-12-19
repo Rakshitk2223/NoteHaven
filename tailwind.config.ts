@@ -188,6 +188,9 @@ export default {
 	plugins: [
 		animate,
 		// touch: any coarse pointer (phone, iPad). Touch targets grow to 44 px there.
-		plugin(({ addVariant }) => { addVariant('touch', '@media (pointer: coarse)'); }),
+		// Tailwind always emits sm:/md:/lg: after every other variant, so a plain media query lost
+		// to them on an iPad (`md:h-12 touch:h-[44px]` gave 48, `sm:inline touch:hidden` showed).
+		// `html &` adds one element to the selector, so touch: wins whatever the order.
+		plugin(({ addVariant }) => { addVariant('touch', '@media (pointer: coarse) { html & }'); }),
 	],
 } satisfies Config;
