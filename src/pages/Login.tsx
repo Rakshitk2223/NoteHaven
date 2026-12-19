@@ -65,7 +65,7 @@ const Login = () => {
   };
 
   useEffect(() => {
-    if (user) navigate(getCachedPrefs().defaultLanding || '/dashboard');
+    if (user) navigate(getCachedPrefs().defaultLanding || '/dashboard', { replace: true });
   }, [user, navigate]);
 
   return (
