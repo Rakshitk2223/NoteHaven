@@ -85,7 +85,7 @@ export function DatePicker({
             variant="outline"
             type="button"
             className={cn(
-              "w-full justify-start text-left font-normal h-10 px-3",
+              "w-full justify-start text-left font-normal h-[40px] px-3",
               !date && "text-muted-foreground",
               className
             )}
@@ -101,7 +101,7 @@ export function DatePicker({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-10 w-10 flex-shrink-0"
+            className="h-[40px] w-[40px] flex-shrink-0"
             onClick={(e) => {
               e.preventDefault();
               setDate(undefined);
@@ -172,7 +172,7 @@ export function DatePicker({
                   variant={isSelected(day) ? "default" : "ghost"}
                   size="sm"
                   className={cn(
-                    "h-8 w-8 p-0 font-normal text-sm",
+                    "h-[36px] w-[36px] p-0 font-normal text-[14px] touch:min-w-[44px]",
                     isToday(day) && !isSelected(day) && "border border-primary",
                     isSelected(day) && "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground"
                   )}
