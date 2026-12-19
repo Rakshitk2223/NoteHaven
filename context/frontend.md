@@ -315,6 +315,7 @@ before an automatic update reload so the toast shows once).
 | `app_preferences` | `lib/preferences.ts` |
 | `notehaven_sidebar_collapsed` | `contexts/SidebarContext.tsx` |
 | `sidebar-order` | `AppSidebar`, `settings/SidebarSection` |
+| `palette-recent:v1` | `CommandPalette` (the last 5 commands, notes, snippets or saved texts picked from ⌘K: `{kind, id}` only, no titles or text; titles are looked up when shown) |
 | `dashboard_fill_space` | `Dashboard`, `settings/DashboardSection` |
 | `calendar_filters` | `hooks/useCalendar.ts` |
 | `library-active-tab` | `Library`, `settings/BehaviorSection` |

@@ -32,18 +32,20 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
+// Default order follows his use: home, then Media ≫ Library > Notes > Vault, then the rest
+// (CLAUDE.md "Who it's for"). A saved order (Settings → Sidebar) still wins.
 const defaultMainNavigation: NavItem[] = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { name: "Media", href: "/media", icon: Monitor },
+  { name: "Library", href: "/library", icon: Library },
+  { name: "Notes", href: "/notes", icon: FileText },
+  { name: "Vault", href: "/vault", icon: FolderLock },
   { name: "Calendar", href: "/calendar", icon: Calendar },
   { name: "Tasks", href: "/tasks", icon: CheckSquare },
-  { name: "Notes", href: "/notes", icon: FileText },
-  { name: "Library", href: "/library", icon: Library },
-  { name: "Media", href: "/media", icon: Monitor },
   { name: "Work", href: "/work", icon: Briefcase },
   { name: "Money Ledger", href: "/ledger", icon: Wallet },
   { name: "Subscriptions", href: "/subscriptions", icon: CreditCard },
   { name: "Wishlist", href: "/wishlist", icon: Gift },
-  { name: "Vault", href: "/vault", icon: FolderLock },
   { name: "Recipes", href: "/recipes", icon: ChefHat },
   { name: "Birthdays", href: "/birthdays", icon: Cake },
   { name: "Bucket List", href: "/bucket-list", icon: Compass },

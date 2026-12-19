@@ -7,6 +7,7 @@ import {
   SunMedium, Moon, FolderLock, Compass, ChefHat, Gift, Briefcase,
   Code2, TerminalSquare, Tag as TagIcon, Copy, MessageSquare,
 } from "lucide-react";
+import { maskPreviewText } from "@/lib/secret-mask";
 import {
   CommandDialog, CommandInput, CommandList, CommandGroup,
   CommandItem, CommandShortcut,
@@ -22,12 +23,42 @@ import { useToast } from "@/components/ui/use-toast";
 type Cmd = { icon: React.ElementType; label: string; perform: () => void; keywords?: string };
 
 /** One searchable record (command, prompt, note, snippet) in the palette. */
-type Hit = { key: string; title: string; keywords?: string; meta?: string; perform: () => void };
+type Hit = { key: string; title: string; keywords?: string; meta?: string; perform: () => void; recent?: Recent; icon?: React.ElementType };
 
 const PER_GROUP = 5;
 // Titles only (plus a prompt's text, which Enter copies): cheap, and fetched
 // only while the palette is open. Not full-text search (declined 2026-08-20).
 const STALE = 60_000;
+
+/**
+ * What he picked from the palette lately, newest first: kind + id only. Titles
+ * are looked up from the loaded lists when shown, so no text (and nothing a note
+ * title might hold) is written to the device. A deleted record just drops out.
+ */
+type RecentKind = "command" | "note" | "snippet" | "prompt";
+type Recent = { kind: RecentKind; id: number };
+const RECENT_KEY = "palette-recent:v1";
+const RECENT_MAX = 5;
+
+function readRecent(): Recent[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(raw)
+      ? raw.filter((r): r is Recent => !!r && typeof r.id === "number" && ["command", "note", "snippet", "prompt"].includes(r.kind)).slice(0, RECENT_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecent(r: Recent) {
+  try {
+    const next = [r, ...readRecent().filter((x) => !(x.kind === r.kind && x.id === r.id))].slice(0, RECENT_MAX);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* private mode or full storage: recents are a nicety */
+  }
+}
 
 /**
  * CommandPalette — ⌘K / Ctrl+K: every screen, quick actions, and (once he types)
@@ -120,23 +151,24 @@ export function CommandPalette() {
     });
   }, [run]);
 
+  // In his order of use (CLAUDE.md "Who it's for"), the sidebar's order; Library tabs by their names.
   const nav: Cmd[] = [
-    { icon: LayoutDashboard, label: "Dashboard", perform: () => go("/dashboard") },
-    { icon: Calendar, label: "Calendar", perform: () => go("/calendar") },
-    { icon: Briefcase, label: "Work", perform: () => go("/work"), keywords: "office projects helped colleagues appraisal" },
-    { icon: Library, label: "Prompts", perform: () => go("/library?tab=prompts"), keywords: "library ai prompt templates" },
-    { icon: Code2, label: "Code Snippets", perform: () => go("/library?tab=snippets"), keywords: "library code snippet" },
-    { icon: TerminalSquare, label: "Commands", perform: () => go("/library?tab=commands"), keywords: "library shell cli terminal" },
+    { icon: LayoutDashboard, label: "Dashboard", perform: () => go("/dashboard"), keywords: "home" },
     { icon: Monitor, label: "Media", perform: () => go("/media"), keywords: "media tracker anime manga movies series" },
-    { icon: CheckSquare, label: "Tasks", perform: () => go("/tasks"), keywords: "todo" },
+    { icon: TerminalSquare, label: "Commands", perform: () => go("/library?tab=commands"), keywords: "library shell cli terminal" },
+    { icon: Code2, label: "Snippets", perform: () => go("/library?tab=snippets"), keywords: "library code snippet" },
+    { icon: Library, label: "Saved text", perform: () => go("/library?tab=prompts"), keywords: "library ai prompt prompts templates keys" },
     { icon: FileText, label: "Notes", perform: () => go("/notes") },
     { icon: FolderLock, label: "Vault", perform: () => go("/vault"), keywords: "files documents storage drive aadhaar passport" },
-    { icon: Cake, label: "Birthdays", perform: () => go("/birthdays") },
-    { icon: Compass, label: "Bucket List", perform: () => go("/bucket-list"), keywords: "dreams goals life" },
-    { icon: Gift, label: "Wishlist", perform: () => go("/wishlist"), keywords: "buy shopping price drop deals" },
-    { icon: ChefHat, label: "Recipes", perform: () => go("/recipes"), keywords: "cooking food meals cookbook" },
+    { icon: Calendar, label: "Calendar", perform: () => go("/calendar") },
+    { icon: CheckSquare, label: "Tasks", perform: () => go("/tasks"), keywords: "todo" },
+    { icon: Briefcase, label: "Work", perform: () => go("/work"), keywords: "office projects helped colleagues appraisal" },
     { icon: Wallet, label: "Money Ledger", perform: () => go("/ledger"), keywords: "budget expenses income" },
     { icon: CreditCard, label: "Subscriptions", perform: () => go("/subscriptions") },
+    { icon: Gift, label: "Wishlist", perform: () => go("/wishlist"), keywords: "buy shopping price drop deals" },
+    { icon: ChefHat, label: "Recipes", perform: () => go("/recipes"), keywords: "cooking food meals cookbook" },
+    { icon: Cake, label: "Birthdays", perform: () => go("/birthdays") },
+    { icon: Compass, label: "Bucket List", perform: () => go("/bucket-list"), keywords: "dreams goals life" },
     { icon: TagIcon, label: "Tags", perform: () => go("/tags"), keywords: "labels browse tagged everything" },
     { icon: SettingsIcon, label: "Settings", perform: () => go("/settings"), keywords: "theme preferences" },
   ];
@@ -166,6 +198,7 @@ export function CommandPalette() {
       keywords: [project, c.category, c.command].filter(Boolean).join(" "),
       meta: project ?? "Unfiled",
       perform: () => copy(c.command, "Command"),
+      recent: { kind: "command" as const, id: c.id },
     };
   }), PER_GROUP);
   const promptHits: Hit[] = !q ? [] : rankItems(q, (promptsQ.data ?? []).map((p) => ({
@@ -174,11 +207,13 @@ export function CommandPalette() {
     keywords: p.category ?? "",
     meta: p.category ?? undefined,
     perform: () => copy(p.prompt_text, "Text"),
+    recent: { kind: "prompt" as const, id: p.id },
   })), PER_GROUP);
   const noteHits: Hit[] = !q ? [] : rankItems(q, (notesQ.data ?? []).map((n) => ({
     key: `n${n.id}`,
     title: n.title || "Untitled",
     perform: () => go(`/notes?note=${n.id}`),
+    recent: { kind: "note" as const, id: n.id },
   })), PER_GROUP);
   const snippetHits: Hit[] = !q ? [] : rankItems(q, (snippetsQ.data ?? []).map((sn) => {
     const project = sn.folder_id ? folderName.get(sn.folder_id) : undefined;
@@ -188,8 +223,32 @@ export function CommandPalette() {
       keywords: [sn.filename, project].filter(Boolean).join(" "),
       meta: project ?? sn.filename ?? undefined,
       perform: () => go(`/library?tab=snippets&snippet=${sn.id}`),
+      recent: { kind: "snippet" as const, id: sn.id },
     };
   }), PER_GROUP);
+
+  // Before he types: the last few things he picked here, one keystroke away again.
+  const recentHits: Hit[] = React.useMemo(() => {
+    if (!open) return [];
+    const out: Hit[] = [];
+    for (const r of readRecent()) {
+      if (r.kind === "command") {
+        const c = commandsQ.data?.find((x) => x.id === r.id);
+        if (c) out.push({ key: `rc${c.id}`, title: c.label, icon: Copy, meta: "Copy command", perform: () => copy(c.command, "Command"), recent: r });
+      } else if (r.kind === "prompt") {
+        const p = promptsQ.data?.find((x) => x.id === r.id);
+        if (p) out.push({ key: `rp${p.id}`, title: p.title, icon: MessageSquare, meta: "Copy text", perform: () => copy(p.prompt_text, "Text"), recent: r });
+      } else if (r.kind === "note") {
+        const n = notesQ.data?.find((x) => x.id === r.id);
+        // Shown before any typing, so a title holding a key or an ID is masked (as on the Dashboard).
+        if (n) out.push({ key: `rn${n.id}`, title: maskPreviewText(n.title || "Untitled"), icon: FileText, meta: "Note", perform: () => go(`/notes?note=${n.id}`), recent: r });
+      } else {
+        const sn = snippetsQ.data?.find((x) => x.id === r.id);
+        if (sn) out.push({ key: `rs${sn.id}`, title: sn.title || sn.filename || "Untitled", icon: Code2, meta: "Snippet", perform: () => go(`/library?tab=snippets&snippet=${sn.id}`), recent: r });
+      }
+    }
+    return out;
+  }, [open, commandsQ.data, promptsQ.data, notesQ.data, snippetsQ.data, copy, go]);
 
   const navHits = rankCmds(nav);
   const actionHits = rankCmds(actions);
@@ -204,8 +263,8 @@ export function CommandPalette() {
     return (
       <CommandGroup heading={heading}>
         {hits.map((h) => (
-          <CommandItem key={h.key} value={h.key} onSelect={h.perform}>
-            <Icon />
+          <CommandItem key={h.key} value={h.key} onSelect={() => { if (h.recent) pushRecent(h.recent); h.perform(); }}>
+            {h.icon ? <h.icon /> : <Icon />}
             <span className="min-w-0 truncate">{h.title}</span>
             {h.meta && <span className="ml-auto shrink-0 truncate pl-3 text-xs text-muted-foreground max-w-[40%]">{h.meta}</span>}
             {hint && <CommandShortcut className="hidden sm:inline">{hint}</CommandShortcut>}
@@ -219,6 +278,8 @@ export function CommandPalette() {
   // "tail" with the command; ties keep this order.
   const best = (title: string | undefined, keywords?: string) => (title ? scoreItem(q, { title, keywords }) ?? -1 : -1);
   const groups = [
+    // Only before typing; a fixed high score keeps it above "Go to".
+    { key: "recent", best: q ? -1 : Number.MAX_SAFE_INTEGER, node: !q && records("Recent", Copy, recentHits) },
     {
       key: "nav", best: best(navHits[0]?.label, navHits[0]?.keywords),
       node: navHits.length > 0 && (
@@ -235,7 +296,7 @@ export function CommandPalette() {
     { key: "commands", best: best(commandHits[0]?.title, commandHits[0]?.keywords), node: records("Commands", Copy, commandHits, "Copy") },
     { key: "notes", best: best(noteHits[0]?.title), node: records("Notes", FileText, noteHits) },
     { key: "snippets", best: best(snippetHits[0]?.title, snippetHits[0]?.keywords), node: records("Snippets", Code2, snippetHits) },
-    { key: "prompts", best: best(promptHits[0]?.title, promptHits[0]?.keywords), node: records("Prompts", MessageSquare, promptHits, "Copy") },
+    { key: "prompts", best: best(promptHits[0]?.title, promptHits[0]?.keywords), node: records("Saved text", MessageSquare, promptHits, "Copy") },
     {
       key: "actions", best: best(actionHits[0]?.label, actionHits[0]?.keywords),
       node: actionHits.length > 0 && (
