@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { parseYMD, formatDateForDisplay } from '@/lib/date-utils';
-import { hasBirthYear } from '@/lib/birthday-year';
+import { birthdayYMD, hasBirthYear, NO_BIRTH_YEAR } from '@/lib/birthday-year';
 import { quoted } from '@/components/confirm-copy';
 
 interface Birthday { id: number; name: string; date_of_birth: string; }
@@ -77,15 +77,16 @@ const Birthdays = () => {
   };
 
   const handleAdd = async () => {
-    if (!newName.trim() || selectedYear === null || selectedMonth === null || selectedDay === null) return;
+    if (!newName.trim() || selectedMonth === null || selectedDay === null) return;
 
     // Clamp the day to the selected month. Picking Jan 31 and then switching to
     // February left selectedDay at 31, which built "2000-02-31" and came back as
     // a raw Postgres "date/time field value out of range" error.
-    const lastDay = new Date(selectedYear, selectedMonth, 0).getDate();
+    const lastDay = new Date(selectedYear ?? NO_BIRTH_YEAR, selectedMonth, 0).getDate();
     const day = Math.min(selectedDay, lastDay);
 
-    const dateString = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    // No year picked → the "no year" sentinel (lib/birthday-year).
+    const dateString = birthdayYMD(selectedYear, selectedMonth, day);
 
     // Captured before the reset below clears editingId — the success toast used
     // to read it afterwards and so always said "added", even on an edit.
@@ -184,10 +185,13 @@ const Birthdays = () => {
       date: parseYMD(b.date_of_birth),
     }));
     const bySoonest = [...withMeta].sort((a, b) => a.days - b.days);
+    const next = bySoonest[0] ?? null;
+    // Still to come this month: ones already past read "In 347 days" here, and
+    // the hero's person isn't repeated right under it.
     const thisMonth = withMeta
-      .filter((b) => b.date.getMonth() === now.getMonth())
+      .filter((b) => b.date.getMonth() === now.getMonth() && b.date.getDate() >= now.getDate() && b.id !== next?.id)
       .sort((a, b) => a.date.getDate() - b.date.getDate());
-    return { next: bySoonest[0] ?? null, thisMonth, all: bySoonest };
+    return { next, thisMonth, all: bySoonest };
   }, [birthdays]);
 
   // Filtered birthdays based on search
@@ -203,14 +207,15 @@ const Birthdays = () => {
   const clampDay = (year: number, month: number, day: number | null) =>
     day === null ? null : Math.min(day, new Date(year, month, 0).getDate());
 
-  const selectYear = (year: number) => {
+  // A missing year counts as a leap year, so 29 Feb stays pickable.
+  const selectYear = (year: number | null) => {
     setSelectedYear(year);
-    if (selectedMonth !== null) setSelectedDay((d) => clampDay(year, selectedMonth, d));
+    if (selectedMonth !== null) setSelectedDay((d) => clampDay(year ?? NO_BIRTH_YEAR, selectedMonth, d));
   };
 
   const selectMonth = (month: number) => {
     setSelectedMonth(month);
-    if (selectedYear !== null) setSelectedDay((d) => clampDay(selectedYear, month, d));
+    setSelectedDay((d) => clampDay(selectedYear ?? NO_BIRTH_YEAR, month, d));
   };
 
   const openAddModal = () => {
@@ -226,7 +231,8 @@ const Birthdays = () => {
     setEditingId(b.id);
     setNewName(b.name);
     const parts = b.date_of_birth.split('-');
-    setSelectedYear(Number(parts[0]));
+    // A no-year birthday opens with the year blank; saving it unchanged keeps it no-year.
+    setSelectedYear(hasBirthYear(b.date_of_birth) ? Number(parts[0]) : null);
     setSelectedMonth(Number(parts[1]));
     setSelectedDay(Number(parts[2]));
     setShowModal(true);
@@ -240,8 +246,8 @@ const Birthdays = () => {
     { value: 7, label: 'July' }, { value: 8, label: 'August' }, { value: 9, label: 'September' },
     { value: 10, label: 'October' }, { value: 11, label: 'November' }, { value: 12, label: 'December' }
   ];
-  const daysInMonth = selectedYear && selectedMonth 
-    ? new Date(selectedYear, selectedMonth, 0).getDate() 
+  const daysInMonth = selectedMonth
+    ? new Date(selectedYear ?? NO_BIRTH_YEAR, selectedMonth, 0).getDate()
     : 31;
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
@@ -435,25 +441,11 @@ const Birthdays = () => {
               <label className="text-sm font-medium">Date of Birth</label>
               <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <div className="space-y-1">
-                  <Select value={selectedYear?.toString()} onValueChange={(v) => selectYear(Number(v))}>
-                    <SelectTrigger className="h-10 sm:h-11"><SelectValue placeholder="Year" /></SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
-                      {years.map(year => (
-                        <SelectItem key={year} value={year.toString()}>
-                          {year}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
                   <Select
                     value={selectedMonth?.toString()}
                     onValueChange={(v) => selectMonth(Number(v))}
-                    disabled={!selectedYear}
                   >
-                    <SelectTrigger className="h-10 sm:h-11">
+                    <SelectTrigger className="h-10 sm:h-11" aria-label="Month">
                       <SelectValue placeholder="Month" />
                     </SelectTrigger>
                     <SelectContent>
@@ -472,7 +464,7 @@ const Birthdays = () => {
                     onValueChange={(v) => setSelectedDay(Number(v))}
                     disabled={!selectedMonth}
                   >
-                    <SelectTrigger className="h-10 sm:h-11">
+                    <SelectTrigger className="h-10 sm:h-11" aria-label="Day">
                       <SelectValue placeholder="Day" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[300px]">
@@ -484,10 +476,24 @@ const Birthdays = () => {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1">
+                  {/* Optional: a birthday without a year stores NO_BIRTH_YEAR and shows no age. */}
+                  <Select value={selectedYear?.toString() ?? 'none'} onValueChange={(v) => selectYear(v === 'none' ? null : Number(v))}>
+                    <SelectTrigger className="h-10 sm:h-11" aria-label="Year (optional)"><SelectValue placeholder="Year" /></SelectTrigger>
+                    <SelectContent className="max-h-[300px]">
+                      <SelectItem value="none">No year</SelectItem>
+                      {years.map(year => (
+                        <SelectItem key={year} value={year.toString()}>
+                          {year}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              {selectedYear && selectedMonth && selectedDay && (
+              {selectedMonth && selectedDay && (
                 <p className="text-xs text-muted-foreground mt-2">
-                  Selected: {months.find(m => m.value === selectedMonth)?.label} {selectedDay}, {selectedYear}
+                  Selected: {months.find(m => m.value === selectedMonth)?.label} {selectedDay}{selectedYear ? `, ${selectedYear}` : ' (no year)'}
                 </p>
               )}
             </div>
@@ -495,7 +501,7 @@ const Birthdays = () => {
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
               <Button
-                disabled={!newName.trim() || !selectedYear || !selectedMonth || !selectedDay}
+                disabled={!newName.trim() || !selectedMonth || !selectedDay}
                 onClick={handleAdd}
               >
                 {editingId == null ? 'Add Birthday' : 'Update Birthday'}

@@ -27,7 +27,7 @@ import {
 } from '@/lib/subscriptions';
 import { ensureSubscriptionCategoriesExist } from '@/lib/category-init';
 import { TagBadge } from '@/components/TagBadge';
-import { formatCurrency } from '@/lib/ledger';
+import { formatCurrency, pinCancelEndDate } from '@/lib/ledger';
 import { dateToYMD, parseYMD } from '@/lib/date-utils';
 
 const Subscriptions = () => {
@@ -213,7 +213,13 @@ const Subscriptions = () => {
         billing_cycle: formData.billing_cycle,
         category_id: parseInt(formData.category_id),
         start_date: formData.start_date || null,
-        end_date: formData.end_date || null,
+        // Cancelling or pausing pins the end date (today), so a later edit can't
+        // move the charges in Money Ledger.
+        end_date: pinCancelEndDate(
+          { status: formData.status, end_date: formData.end_date || null, start_date: formData.start_date || null },
+          editingSubscription,
+          dateToYMD(new Date()),
+        ),
         next_renewal_date: calculateNextRenewalDate(refDate, formData.billing_cycle),
         status: formData.status,
         notes: formData.notes || null,

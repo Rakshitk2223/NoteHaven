@@ -309,6 +309,30 @@ export interface SubscriptionCharge {
 // 'cancel' ("Will cancel") is what the Subscriptions form actually stores.
 const INACTIVE_SUB_STATUSES = new Set(['cancel', 'cancelled', 'canceled', 'paused', 'inactive', 'ended']);
 
+export const isInactiveSubStatus = (status: string | null | undefined): boolean =>
+  !!status && INACTIVE_SUB_STATUSES.has(status.toLowerCase());
+
+/**
+ * The end_date to save for a subscription. A cancelled or paused one with no end
+ * date gets its cancel date pinned, so editing it later (a note, the amount)
+ * never moves its charges:
+ *  - newly cancelled or paused: today;
+ *  - already cancelled before end dates were pinned: the day its charges already
+ *    stop at (last saved, see deriveSubscriptionCharges), so this save changes nothing.
+ * A pin before the start date is left empty (that sub never charged).
+ */
+export function pinCancelEndDate(
+  next: { status: string | null; end_date: string | null; start_date: string | null },
+  prev: { status?: string | null; updated_at?: string | null; created_at?: string | null } | null,
+  todayYMD: string,
+): string | null {
+  if (next.end_date) return next.end_date;
+  if (!isInactiveSubStatus(next.status)) return null;
+  const savedAt = prev && isInactiveSubStatus(prev.status) ? prev.updated_at || prev.created_at : null;
+  const pin = savedAt ? dateToYMD(new Date(savedAt)) : todayYMD;
+  return next.start_date && pin < next.start_date ? null : pin;
+}
+
 // The n-th charge date (n = 0 is the start date), computed from the START each
 // time. Stepping a carried cursor with setMonth() overflowed month ends: a sub
 // starting Jan 31 was charged Mar 3, Apr 3, ... so February had no charge and
@@ -341,7 +365,7 @@ export function deriveSubscriptionCharges(
     // after it was cancelled. Skipping it outright made Money in hand jump up on
     // the day he cancelled. The row has no cancel date of its own: the end date
     // if he set one, else the day it was last saved (when the status changed).
-    if (s.status && INACTIVE_SUB_STATUSES.has(s.status.toLowerCase())) {
+    if (isInactiveSubStatus(s.status)) {
       const savedAt = s.updated_at || s.created_at;
       const cancelYMD = s.end_date || (savedAt ? dateToYMD(new Date(savedAt)) : null);
       if (cancelYMD && cancelYMD < last) last = cancelYMD;
