@@ -1,28 +1,78 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard, Calendar, Library, Monitor, CheckSquare, FileText,
-  Cake, Wallet, CreditCard, Settings as SettingsIcon, Plus, Sparkles,
+  Cake, Wallet, CreditCard, Settings as SettingsIcon, Plus,
   SunMedium, Moon, FolderLock, Compass, ChefHat, Gift, Briefcase,
-  Code2, TerminalSquare, Tag as TagIcon,
+  Code2, TerminalSquare, Tag as TagIcon, Copy, MessageSquare,
 } from "lucide-react";
 import {
-  CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup,
-  CommandItem, CommandSeparator, CommandShortcut,
+  CommandDialog, CommandInput, CommandList, CommandGroup,
+  CommandItem, CommandShortcut,
 } from "@/components/ui/command";
 import { applyTheme, getCurrentTheme } from "@/lib/themes";
 import { getCachedPrefs, applyPreferencesToDOM, setStoredMode, syncAppearance } from "@/lib/preferences";
+import { supabase } from "@/integrations/supabase/client";
+import { fetchCommands } from "@/lib/commands";
+import { fetchFolders } from "@/lib/codeSnippets";
+import { rankItems, scoreItem } from "@/lib/palette-rank";
+import { useToast } from "@/components/ui/use-toast";
 
 type Cmd = { icon: React.ElementType; label: string; perform: () => void; keywords?: string };
 
+/** One searchable record (command, prompt, note, snippet) in the palette. */
+type Hit = { key: string; title: string; keywords?: string; meta?: string; perform: () => void };
+
+const PER_GROUP = 5;
+// Titles only (plus a prompt's text, which Enter copies): cheap, and fetched
+// only while the palette is open. Not full-text search (declined 2026-08-20).
+const STALE = 60_000;
+
 /**
- * CommandPalette — ⌘K / Ctrl+K opens an instant fuzzy launcher for every screen
- * plus quick actions. Always mounted (inside the router) so navigation is one
+ * CommandPalette — ⌘K / Ctrl+K: every screen, quick actions, and (once he types)
+ * his commands (Enter copies), notes, snippets and prompts by title. Always mounted (inside the router) so navigation is one
  * keystroke away — a big part of the app feeling snappy instead of click-hunt.
  */
 export function CommandPalette() {
   const [open, setOpen] = React.useState(false);
+  const [query, setQuery] = React.useState("");
   const navigate = useNavigate();
+  const { toast } = useToast();
+
+  // Same keys as Library, so an open Library and the palette share one copy.
+  const commandsQ = useQuery({ queryKey: ["commands"], queryFn: fetchCommands, enabled: open, staleTime: STALE });
+  const foldersQ = useQuery({ queryKey: ["snippetFolders"], queryFn: fetchFolders, enabled: open, staleTime: STALE });
+  const notesQ = useQuery({
+    queryKey: ["palette", "notes"],
+    enabled: open,
+    staleTime: STALE,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("notes").select("id,title").order("updated_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const promptsQ = useQuery({
+    queryKey: ["palette", "prompts"],
+    enabled: open,
+    staleTime: STALE,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("prompts").select("id,title,prompt_text,category").order("created_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const snippetsQ = useQuery({
+    queryKey: ["palette", "snippets"],
+    enabled: open,
+    staleTime: STALE,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("code_snippets").select("id,title,filename,folder_id").order("updated_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,6 +97,16 @@ export function CommandPalette() {
   }, []);
 
   const go = React.useCallback((path: string) => run(() => navigate(path)), [navigate, run]);
+
+  const copy = React.useCallback((text: string, what: string) => run(() => {
+    navigator.clipboard.writeText(text).then(
+      () => toast({ title: `${what} copied` }),
+      () => toast({ title: "Couldn't copy", description: "The browser blocked the clipboard. Open it in Library instead.", variant: "destructive" }),
+    );
+  }), [run, toast]);
+
+  // Reset the search each time the palette closes.
+  React.useEffect(() => { if (!open) setQuery(""); }, [open]);
 
   const toggleMode = React.useCallback(() => {
     run(() => {
@@ -88,37 +148,139 @@ export function CommandPalette() {
     { icon: Plus, label: "Add Media", perform: () => go("/media?new=1"), keywords: "track watch" },
   ];
 
-  return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder="Jump to… or run a command" />
-      <CommandList>
-        <CommandEmpty>No results found.</CommandEmpty>
+  const q = query.trim();
+  const rankCmds = (list: Cmd[]) =>
+    rankItems(q, list.map((c) => ({ ...c, title: c.label })));
+
+  const folderName = React.useMemo(
+    () => new Map((foldersQ.data ?? []).map((f) => [f.id, f.name])),
+    [foldersQ.data],
+  );
+
+  // Records only appear once he types: an empty palette stays a page launcher.
+  const commandHits: Hit[] = !q ? [] : rankItems(q, (commandsQ.data ?? []).map((c) => {
+    const project = c.folder_id ? folderName.get(c.folder_id) : undefined;
+    return {
+      key: `c${c.id}`,
+      title: c.label,
+      keywords: [project, c.category, c.command].filter(Boolean).join(" "),
+      meta: project ?? "Unfiled",
+      perform: () => copy(c.command, "Command"),
+    };
+  }), PER_GROUP);
+  const promptHits: Hit[] = !q ? [] : rankItems(q, (promptsQ.data ?? []).map((p) => ({
+    key: `p${p.id}`,
+    title: p.title,
+    keywords: p.category ?? "",
+    meta: p.category ?? undefined,
+    perform: () => copy(p.prompt_text, "Text"),
+  })), PER_GROUP);
+  const noteHits: Hit[] = !q ? [] : rankItems(q, (notesQ.data ?? []).map((n) => ({
+    key: `n${n.id}`,
+    title: n.title || "Untitled",
+    perform: () => go(`/notes?note=${n.id}`),
+  })), PER_GROUP);
+  const snippetHits: Hit[] = !q ? [] : rankItems(q, (snippetsQ.data ?? []).map((sn) => {
+    const project = sn.folder_id ? folderName.get(sn.folder_id) : undefined;
+    return {
+      key: `s${sn.id}`,
+      title: sn.title || sn.filename || "Untitled",
+      keywords: [sn.filename, project].filter(Boolean).join(" "),
+      meta: project ?? sn.filename ?? undefined,
+      perform: () => go(`/library?tab=snippets&snippet=${sn.id}`),
+    };
+  }), PER_GROUP);
+
+  const navHits = rankCmds(nav);
+  const actionHits = rankCmds(actions);
+  const themeHit = rankItems(q, [{ title: "Toggle light / dark", keywords: "theme dark light mode" }]).length > 0;
+  const loadingRecords = !!q && (commandsQ.isLoading || promptsQ.isLoading || notesQ.isLoading || snippetsQ.isLoading);
+  const nothing = !navHits.length && !actionHits.length && !themeHit && !commandHits.length
+    && !promptHits.length && !noteHits.length && !snippetHits.length;
+
+  const records = (heading: string, icon: React.ElementType, hits: Hit[], hint?: string) => {
+    if (!hits.length) return null;
+    const Icon = icon;
+    return (
+      <CommandGroup heading={heading}>
+        {hits.map((h) => (
+          <CommandItem key={h.key} value={h.key} onSelect={h.perform}>
+            <Icon />
+            <span className="min-w-0 truncate">{h.title}</span>
+            {h.meta && <span className="ml-auto shrink-0 truncate pl-3 text-xs text-muted-foreground max-w-[40%]">{h.meta}</span>}
+            {hint && <CommandShortcut className="hidden sm:inline">{hint}</CommandShortcut>}
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    );
+  };
+
+  // Groups are ordered by their best hit, so "notes" leads with the Notes page and
+  // "tail" with the command; ties keep this order.
+  const best = (title: string | undefined, keywords?: string) => (title ? scoreItem(q, { title, keywords }) ?? -1 : -1);
+  const groups = [
+    {
+      key: "nav", best: best(navHits[0]?.label, navHits[0]?.keywords),
+      node: navHits.length > 0 && (
         <CommandGroup heading="Go to">
-          {nav.map((c) => (
-            <CommandItem key={c.label} value={`${c.label} ${c.keywords ?? ""}`} onSelect={c.perform}>
+          {navHits.map((c) => (
+            <CommandItem key={c.label} value={`page ${c.label}`} onSelect={c.perform}>
               <c.icon />
               <span>{c.label}</span>
             </CommandItem>
           ))}
         </CommandGroup>
-        <CommandSeparator />
+      ),
+    },
+    { key: "commands", best: best(commandHits[0]?.title, commandHits[0]?.keywords), node: records("Commands", Copy, commandHits, "Copy") },
+    { key: "notes", best: best(noteHits[0]?.title), node: records("Notes", FileText, noteHits) },
+    { key: "snippets", best: best(snippetHits[0]?.title, snippetHits[0]?.keywords), node: records("Snippets", Code2, snippetHits) },
+    { key: "prompts", best: best(promptHits[0]?.title, promptHits[0]?.keywords), node: records("Prompts", MessageSquare, promptHits, "Copy") },
+    {
+      key: "actions", best: best(actionHits[0]?.label, actionHits[0]?.keywords),
+      node: actionHits.length > 0 && (
         <CommandGroup heading="Actions">
-          {actions.map((c) => (
-            <CommandItem key={c.label} value={`${c.label} ${c.keywords ?? ""}`} onSelect={c.perform}>
+          {actionHits.map((c) => (
+            <CommandItem key={c.label} value={`action ${c.label}`} onSelect={c.perform}>
               <c.icon />
               <span>{c.label}</span>
             </CommandItem>
           ))}
         </CommandGroup>
-        <CommandSeparator />
+      ),
+    },
+    {
+      key: "prefs", best: themeHit ? best("Toggle light / dark", "theme dark light mode") : -1,
+      node: themeHit && (
         <CommandGroup heading="Preferences">
           <CommandItem value="toggle theme dark light mode" onSelect={toggleMode}>
-            <Sparkles />
+            <SunMedium className="hidden dark:inline" />
+            <Moon className="inline dark:hidden" />
             <span>Toggle light / dark</span>
-            <SunMedium className="ml-auto hidden dark:inline" />
-            <Moon className="ml-auto inline dark:hidden" />
           </CommandItem>
         </CommandGroup>
+      ),
+    },
+  ]
+    .filter((g) => g.node)
+    .map((g, i) => ({ ...g, i }))
+    .sort((a, b) => b.best - a.best || a.i - b.i);
+
+  return (
+    // Our own ranking (lib/palette-rank): cmdk's fuzzy filter matched scattered letters.
+    <CommandDialog open={open} onOpenChange={setOpen} commandProps={{ shouldFilter: false }}>
+      <CommandInput
+        value={query}
+        onValueChange={setQuery}
+        placeholder="Search pages, commands, notes, snippets…"
+      />
+      <CommandList>
+        {nothing && (
+          <div className="py-6 text-center text-sm text-muted-foreground">
+            {loadingRecords ? "Searching…" : `Nothing matches “${q}”.`}
+          </div>
+        )}
+        {groups.map((g) => <React.Fragment key={g.key}>{g.node}</React.Fragment>)}
       </CommandList>
     </CommandDialog>
   );

@@ -50,6 +50,8 @@ zoom in.
 
   `text-display` (32 / 800) is kept for **one** hero number in the app: Money in hand. Labels are
   sentence case, never ALL CAPS with tracking. Numbers use `tabular-nums`.
+  **No arbitrary text sizes** (`text-[10px]`, `text-[13px]`): use the classes above or Tailwind's
+  `text-xs` / `text-sm` / `text-base` / `text-lg`. Nothing in the UI is smaller than 12 px.
 - **Radius:**
 
   | Token | Size | Used on |
@@ -117,6 +119,8 @@ zoom in.
 - **Busy state:** while saving, the button is `disabled`, its label becomes "Saving…" and a second
   press does nothing.
 - **Icon with a label:** the icon goes first, at 16 px. A label never ends in "→".
+- **Every icon-only button has an `aria-label`** naming the action and its object ("More actions for
+  Tax filing"). A `title` tooltip is not a name: it never shows on a phone.
 
 ## 5. Page header (`PageShell`)
 
@@ -150,6 +154,8 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
   - The title says what goes, e.g. "Delete “Tax filing”?".
   - The body gives the consequence in one line.
   - The primary is `destructive` with the verb ("Delete note"). Focus starts on Cancel.
+  - The record's name goes through `quoted()` (`components/confirm-copy.ts`). The cancel button
+    always says "Cancel", never "Keep it".
   - **Prefer Undo over confirm** for single, reversible actions: delete with an Undo toast, untick,
     archive.
 - `window.confirm` and `alert` are never used.
@@ -158,6 +164,8 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
 
 - The label goes above the field (`text-label`). Mark only the optional fields "(optional)", never
   the required ones with `*`.
+- **Every field has a label:** `ui/Label htmlFor` paired with `ui/Input`, `Select` or `Textarea`. A
+  placeholder is not a label. A search box with no visible label gets an `aria-label`.
 - Helper text sits under the field (`text-caption text-muted-foreground`). An error replaces it, in
   `text-destructive`, saying what to fix ("Enter an amount above 0").
 - **Controls:**
@@ -181,6 +189,8 @@ Phone:  row 1 = search (full width) · row 2 = pills scrolling sideways · sort 
 
 - Search always comes first. Its placeholder names what it searches ("Search commands and
   projects").
+- **Toggles say when they're on:** view switches use `Tabs` or one segmented control, and filter
+  chips carry `aria-pressed`. Colour alone never shows state.
 - **Pills:** use the active pill (`bg-primary/15 text-primary border-primary/30`) and the inactive
   pill (`text-muted-foreground`, hover `bg-secondary`). A count sits in the pill as `tabular-nums`
   caption text.
@@ -223,6 +233,9 @@ Phone:  row 1 = search (full width) · row 2 = pills scrolling sideways · sort 
     Enter opens), not clickable `<div>`s.
 - **Selection:** a 2 px `--primary` bar or a `bg-primary/10` fill, one or the other app-wide. Use the
   fill.
+- **Row actions:** tap the row to open it. Everything else goes in one ⋯ `DropdownMenu` (40 px
+  trigger, `aria-label` "More actions for <name>") with Delete last, in destructive text. No icon
+  strips that appear on hover: they're invisible on a phone, yet still focusable.
 
 ## 11. Icons
 
