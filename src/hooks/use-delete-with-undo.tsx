@@ -20,9 +20,12 @@ export function useDeleteWithUndo<T extends { id: number }>(key: QueryKey, opts:
   const { toast } = useToast();
   const { remove, restore, deleted } = opts;
 
-  const fail = useCallback((what: string) =>
-    toast({ title: `Couldn't ${what}`, description: 'Check your connection and try again.', variant: 'destructive' }),
-  [toast]);
+  // Blame the connection only when it was the connection: a refused write (a 400)
+  // said "Check your connection" and sent him looking at the wrong thing.
+  const fail = useCallback((what: string, err: unknown) => {
+    console.error(`Couldn't ${what}:`, err);
+    toast({ title: `Couldn't ${what}`, description: failureHint(err), variant: 'destructive' });
+  }, [toast]);
 
   const undo = useCallback(async (row: T, index: number) => {
     qc.setQueryData<T[]>(key, (rows = []) => {
@@ -33,9 +36,9 @@ export function useDeleteWithUndo<T extends { id: number }>(key: QueryKey, opts:
     try {
       const saved = await restore(row);
       qc.setQueryData<T[]>(key, (rows = []) => rows.map((r) => (r.id === row.id ? saved : r)));
-    } catch {
+    } catch (err) {
       qc.setQueryData<T[]>(key, (rows = []) => rows.filter((r) => r.id !== row.id));
-      fail('restore it');
+      fail('restore it', err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key's value, not its identity
   }, [qc, restore, fail, JSON.stringify(key)]);
@@ -48,9 +51,18 @@ export function useDeleteWithUndo<T extends { id: number }>(key: QueryKey, opts:
         title: deleted,
         action: <ToastAction altText="Undo delete" onClick={() => void undo(row, Math.max(index, 0))}>Undo</ToastAction>,
       });
-    } catch {
-      fail('delete it');
+    } catch (err) {
+      fail('delete it', err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key's value, not its identity
   }, [qc, remove, deleted, undo, fail, toast, JSON.stringify(key)]);
+}
+
+/** "Check your connection" for a network failure; otherwise say the server refused it. */
+function failureHint(err: unknown): string {
+  const msg = err instanceof Error ? err.message : typeof err === 'object' && err && 'message' in err ? String((err as { message: unknown }).message) : '';
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  return offline || /failed to fetch|network|load failed/i.test(msg)
+    ? 'Check your connection and try again.'
+    : 'The server turned it down. Try again, or add it back by hand.';
 }

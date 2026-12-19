@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { dateToYMD, addMonthsClamped } from '@/lib/date-utils';
 import { formatCurrency } from '@/lib/ledger';
+import { subscriptionInsertRow } from '@/lib/subscription-row';
 import type {
   Subscription,
   SubscriptionCategory,
@@ -104,10 +105,11 @@ export async function createSubscription(
 
 /** Undo of a delete: the same subscription back (a new id), so its charges return to the ledger. */
 export async function restoreSubscription(sub: Subscription): Promise<Subscription> {
-  const { id: _id, category: _category, ...row } = sub;
+  // Real columns only: a display row's extra keys turned this insert into a 400.
+  const row = subscriptionInsertRow(sub as unknown as Record<string, unknown>);
   const { data, error } = await supabase
     .from('subscriptions')
-    .insert([row])
+    .insert([row as never])
     .select('*, category:subscription_categories(*)')
     .single();
   if (error) throw error;
