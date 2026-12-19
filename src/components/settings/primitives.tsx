@@ -52,7 +52,9 @@ export function SettingRow({ label, description, htmlFor, stacked, children, cla
     <div
       className={cn(
         'py-3 border-b border-border/40 last:border-0',
-        stacked ? 'space-y-2.5' : 'flex items-center justify-between gap-4',
+        // On a phone the label sits above its control: side by side, fixed-width
+        // selects squeezed the labels into one-word-per-line columns.
+        stacked ? 'space-y-2.5' : 'flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4',
         className,
       )}
     >
@@ -64,7 +66,7 @@ export function SettingRow({ label, description, htmlFor, stacked, children, cla
         )}
         {description && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{description}</p>}
       </div>
-      {children && <div className={cn(stacked ? '' : 'flex-shrink-0')}>{children}</div>}
+      {children && <div className={cn(stacked ? '' : 'min-w-0 sm:flex-shrink-0')}>{children}</div>}
     </div>
   );
 }

@@ -77,7 +77,8 @@ export function AppearanceSection() {
     >
       <SettingRow label="Color theme" description="The overall palette family." stacked>
         <Select value={colorTheme} onValueChange={changeTheme}>
-          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          {/* h-auto: the picked theme shows its name and description on two lines (they overlapped). */}
+          <SelectTrigger className="h-auto min-h-10 w-full py-2 text-left"><SelectValue /></SelectTrigger>
           <SelectContent>
             {Object.values(themes).map((t) => {
               const s = t.colors[resolveMode(mode)];
