@@ -128,8 +128,20 @@ const Notes = () => {
   const [titleValue, setTitleValue] = useState("");
   const [contentValue, setContentValue] = useState(""); // HTML string persisted
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const creatingNoteRef = useRef(false);
+  // A note made with + and not yet written in. Leaving it untouched deletes it, so an
+  // abandoned + doesn't leave an "Empty note" behind. Any edit (even one later undone)
+  // keeps it: a save may already be queued for it.
+  const freshNoteRef = useRef<{ id: number; touched: boolean } | null>(null);
+  const touchNote = (id: number) => {
+    if (freshNoteRef.current?.id === id) freshNoteRef.current.touched = true;
+  };
+  // The new note whose title takes focus as soon as its input is on screen.
+  const focusTitleForRef = useRef<number | null>(null);
+  // Phone: focused inside the + tap so iOS raises the keyboard; focus then moves to the
+  // title when it mounts, and the keyboard stays up.
+  const keyboardKeeperRef = useRef<HTMLInputElement>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
@@ -538,10 +550,22 @@ const Notes = () => {
     };
   }, [setNotes]); // setNotes is stable (useListQuery), so this still runs once
 
+  const discardFreshNote = useCallback(() => {
+    const fresh = freshNoteRef.current;
+    freshNoteRef.current = null;
+    if (!fresh || fresh.touched) return;
+    setNotes(prev => prev.filter(n => n.id !== fresh.id));
+    if (readLastNote() === fresh.id) writeLastNote(null);
+    void supabase.from('notes').delete().eq('id', fresh.id).then(({ error }) => {
+      if (error) console.warn('Could not remove an empty new note', error.message);
+    });
+  }, [setNotes]);
+
   const createNote = async () => {
     // A double tap on + used to make two notes.
     if (creatingNoteRef.current) return;
     creatingNoteRef.current = true;
+    if (isMobileView) keyboardKeeperRef.current?.focus({ preventScroll: true });
     setCreating(true);
     try {
       // Get the current authenticated user
@@ -570,6 +594,10 @@ const Notes = () => {
         throw error;
       }
 
+      // A previous + he never wrote in goes before this one arrives.
+      discardFreshNote();
+      freshNoteRef.current = { id: data.id, touched: false };
+      focusTitleForRef.current = data.id;
       // Add the new note to the beginning of the list
       setNotes(prevNotes => [data, ...prevNotes]);
       setSelectedNote(data);
@@ -580,8 +608,8 @@ const Notes = () => {
   if (editor) loadIntoEditor(editor, data.content || '');
       // Open it (on the phone that's the editor screen) with the title focused.
       showNote(data);
-      setTimeout(() => { titleInputRef.current?.focus(); }, 50);
     } catch (err) {
+      keyboardKeeperRef.current?.blur();
       toast({ title: 'Couldn’t create the note', description: err instanceof Error ? err.message : undefined, variant: 'destructive' });
     } finally {
       creatingNoteRef.current = false;
@@ -590,6 +618,7 @@ const Notes = () => {
   };
 
   const updateNote = async (noteId: number, updates: NoteUpdate) => {
+    touchNote(noteId);
     try {
       const { error } = await supabase
         .from('notes')
@@ -781,6 +810,7 @@ const Notes = () => {
 
   const handleTitleChange = (val: string) => {
     setTitleValue(val);
+    if (selectedNote) touchNote(selectedNote.id);
     // Mark that user has made local changes
     hasLocalChangesRef.current = true;
     if (selectedNote) {
@@ -793,6 +823,7 @@ const Notes = () => {
 
   const handleContentChange = (html: string) => {
     setContentValue(html);
+    if (selectedNote) touchNote(selectedNote.id);
     // Mark that user has made local changes
     hasLocalChangesRef.current = true;
     if (selectedNote) {
@@ -807,6 +838,7 @@ const Notes = () => {
   // Handle tag changes for the current note
   const handleTagsChange = async (newTags: Tag[]) => {
     if (!selectedNote) return;
+    touchNote(selectedNote.id);
 
     setCurrentNoteTags(newTags);
 
@@ -1044,6 +1076,31 @@ const Notes = () => {
   const openNote = isMobileView
     ? (selectedNote && String(selectedNote.id) === noteParam ? selectedNote : null)
     : selectedNote;
+  // Leaving a new note he never wrote in (back, another note) deletes it, quietly.
+  const prevOpenIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    const prev = prevOpenIdRef.current;
+    prevOpenIdRef.current = openNote?.id ?? null;
+    const fresh = freshNoteRef.current;
+    if (fresh && prev === fresh.id && openNote?.id !== fresh.id) discardFreshNote();
+  }, [openNote?.id, discardFreshNote]);
+  // …and so does leaving Notes. (Mount-only on purpose: the ref holds the current one.)
+  useEffect(() => () => discardFreshNote(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Focus the new note's title once its input is on screen. A timer raced the phone's
+  // editor screen, which mounts later than the tap, and his typing went nowhere.
+  const openNoteId = openNote?.id ?? null;
+  const focusNewTitle = useCallback(() => {
+    const el = titleInputRef.current;
+    if (!el || openNoteId == null || focusTitleForRef.current !== openNoteId) return;
+    focusTitleForRef.current = null;
+    el.focus({ preventScroll: true });
+  }, [openNoteId]);
+  const titleRef = useCallback((el: HTMLInputElement | null) => {
+    titleInputRef.current = el;
+    focusNewTitle();
+  }, [focusNewTitle]);
+  useEffect(focusNewTitle, [focusNewTitle]);
   const notebookOf = (n: Note | null) => n?.tags?.[0]?.name ?? null;
   const saveState = isSaving ? 'Saving…' : unsavedCount > 0 ? 'Not saved, retrying' : 'Saved';
   const hideKeyboard = () => {
@@ -1157,9 +1214,13 @@ const Notes = () => {
       >
         <div className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
           <input
-            ref={titleInputRef}
+            ref={titleRef}
             value={titleValue}
             onChange={(e) => handleTitleChange(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter goes on to the body, as in every notes app.
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); }
+            }}
             placeholder="Untitled"
             aria-label="Title"
             className="w-full bg-transparent text-h1 font-heading text-foreground placeholder:text-muted-foreground focus:outline-none"
@@ -1227,6 +1288,13 @@ const Notes = () => {
 
   return (
     <div className="h-dvh overflow-hidden">
+      {/* See keyboardKeeperRef. 16 px so iOS doesn't zoom when it takes focus. */}
+      <input
+        ref={keyboardKeeperRef}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="pointer-events-none fixed left-0 top-0 h-px w-px text-[16px] opacity-0"
+      />
       <div className="flex h-full">
         <AppSidebar />
 
