@@ -57,11 +57,13 @@ import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, wallSortLabel, wallStatusLabel, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 
+// The status and sort triggers under the chips: plain words with a chevron, no pill (pick A).
+const ghostTrigger = 'w-auto shrink-0 gap-1 border-0 bg-transparent px-2 text-label font-medium text-foreground hover:bg-secondary';
 const LinkQueue = lazy(() => import('@/components/media/link/LinkQueue'));
 const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
 // Ported from the old page (C1), loaded only when opened.
@@ -190,10 +192,11 @@ export default function MediaNext() {
     const t = window.setTimeout(() => setBulkWanted(true), 3000);
     return () => window.clearTimeout(t);
   }, [loaded, bulkWanted]);
-  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, enabled: bulkWanted || menuOpen || confirmUndo });
+  // retry 0 here and below: postgrest-js already retries a failed GET 3 times itself.
+  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, retry: 0, enabled: bulkWanted || menuOpen || confirmUndo });
   // "Wrong covers · N": counted when the ⋯ menu opens (it reads the whole library), never on load.
   const wrongCount = useQuery({
-    queryKey: ['mediaWrongCovers', 'count'], enabled: menuOpen, staleTime: 5 * 60_000,
+    queryKey: ['mediaWrongCovers', 'count'], enabled: menuOpen, staleTime: 5 * 60_000, retry: 0,
     queryFn: async () => (await (await import('@/lib/media-cover')).loadWrongCovers()).length,
   });
 
@@ -538,41 +541,7 @@ export default function MediaNext() {
         ) : null)}
 
         <section aria-labelledby="your-library" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="mr-auto flex items-baseline gap-2">
-              <h2 id="your-library" className="text-lg font-bold text-foreground">Your library</h2>
-              {linking && (
-                // A link run he started shows here, not only inside ⋯ (Pause in one tap).
-                <button type="button" onClick={() => linkRun.pause()} aria-label="Linking in progress. Pause."
-                  className="flex h-8 items-center gap-1.5 self-center rounded-full border border-border bg-secondary px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause
-                </button>
-              )}
-              {loaded && (
-                <p className="hidden text-xs text-muted-foreground sm:block">
-                  {filter.query.trim()
-                    ? `${exactHits.toLocaleString()} match${exactHits === 1 ? '' : 'es'} in your list`
-                    : `${view.length.toLocaleString()} ${filter.status === 'all' ? 'titles' : WALL_STATUSES.find((s) => s.id === filter.status)!.label.toLowerCase()}`} · {WALL_SORTS.find((s) => s.id === filter.sort)!.label}
-                </p>
-              )}
-            </div>
-            <Select value={filter.status} onValueChange={(v) => set('status', v as WallStatus)}>
-              <SelectTrigger aria-label="Status" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-label"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {WALL_STATUSES.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>{s.label} {loaded && <span className="text-faint">{statusCount[s.id]}</span>}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={filter.sort} onValueChange={(v) => set('sort', v as WallSort)}>
-              <SelectTrigger aria-label="Sort" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-label"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {WALL_SORTS.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-
+          <h2 id="your-library" className="sr-only">Your library</h2>
           {/* One line at every width: "All" pinned left, the rest scroll sideways under a fade, "+ Category" last. */}
           <div ref={chipRow} role="radiogroup" aria-label="Category" className="-mx-4 flex items-center gap-2 pl-4 sm:-mx-6 sm:pl-6 lg:mx-0 lg:pl-0">
             {[{ name: 'all', label: 'All', count: total, own: false }].map((c) => chip(c))}
@@ -584,6 +553,41 @@ export default function MediaNext() {
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Category
               </button>
             </div>
+          </div>
+
+          {/* Status and sort, each named once (pick A): "Reading · 287" on the left, "Last read" on the right. */}
+          <div className="-mt-1 flex items-center gap-3">
+            <Select value={filter.status} onValueChange={(v) => set('status', v as WallStatus)}>
+              <SelectTrigger aria-label="Status" className={ghostTrigger}>
+                <SelectValue>{wallStatusLabel(filter.status, filter.category)}{loaded && ` · ${statusCount[filter.status].toLocaleString()}`}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {WALL_STATUSES.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>{wallStatusLabel(s.id, filter.category)} {loaded && <span className="text-faint">{statusCount[s.id].toLocaleString()}</span>}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {linking && (
+              // A link run he started shows here, not only inside ⋯ (Pause in one tap).
+              <button type="button" onClick={() => linkRun.pause()} aria-label="Linking in progress. Pause."
+                className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-secondary px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-[44px]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause
+              </button>
+            )}
+            {loaded && filter.query.trim() && (
+              <p role="status" className="truncate text-caption text-muted-foreground">
+                {exactHits.toLocaleString()} match{exactHits === 1 ? '' : 'es'} in your list
+              </p>
+            )}
+            <Select value={filter.sort} onValueChange={(v) => set('sort', v as WallSort)}>
+              <SelectTrigger aria-label="Sort" className={cn(ghostTrigger, 'ml-auto')}>
+                <SelectValue>{wallSortLabel(filter.sort, filter.category)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent align="end">
+                {WALL_SORTS.map((s) => <SelectItem key={s.id} value={s.id}>{wallSortLabel(s.id, filter.category)}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
 
           {!loaded ? (

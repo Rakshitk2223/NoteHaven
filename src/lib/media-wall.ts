@@ -33,19 +33,34 @@ export type WallSort = 'updated' | 'behind' | 'added' | 'title';
 
 export const WALL_STATUSES: ReadonlyArray<{ id: WallStatus; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'active', label: 'In progress' },
-  { id: 'planned', label: 'Planned' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'on-hold', label: 'On hold' },
+  { id: 'active', label: 'Reading & watching' },
+  { id: 'planned', label: 'Not started' },
+  { id: 'completed', label: 'Finished' },
+  { id: 'on-hold', label: 'Paused' },
   { id: 'dropped', label: 'Dropped' },
 ];
 
 export const WALL_SORTS: ReadonlyArray<{ id: WallSort; label: string }> = [
-  { id: 'updated', label: 'Recently updated' },
+  { id: 'updated', label: 'Last read' },
   { id: 'behind', label: 'Most behind' },
   { id: 'added', label: 'Recently added' },
   { id: 'title', label: 'Title A–Z' },
 ];
+
+/**
+ * The status filter in the card's words (pick A, rules panel #9): "Reading" under a reading
+ * category, "Watching" under any other, "Reading & watching" under All. The ids stay (saved filters).
+ */
+export function wallStatusLabel(status: WallStatus, category: string): string {
+  if (status === 'active' && category !== 'all') return isReadingType(category) ? 'Reading' : 'Watching';
+  return WALL_STATUSES.find((s) => s.id === status)?.label ?? 'All';
+}
+
+/** The sort in the same words: "Last read", or "Last watched" under a watching category. */
+export function wallSortLabel(sort: WallSort, category: string): string {
+  if (sort === 'updated' && category !== 'all' && !isReadingType(category)) return 'Last watched';
+  return WALL_SORTS.find((s) => s.id === sort)?.label ?? 'Last read';
+}
 
 export interface WallFilter {
   query: string;

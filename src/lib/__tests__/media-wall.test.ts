@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setCustomTypes } from '@/lib/media-types';
 import {
   DEFAULT_WALL_FILTER, agoText, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, wallSearch, FEW_EXACT, CLOSE_SHOWN, latestBy, foldTitle, recentStrip, savedWallFilter,
-  updateTruth, wallEmptyReason, wallSignal, wallView, type WallFilter, type WallItem,
+  updateTruth, wallEmptyReason, wallSignal, wallSortLabel, wallStatusLabel, wallView, type WallFilter, type WallItem,
 } from '@/lib/media-wall';
 
 afterEach(() => setCustomTypes([]));
@@ -294,5 +294,23 @@ describe('latestBy', () => {
     expect(latestBy({ type: 'Manhwa', reader_latest_chapter: 12 })).toBe('the import');
     expect(latestBy({ type: 'Manhwa' })).toBeNull();
     expect(latestBy({ type: 'Anime', reader_latest_chapter: 12 })).toBeNull();
+  });
+});
+
+describe('wallStatusLabel / wallSortLabel (status and sort in the card\'s words)', () => {
+  it('names In progress by what the category is, and the rest as the card does', () => {
+    expect(wallStatusLabel('active', 'all')).toBe('Reading & watching');
+    expect(wallStatusLabel('active', 'Manhwa')).toBe('Reading');
+    expect(wallStatusLabel('active', 'anime')).toBe('Watching');
+    expect(wallStatusLabel('planned', 'Manga')).toBe('Not started');
+    expect(wallStatusLabel('completed', 'all')).toBe('Finished');
+    expect(wallStatusLabel('on-hold', 'all')).toBe('Paused');
+    expect(wallStatusLabel('all', 'Manga')).toBe('All');
+  });
+  it('says Last read, or Last watched under a watching category', () => {
+    expect(wallSortLabel('updated', 'all')).toBe('Last read');
+    expect(wallSortLabel('updated', 'Manhua')).toBe('Last read');
+    expect(wallSortLabel('updated', 'Series')).toBe('Last watched');
+    expect(wallSortLabel('title', 'Series')).toBe('Title A–Z');
   });
 });

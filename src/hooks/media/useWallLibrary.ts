@@ -129,7 +129,7 @@ function useOnline(): boolean {
 }
 
 export function useWallLibrary() {
-  const categories = useQuery<MediaCategory[]>({ queryKey: CATEGORIES_KEY, queryFn: loadCategories, staleTime: 10 * 60_000 });
+  const categories = useQuery<MediaCategory[]>({ queryKey: CATEGORIES_KEY, queryFn: loadCategories, staleTime: 10 * 60_000, retry: 0 });
   // His categories join the registry before anything reads a type (chips, counters, the add sheet).
   useEffect(() => { setCustomTypes(toTypeDefs(categories.data ?? [])); }, [categories.data]);
 
