@@ -9,7 +9,10 @@ import { CalendarHeader } from '@/components/calendar/CalendarHeader';
 import { DayDetailModal } from '@/components/calendar/DayDetailModal';
 import { QuickAddDialog } from '@/components/calendar/QuickAddDialog';
 import { useCalendar } from '@/hooks/useCalendar';
-import type { CalendarView } from '@/types/calendar';
+import type { CalendarEvent, CalendarView } from '@/types/calendar';
+import { supabase } from '@/integrations/supabase/client';
+import { useToast } from '@/components/ui/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { Button } from '@/components/ui/button';
 import { Loader2, CalendarX, Menu } from 'lucide-react';
@@ -55,7 +58,42 @@ const Calendar = () => {
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const { toggle: toggleSidebar } = useSidebar();
 
-  const { events, loading, error, filters, setFilters, refetch } = useCalendar(currentDate, view);
+  const { events, loading, initialLoading, error, filters, setFilters, refetch, setTaskCompleted } = useCalendar(currentDate, view);
+  const { toast } = useToast();
+
+  // Tick a task from the day view: flips at once, the write follows, a failure
+  // flips it back. Done offers Undo, as on the Tasks page.
+  const toggleTask = async (event: CalendarEvent, { undo = false } = {}) => {
+    const taskId = Number(event.data?.id);
+    if (!taskId) return;
+    const next = !event.data.completed;
+    setTaskCompleted(event.id, next);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const userId = session?.user?.id;
+      if (!userId) throw new Error('Not signed in');
+      const { error: writeError } = await supabase
+        .from('tasks')
+        .update({ is_completed: next })
+        .eq('id', taskId)
+        .eq('user_id', userId);
+      if (writeError) throw writeError;
+      if (next && !undo) {
+        toast({
+          title: 'Task done',
+          description: event.title,
+          action: (
+            <ToastAction altText="Undo" onClick={() => void toggleTask({ ...event, data: { ...event.data, completed: true } }, { undo: true })}>
+              Undo
+            </ToastAction>
+          ),
+        });
+      }
+    } catch {
+      setTaskCompleted(event.id, !next);
+      toast({ title: 'Couldn’t update the task', description: 'Check your connection and try again.', variant: 'destructive' });
+    }
+  };
 
   // Open the day detail for a ?date= link once its events have loaded, then
   // drop the param so paging around doesn't keep snapping back to it.
@@ -122,7 +160,8 @@ const Calendar = () => {
           />
 
           <div className="mt-4">
-            {loading ? (
+            {/* Spinner on the first load only: paging and quick-add refresh behind the grid. */}
+            {initialLoading ? (
               <div className="flex items-center justify-center h-[400px]">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
               </div>
@@ -184,6 +223,7 @@ const Calendar = () => {
         events={events}
         onClose={() => setSelectedDate(null)}
         onAddEvent={handleOpenQuickAdd}
+        onToggleTask={(e) => void toggleTask(e)}
       />
 
       {/* Quick Add Dialog */}

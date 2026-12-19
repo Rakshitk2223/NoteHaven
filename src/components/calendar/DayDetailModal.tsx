@@ -14,9 +14,10 @@ interface DayDetailModalProps {
   events: CalendarEvent[];
   onClose: () => void;
   onAddEvent?: () => void;
+  onToggleTask?: (event: CalendarEvent) => void;
 }
 
-export const DayDetailModal = ({ date, events, onClose, onAddEvent }: DayDetailModalProps) => {
+export const DayDetailModal = ({ date, events, onClose, onAddEvent, onToggleTask }: DayDetailModalProps) => {
   if (!date) return null;
 
   // String compare — `new Date('2026-08-14')` is UTC midnight and drifts a day
@@ -30,7 +31,7 @@ export const DayDetailModal = ({ date, events, onClose, onAddEvent }: DayDetailM
         <DialogHeader>
           <DialogTitle>{format(date, 'EEEE, MMMM d, yyyy')}</DialogTitle>
         </DialogHeader>
-        <DayDetail date={date} events={dayEvents} onAddEvent={onAddEvent} />
+        <DayDetail date={date} events={dayEvents} onAddEvent={onAddEvent} onToggleTask={onToggleTask} />
       </DialogContent>
     </Dialog>
   );

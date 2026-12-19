@@ -32,6 +32,9 @@ function readStoredFilters(): CalendarFilters {
 export const useCalendar = (currentDate: Date, view: CalendarView) => {
   const [allEvents, setAllEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  // After the first load, a refetch (paging, quick-add) keeps the grid up instead
+  // of swapping it for a spinner.
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<CalendarFilters>(readStoredFilters);
 
@@ -103,9 +106,14 @@ export const useCalendar = (currentDate: Date, view: CalendarView) => {
       setError(err instanceof Error ? err.message : 'Failed to load calendar events');
       setAllEvents([]);
     } finally {
-      if (seq === requestSeq.current) setLoading(false);
+      if (seq === requestSeq.current) { setLoading(false); setHasLoaded(true); }
     }
   }, [rangeStart, rangeEnd]);
+
+  /** Patch one task event's done state in place (a tick from the day view). */
+  const setTaskCompleted = useCallback((eventId: string, completed: boolean) => {
+    setAllEvents((prev) => prev.map((e) => (e.id === eventId ? { ...e, data: { ...e.data, completed } } : e)));
+  }, []);
 
   useEffect(() => {
     fetchEvents();
@@ -121,6 +129,8 @@ export const useCalendar = (currentDate: Date, view: CalendarView) => {
   return {
     events,
     loading,
+    initialLoading: loading && !hasLoaded,
+    setTaskCompleted,
     error,
     filters,
     setFilters,

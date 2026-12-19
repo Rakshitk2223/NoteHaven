@@ -90,6 +90,7 @@ export const CalendarHeader = ({
               variant="ghost"
               size="icon"
               onClick={handlePrev}
+              aria-label={`Previous ${view === 'month' ? 'month' : view === 'week' ? 'week' : 'days'}`}
               className="h-8 w-8"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -98,6 +99,7 @@ export const CalendarHeader = ({
               variant="ghost"
               size="icon"
               onClick={handleNext}
+              aria-label={`Next ${view === 'month' ? 'month' : view === 'week' ? 'week' : 'days'}`}
               className="h-8 w-8"
             >
               <ChevronRight className="h-4 w-4" />

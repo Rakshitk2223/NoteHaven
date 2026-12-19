@@ -1,4 +1,4 @@
-import { CheckCircle2, XCircle, Clock, ExternalLink, Plus } from 'lucide-react';
+import { CheckCircle2, Circle, XCircle, Clock, ExternalLink, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { CalendarEvent } from '@/types/calendar';
 import { EVENT_LABELS } from '@/lib/calendar';
@@ -10,9 +10,11 @@ interface DayDetailProps {
   date: Date;
   events: CalendarEvent[];
   onAddEvent?: () => void;
+  /** Tick or untick a task right here (a tap on the row still opens it in Tasks). */
+  onToggleTask?: (event: CalendarEvent) => void;
 }
 
-export const DayDetail = ({ events, onAddEvent }: DayDetailProps) => {
+export const DayDetail = ({ events, onAddEvent, onToggleTask }: DayDetailProps) => {
   const navigate = useNavigate();
 
   // Tasks/notes/media accept an id param, so land on the actual row rather
@@ -112,11 +114,24 @@ export const DayDetail = ({ events, onAddEvent }: DayDetailProps) => {
       ) : (
         <div className="space-y-3">
           {events.map(event => (
+            <div key={event.id} className="flex items-stretch gap-2">
+            {event.type === 'task' && onToggleTask && (
+              <button
+                type="button"
+                onClick={() => onToggleTask(event)}
+                aria-pressed={!!event.data.completed}
+                aria-label={event.data.completed ? `Mark “${event.title}” not done` : `Mark “${event.title}” done`}
+                className="flex w-11 flex-shrink-0 items-center justify-center rounded-lg border hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {event.data.completed
+                  ? <CheckCircle2 className="h-5 w-5 text-success" />
+                  : <Circle className="h-5 w-5 text-muted-foreground" />}
+              </button>
+            )}
             <button
-              key={event.id}
               type="button"
               onClick={() => handleEventClick(event)}
-              className="w-full text-left p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer group"
+              className="min-w-0 flex-1 text-left p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer group"
             >
               <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-2">
@@ -166,6 +181,7 @@ export const DayDetail = ({ events, onAddEvent }: DayDetailProps) => {
                 </div>
               )}
             </button>
+            </div>
           ))}
         </div>
       )}
