@@ -73,12 +73,10 @@ function MiniPoster({ entry, onOpen, size }: { entry: StripEntry<MediaItem>; onO
 export function MediaDoor() {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { loading, failed, entries, newCount, busyIds, plusOne, caughtUp, undoUpdate } = useMediaDoor();
+  const { loading, failed, hero, rest, newCount, busyIds, plusOne, caughtUp, undoUpdate } = useMediaDoor();
 
   if (loading) return <div className="loading-shimmer h-60 rounded-md border border-border lg:h-96" />;
 
-  const hero = entries.find((e) => e.reason === 'new') ?? entries[0];
-  const rest = entries.filter((e) => e !== hero).slice(0, 5);
   const openMedia = (id?: number) => navigate(id ? `/media?media=${id}` : '/media');
 
   const saved = (item: MediaItem, r: ProgressResult | null) => {

@@ -1,14 +1,15 @@
 // The Launcher's Media door: which title to put first, the next few after it,
 // and its two update buttons (+1 and Caught up).
 //
-// "Which title" is the poster wall's own rule (recentStrip in lib/media-wall):
-// what grew in the last week that he follows, newest first, then what he touched.
+// "Which title" is the Media page's own rule (nextUp in components/media/next-up),
+// the same function the Media hero uses, so the two never disagree.
 // Writes go through the media lane's one progress writer (useProgressMutation →
 // casProgressWrite); this hook only keeps its own small list in step.
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { RECENT_STRIP_MAX, recentStrip, type StripEntry } from '@/lib/media-wall';
+import type { StripEntry } from '@/lib/media-wall';
+import { nextUp } from '@/components/media/next-up';
 import { readSuspectIds } from '@/lib/link-keep';
 import type { ProgressChange } from '@/lib/media-progress';
 import { behindCount, boundsFor, latestOf } from '@/components/media/progress-view';
@@ -66,19 +67,13 @@ export function useMediaDoor() {
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const { apply, undo } = useProgressMutation({ setEditingItem, setUpdatingIds: setBusyIds });
 
-  // The wall's own strip (same rule, same cap): the door shows its first few, and its
-  // "N have something new" is the count the wall's hero + New for you show.
-  const strip: StripEntry<MediaItem>[] = useMemo(
-    // A link the Media wall judged probably wrong stays out of the door until he says Keep there.
-    () => {
-      if (!query.data) return [];
-      const suspects = readSuspectIds();
-      return recentStrip(query.data.filter((i) => !suspects.has(i.id)), { behindOf: (i) => behindOf(i as MediaItem) }, RECENT_STRIP_MAX);
-    },
-    [query.data],
-  );
-  const entries = useMemo(() => strip.slice(0, DOOR_MAX), [strip]);
-  const newCount = strip.filter((e) => e.reason !== 'recent').length;
+  // The wall's own pick and strip (same rule, same cap): the door leads with the Media
+  // hero's title, then the next few; "N have something new" is the count the wall's hero +
+  // New for you show. A link the Media wall judged probably wrong stays out until he says Keep there.
+  const next = useMemo(() => nextUp(query.data ?? [], readSuspectIds()), [query.data]);
+  const hero: StripEntry<MediaItem> | null = next.hero;
+  const rest = useMemo(() => next.strip.filter((e) => e !== next.hero).slice(0, DOOR_MAX - 1), [next]);
+  const newCount = next.strip.filter((e) => e.reason !== 'recent').length;
 
   const patch = useCallback((id: number, p: Partial<MediaItem>) => {
     queryClient.setQueryData<MediaItem[]>(KEY, (old) => old?.map((i) => (i.id === id ? { ...i, ...p } : i)));
@@ -111,7 +106,8 @@ export function useMediaDoor() {
   return {
     loading: query.isLoading,
     failed: query.isError,
-    entries,
+    hero,
+    rest,
     newCount,
     busyIds,
     plusOne,

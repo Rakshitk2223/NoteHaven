@@ -148,6 +148,8 @@ export function useWallLibrary() {
     status: wallStatus({ hasData: !!wall.data, isError: wall.isError, online }),
     /** True once the list has arrived: counts are shown only then (never "0 titles" while loading). */
     loaded: wall.isSuccess,
+    /** This visit's own read has landed (not just the copy saved on the device). */
+    fresh: wall.isFetchedAfterMount && wall.isSuccess,
     /** A load is running (the first, or a refresh behind a cached list). */
     fetching: wall.isFetching,
     error: wall.error as Error | null,

@@ -30,6 +30,7 @@ import { behindCount, boundsFor, latestOf } from '@/components/media/progress-vi
 import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
+import { nextUp } from '@/components/media/next-up';
 import { heroActions, positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
@@ -52,7 +53,7 @@ import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, recentStrip, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, updateTruth, wallSignal, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -101,7 +102,7 @@ export default function MediaNext() {
   const toastsNow = useRef(toasts);
   toastsNow.current = toasts;
   const tabletUp = useMediaQuery('(min-width: 768px)');
-  const { items, loaded: hasLoaded, fetching, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
+  const { items, loaded: hasLoaded, fresh, fetching, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
   // His list is on screen (fresh, or the saved copy while offline): counts are true.
   const loaded = hasLoaded || status === 'offline-cached';
   const [filter, setFilter] = useState<WallFilter>(readFilter);
@@ -184,20 +185,23 @@ export default function MediaNext() {
 
   const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
   const linkCheck = useLinkSuspects(items, loaded && categoriesLoaded);
-  const strip = useMemo(() => recentStrip(items.filter((i) => !linkCheck.suspects.has(i.id)), ctx), [items, ctx, linkCheck.suspects]);
+  // The one "next up" rule, shared with the Dashboard's Media door (they never disagree).
+  const next = useMemo(() => nextUp(items, linkCheck.suspects), [items, linkCheck.suspects]);
+  const strip = next.strip;
   // The hero is chosen ONCE per page load: it never jumps while he's looking (the
   // update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
   const [heroPick, setHeroPick] = useState<{ id: number; reason: 'new' | 'returned' | 'recent' } | null>(null);
   // Chosen once the links are judged (a probably-wrong link is never the hero); re-chosen if its pick turns out suspect.
-  const heroCandidate = useMemo(() => {
-    if (!linkCheck.ready || !strip.length) return null;
-    const following = (i: MediaItem) => statusMatches(i.status, 'active') && !!progressFieldOf(i);
-    return strip.find((x) => x.reason !== 'recent') ?? strip.find((x) => following(x.item)) ?? null;
-  }, [strip, linkCheck.ready]);
+  const heroCandidate = linkCheck.ready ? next.hero : null;
+  // A repeat open paints from the saved copy: the pick made from it is re-made ONCE when this
+  // visit's own read lands, so a stale copy never fixes a hero the Dashboard door wouldn't show.
+  const pickedFresh = useRef(false);
   useEffect(() => {
-    if (heroPick && !linkCheck.suspects.has(heroPick.id)) return;
+    const stale = !pickedFresh.current && fresh && !!heroCandidate && heroPick?.id !== heroCandidate.item.id;
+    if (fresh && heroCandidate) pickedFresh.current = true;
+    if (heroPick && !linkCheck.suspects.has(heroPick.id) && !stale) return;
     if (heroCandidate) setHeroPick({ id: heroCandidate.item.id, reason: heroCandidate.reason });
-  }, [heroCandidate, heroPick, linkCheck.suspects]);
+  }, [heroCandidate, heroPick, linkCheck.suspects, fresh]);
   const hero = useMemo(() => {
     const item = heroPick ? items.find((i) => i.id === heroPick.id) : undefined;
     return item && heroPick ? { item, reason: heroPick.reason } : null;
@@ -507,6 +511,8 @@ export default function MediaNext() {
   return (
     <PageShell
       title="Media"
+      // One search on Media: the title box (the header icon opens ⌘K, which can't find titles).
+      hideSearch
       subtitle={loaded ? `${total.toLocaleString()} titles in your library` : status === 'loading' ? 'Loading your library…' : 'Library not loaded'}
       documentTitle="Media"
       actions={<>{searchBox}{importBtn(false)}{menu('desk')}{addBtn}</>}
