@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Menu } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import AppSidebar from "@/components/AppSidebar";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/contexts/SidebarContext";
@@ -73,7 +73,18 @@ export function PageShell({
             <Menu className="h-5 w-5" />
           </Button>
           <h1 className="font-heading font-bold text-base truncate">{title}</h1>
-          <div className="flex min-w-9 justify-end">{mobileActions}</div>
+          <div className="flex min-w-9 items-center justify-end gap-1">
+            {/* One tap to search on the phone (the sidebar's Search… needs two). */}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
+              aria-label="Search"
+            >
+              <Search className="h-5 w-5" />
+            </Button>
+            {mobileActions}
+          </div>
         </header>
 
         {/* Desktop header */}

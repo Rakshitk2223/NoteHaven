@@ -241,7 +241,11 @@ const AppSidebar = () => {
     }
   };
 
-  const openPalette = () => window.dispatchEvent(new Event('open-command-palette'));
+  // On the phone the drawer closes as the palette opens, so it isn't left open behind it.
+  const openPalette = () => {
+    if (!isCollapsed && window.matchMedia('(max-width: 1023px)').matches) toggle();
+    window.dispatchEvent(new Event('open-command-palette'));
+  };
 
   return (
     <>

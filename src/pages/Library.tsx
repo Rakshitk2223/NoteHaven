@@ -154,21 +154,21 @@ const Library = () => {
         <TabsList className="mb-6 grid h-auto w-full grid-cols-3 gap-1 rounded-md bg-secondary p-1 sm:inline-grid sm:w-auto">
           <TabsTrigger
             value="commands"
-            className="h-9 gap-2 rounded-sm text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground"
+            className="h-10 gap-2 rounded-sm text-muted-foreground sm:h-9 data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
             <Terminal className="hidden h-4 w-4 sm:block" aria-hidden />
             Commands
           </TabsTrigger>
           <TabsTrigger
             value="snippets"
-            className="h-9 gap-2 rounded-sm text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground"
+            className="h-10 gap-2 rounded-sm text-muted-foreground sm:h-9 data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
             <Code className="hidden h-4 w-4 sm:block" aria-hidden />
             Snippets
           </TabsTrigger>
           <TabsTrigger
             value="prompts"
-            className="h-9 gap-2 rounded-sm text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground"
+            className="h-10 gap-2 rounded-sm text-muted-foreground sm:h-9 data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
             <MessageSquare className="hidden h-4 w-4 sm:block" aria-hidden />
             Saved text
