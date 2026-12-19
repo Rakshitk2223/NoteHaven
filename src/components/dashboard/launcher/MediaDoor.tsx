@@ -112,9 +112,9 @@ export function MediaDoor() {
         <div className="flex flex-col gap-2 p-4 sm:p-6 lg:min-h-96 lg:p-8">
           <p className="flex items-center gap-2 text-label text-foreground">
             <MonitorPlay className="h-4 w-4" aria-hidden />
-            Media
+            Media · Up next
             {newCount > 0 && (
-              <span className="font-normal">· {newCount} {newCount === 1 ? 'has' : 'have'} something new</span>
+              <span className="font-normal">· {newCount} new this week</span>
             )}
           </p>
 
@@ -186,7 +186,7 @@ export function MediaDoor() {
       </section>
 
       {rest.length > 0 && (
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:hidden" aria-label="Next up in Media">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:hidden" aria-label="Up next in Media">
           {rest.map((e) => (
             <MiniPoster key={e.item.id} entry={e} size="sm" onOpen={() => openMedia(e.item.id)} />
           ))}

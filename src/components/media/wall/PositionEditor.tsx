@@ -52,7 +52,7 @@ export function PositionEditor({ title, mode, at, parts, partKey, afterAdd, late
     if (!samePosition(at, r.patch) || (chosen && chosen.key !== partKey)) onSave(r.patch, chosen);
     onClose();
   };
-  const field = 'h-12 rounded-xl border-primary/60 text-base tabular-nums';
+  const field = 'h-12 rounded-xl border-primary/60 text-[16px] tabular-nums md:text-[16px]'; // 16 px at every width (1rem is 14 px here): iOS zooms into a smaller field
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>

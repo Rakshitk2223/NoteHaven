@@ -1,8 +1,9 @@
 // The Launcher's Media door: which title to put first, the next few after it,
 // and its two update buttons (+1 and Caught up).
 //
-// "Which title" is the Media page's own rule (nextUp in components/media/next-up),
-// the same function the Media hero uses, so the two never disagree.
+// "Which title" is Up next's rule (nextUp in components/media/next-up): the door
+// leads with Up next's first title. The Media page's hero has another job, the title
+// he updated last (hero-pick.ts), so the two may differ on purpose.
 // Writes go through the media lane's one progress writer (useProgressMutation →
 // casProgressWrite); this hook only keeps its own small list in step.
 import { useCallback, useMemo, useState } from 'react';
@@ -67,9 +68,9 @@ export function useMediaDoor() {
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const { apply, undo } = useProgressMutation({ setEditingItem, setUpdatingIds: setBusyIds });
 
-  // The wall's own pick and strip (same rule, same cap): the door leads with the Media
-  // hero's title, then the next few; "N have something new" is the count the wall's hero +
-  // New for you show. A link the Media wall judged probably wrong stays out until he says Keep there.
+  // Up next's own order (same rule, same cap): the door leads with its first title, then the
+  // next few; "N new this week" counts what grew in the last 7 days. A link the Media wall judged probably
+  // wrong stays out until he says Keep there.
   const next = useMemo(() => nextUp(query.data ?? [], readSuspectIds()), [query.data]);
   const hero: StripEntry<MediaItem> | null = next.hero;
   const rest = useMemo(() => next.strip.filter((e) => e !== next.hero).slice(0, DOOR_MAX - 1), [next]);

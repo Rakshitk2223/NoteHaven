@@ -33,7 +33,7 @@ import { WallHero } from '@/components/media/wall/WallHero';
 import { upNext } from '@/components/media/next-up';
 import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
-import { positionText, reopenStatus } from '@/components/media/wall/wall-view';
+import { moveLine, positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { useStatusSetter } from '@/hooks/media/useStatusSetter';
@@ -62,6 +62,7 @@ import {
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 
+// 16 px search text at every width (1rem is 14 px here): iOS zooms into a smaller field.
 // The status and sort triggers under the chips: plain words with a chevron, no pill (pick A).
 const ghostTrigger = 'w-auto shrink-0 gap-1 border-0 bg-transparent px-2 text-label font-medium text-foreground hover:bg-secondary';
 const LinkQueue = lazy(() => import('@/components/media/link/LinkQueue'));
@@ -313,12 +314,12 @@ export default function MediaNext() {
   // ONE toast for a burst of taps, across titles: one title reads "Ch 12 → Ch 15"; several read
   // "Logged 5 titles" with the last change under it, and "Undo all". Shorter-lived than other Undo
   // toasts (5 s; a later tap starts a fresh one), so a run of +1s never stacks toasts over the wall.
-  type BurstEntry = { item: MediaItem; first: ProgressResult; merged: ProgressResult; reopened: { from: string; to: string } | null };
+  type BurstEntry = { item: MediaItem; first: ProgressResult; merged: ProgressResult; reopened: { from: string; to: string } | null; set: boolean };
   const burst = useRef<{ handle: ReturnType<typeof toast>; last: number; titles: Map<number, BurstEntry> } | null>(null);
   const putBack = useCallback((e: { item: MediaItem; reopened: BurstEntry['reopened'] }) => {
     if (e.reopened) void statusSetter.set({ id: e.item.id, status: e.reopened.to }, e.reopened.from, { quiet: true });
   }, [statusSetter]);
-  const toastResult = useCallback((item: MediaItem, r: ProgressResult | null, reopened: { from: string; to: string } | null = null) => {
+  const toastResult = useCallback((item: MediaItem, r: ProgressResult | null, reopened: { from: string; to: string } | null = null, set = false) => {
     if (!r) return;
     const now = Date.now();
     const b = burst.current;
@@ -332,7 +333,7 @@ export default function MediaNext() {
       // +1 then −1: back where he started, nothing to undo (a status the +1 changed goes back too).
       putBack({ item, reopened: back });
     } else {
-      titles.set(item.id, { item, first: had?.first ?? r, merged, reopened: back });
+      titles.set(item.id, { item, first: had?.first ?? r, merged, reopened: back, set: had?.set ?? set });
     }
     if (titles.size === 0) {
       if (live) live.handle.dismiss();
@@ -341,7 +342,7 @@ export default function MediaNext() {
     }
     const lineOf = (e: BurstEntry) => {
       const pos = (p: ProgressResult['before']) => positionText(e.merged.field, p, e.merged.rolledOver, e.item.status);
-      return `${pos(e.merged.before)} → ${pos(e.merged.after)}`;
+      return moveLine(pos(e.merged.before), pos(e.merged.after), e.set);
     };
     const entries = [...titles.values()];
     const newest = entries[entries.length - 1];
@@ -400,7 +401,7 @@ export default function MediaNext() {
   const onSet = useCallback((item: MediaItem, patch: Partial<ProgressPosition>, opts: { reopen?: boolean } = {}) => {
     holdWall();
     const flip = opts.reopen ? reopen(item) : null;
-    void applyPatch(item, patch).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip); });
+    void applyPatch(item, patch).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip, true); });
   }, [applyPatch, toastResult, holdWall, reopen, unlessSaved]);
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
@@ -440,7 +441,7 @@ export default function MediaNext() {
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input type="search" value={filter.query} onChange={(e) => set('query', e.target.value)}
         placeholder={loaded ? `Search your ${total.toLocaleString()} titles` : 'Search your library'} aria-label="Search your library"
-        className="h-[48px] rounded-xl border-border-strong bg-card pl-10 pr-10 text-sm lg:h-[44px] [&::-webkit-search-cancel-button]:appearance-none" />
+        className="h-[48px] rounded-xl border-border-strong bg-card pl-10 pr-10 text-[16px] md:text-[16px] lg:h-[44px] [&::-webkit-search-cancel-button]:appearance-none" />
       {filter.query && (
         <button type="button" onClick={() => set('query', '')} aria-label="Clear search"
           className="absolute right-1 top-1/2 grid h-[44px] w-[44px] -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground">

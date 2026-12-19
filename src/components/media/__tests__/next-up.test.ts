@@ -72,6 +72,13 @@ describe('upNext (pick A: the tray and the rail)', () => {
     expect(upNext(items).entries.map((e) => [e.item.id, e.reason])).toEqual([[4, 'returned']]);
   });
 
+  it('"N with something new" counts every such title, past the list cap', () => {
+    const items = Array.from({ length: 30 }, (_, k) => comic(k + 1, { last_known_latest_chapter: 12, latest_changed_at: ago(k + 1) }));
+    const r = upNext(items, new Set(), null, 20);
+    expect(r.entries).toHaveLength(20);
+    expect(r.withNew).toBe(30);
+  });
+
   it('a probably-wrong link stays out', () => {
     expect(upNext([comic(1, { last_activity_at: ago(1) })], new Set([1])).entries).toEqual([]);
   });

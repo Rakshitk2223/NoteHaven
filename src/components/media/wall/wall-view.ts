@@ -232,6 +232,15 @@ export function logValueText(field: string, value: number | null, season: number
 }
 
 /**
+ * A toast's move line: "Ch 12 → Ch 13"; from nothing it is just "Ch 5", or "Set to Ch 5" when
+ * he typed the place (never "Nothing logged → Ch 5") (pure).
+ */
+export function moveLine(from: string, to: string, set = false): string {
+  if (from === 'Nothing logged' || from === 'Not started') return set ? `Set to ${to}` : to;
+  return `${from} → ${to}`;
+}
+
+/**
  * A position in a toast ("Ch 12 → Ch 13", "S2 · E4 → S2 · E5"), by the same rule
  * as progressText: never "E0", and never more than the data says (pure).
  */

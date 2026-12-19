@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMarkWatched, cardLine, statusName, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
+import { canMarkWatched, cardLine, statusName, categoryMoveNote, growthLabel, heroActions, moveLine, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -165,6 +165,13 @@ describe('positionText (toasts never say E0)', () => {
     expect(positionText('current_chapter', pos(null, null, 0), false, 'Reading')).toBe('Nothing logged');
     expect(positionText('current_chapter', pos(null, null, 12), false)).toBe('Ch 12');
     expect(positionText('current_season', pos(3, 0), false)).toBe('Season 3');
+  });
+
+  it('moveLine: from nothing the toast names only where he is now', () => {
+    expect(moveLine('Ch 12', 'Ch 13')).toBe('Ch 12 → Ch 13');
+    expect(moveLine('Nothing logged', 'Ch 5')).toBe('Ch 5');
+    expect(moveLine('Not started', 'Ch 5', true)).toBe('Set to Ch 5');
+    expect(moveLine('Ch 3', 'Ch 50', true)).toBe('Ch 3 → Ch 50');
   });
 });
 

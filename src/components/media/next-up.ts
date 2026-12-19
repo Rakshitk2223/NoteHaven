@@ -41,7 +41,7 @@ export function upNextAction(item: MediaItem): UpNextAction | null {
 
 export interface UpNextList<T extends MediaItem> {
   entries: StripEntry<T>[];
-  /** Rows with something new to read or watch (the tray's "6 with something new"). */
+  /** Every title with something new (the tray's "6 with something new"), not only the listed ones. */
   withNew: number;
 }
 
@@ -54,8 +54,7 @@ export interface UpNextList<T extends MediaItem> {
 export function upNext<T extends MediaItem>(items: readonly T[], suspects: ReadonlySet<number> = new Set(), skip: number | null = null, max = UP_NEXT_MAX): UpNextList<T> {
   const pool = items.filter((i) => i.id !== skip && !suspects.has(i.id) && (following(i) || i.status === 'Completed'));
   const strip = recentStrip(pool, { behindOf: (i) => behindCount(i as MediaItem, null) }, pool.length);
-  const entries = strip
-    .filter((x) => (x.reason !== 'recent' || following(x.item)) && upNextAction(x.item))
-    .slice(0, max);
-  return { entries, withNew: entries.filter((x) => cardLine(x.item).extra != null).length };
+  const all = strip.filter((x) => (x.reason !== 'recent' || following(x.item)) && upNextAction(x.item));
+  // The count is every title with something new, not only the ones the list has room for.
+  return { entries: all.slice(0, max), withNew: all.filter((x) => cardLine(x.item).extra != null).length };
 }
