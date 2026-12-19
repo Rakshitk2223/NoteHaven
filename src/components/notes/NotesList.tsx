@@ -5,8 +5,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { filterPill } from '@/components/ui/filter-pill';
 import { cn } from '@/lib/utils';
-import { maskSecretsInText } from '@/lib/secret-mask';
-import { htmlToPlain, noteColourHex, type NoteGroup } from '@/lib/notes-view';
+import { maskPreviewText } from '@/lib/secret-mask';
+import { noteColourHex, rowText, type NoteGroup } from '@/lib/notes-view';
 
 export interface ListNote {
   id: number;
@@ -140,7 +140,7 @@ export function NotesList<N extends ListNote>(p: Props<N>) {
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-caption text-muted-foreground">Continue</span>
-                  <span className="block truncate text-sm font-semibold text-foreground">{p.continueNote.title || 'Untitled'}</span>
+                  <span className="block truncate text-sm font-semibold text-foreground">{continueTitle(p.continueNote)}</span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
               </button>
@@ -173,7 +173,10 @@ export function NotesList<N extends ListNote>(p: Props<N>) {
 
 function NoteRow<N extends ListNote>({ note, selected, onOpen, formatDate }: { note: N; selected: boolean; onOpen: () => void; formatDate: (iso: string) => string }) {
   const dot = noteColourHex(note.background_color);
-  const preview = maskSecretsInText(htmlToPlain(note.content || '').slice(0, 200));
+  // An untitled (or legacy "New Note") row shows its first line instead, in normal weight.
+  const row = rowText(note);
+  const title = row.title ? maskPreviewText(row.title.slice(0, 120)) : null;
+  const preview = maskPreviewText(row.preview.slice(0, 200));
   return (
     <li className="border-b border-border">
       <button
@@ -193,13 +196,23 @@ function NoteRow<N extends ListNote>({ note, selected, onOpen, formatDate }: { n
           ) : note.is_pinned ? (
             <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
           ) : null}
-          <span className={cn('min-w-0 flex-1 truncate text-sm font-semibold', note.title ? 'text-foreground' : 'text-muted-foreground')}>
-            {note.title || 'Untitled'}
+          <span className={cn(
+            'min-w-0 flex-1 truncate text-sm',
+            !title ? 'text-muted-foreground' : row.derived ? 'text-foreground' : 'font-semibold text-foreground',
+          )}>
+            {title ?? 'Empty note'}
           </span>
           <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{formatDate(note.updated_at)}</span>
         </span>
-        <span className="mt-0.5 block truncate text-sm text-muted-foreground">{preview || 'Empty note'}</span>
+        {(preview || !row.derived) && (
+          <span className="mt-0.5 block truncate text-sm text-muted-foreground">{preview || 'No text yet'}</span>
+        )}
       </button>
     </li>
   );
+}
+
+function continueTitle(note: ListNote): string {
+  const t = rowText(note).title;
+  return t ? maskPreviewText(t.slice(0, 120)) : 'Empty note';
 }

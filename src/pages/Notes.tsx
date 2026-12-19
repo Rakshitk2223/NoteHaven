@@ -1003,8 +1003,9 @@ const Notes = () => {
 
   const groups = groupNotes(paginatedNotes, n => sortStampRef.current.get(n.id) ?? n.updated_at);
   const lastId = readLastNote();
-  // Not offered when it's already the first row (Inbox, usually).
-  const continueNote = isMobileView && !searchQuery && !loading && lastId !== groups[0]?.notes[0]?.id
+  // Not offered when the note is already on the first screenful of rows.
+  const firstScreen = groups.flatMap(g => g.notes).slice(0, 8).map(n => n.id);
+  const continueNote = isMobileView && !searchQuery && !loading && lastId != null && !firstScreen.includes(lastId)
     ? notes.find(n => n.id === lastId) ?? null
     : null;
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { htmlToPlain, wordCountOf, notebooksOf, groupNotes } from '../notes-view';
+import { htmlToPlain, wordCountOf, notebooksOf, groupNotes, bodyLines, rowText, isPlaceholderTitle } from '../notes-view';
 
 const NOW = new Date('2026-12-19T12:00:00Z').getTime();
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -58,5 +58,23 @@ describe('groupNotes', () => {
     const n = note(7, { updated_at: daysAgo(0) });
     const groups = groupNotes([n], () => daysAgo(20), NOW);
     expect(groups[0].key).toBe('earlier');
+  });
+});
+
+describe('rowText', () => {
+  it('splits the body into lines at block ends and <br>', () => {
+    expect(bodyLines('<p>one</p><p></p><ul><li>two</li></ul>three<br>four')).toEqual(['one', 'two', 'three', 'four']);
+  });
+  it('treats an empty title or "New Note" as a placeholder', () => {
+    expect(isPlaceholderTitle('')).toBe(true);
+    expect(isPlaceholderTitle('  new note ')).toBe(true);
+    expect(isPlaceholderTitle('New Notebook')).toBe(false);
+  });
+  it('keeps a real title and previews the whole body', () => {
+    expect(rowText({ title: 'Plan', content: '<p>a</p><p>b</p>' })).toEqual({ title: 'Plan', derived: false, preview: 'a b' });
+  });
+  it('uses the first body line for a placeholder title, and nothing for an empty note', () => {
+    expect(rowText({ title: 'New Note', content: '<p>Groceries</p><p>milk</p>' })).toEqual({ title: 'Groceries', derived: true, preview: 'milk' });
+    expect(rowText({ title: '', content: '<p></p>' })).toEqual({ title: null, derived: true, preview: '' });
   });
 });

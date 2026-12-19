@@ -33,6 +33,35 @@ export function htmlToPlain(html: string): string {
     .trim();
 }
 
+/** Stored note HTML → its non-empty text lines (block ends and <br> split lines). */
+export function bodyLines(html: string): string[] {
+  if (!html) return [];
+  return html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|blockquote|pre)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(nbsp|amp|lt|gt|quot|#39|#x27);/g, (m) => ENTITIES[m] ?? m)
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+/** An empty title or the old default "New Note" counts as no title. */
+export const isPlaceholderTitle = (title: string | null | undefined): boolean =>
+  !title || !title.trim() || /^new note$/i.test(title.trim());
+
+/**
+ * What a list row shows. A real title is used as is. A placeholder title shows the
+ * body's first line instead (`derived`), and the preview carries on from the next
+ * line. Display only: his rows are never rewritten.
+ */
+export function rowText(note: { title: string; content: string }): { title: string | null; derived: boolean; preview: string } {
+  const lines = bodyLines(note.content || '');
+  if (!isPlaceholderTitle(note.title)) return { title: note.title, derived: false, preview: lines.join(' ') };
+  if (lines.length === 0) return { title: null, derived: true, preview: '' };
+  return { title: lines[0], derived: true, preview: lines.slice(1).join(' ') };
+}
+
 /** Word count of stored note HTML. */
 export function wordCountOf(html: string): number {
   const text = htmlToPlain(html);

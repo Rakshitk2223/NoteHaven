@@ -130,3 +130,16 @@ export function maskSecretsInHtml(html: string): string {
     .map((part) => (part.startsWith('<') ? part : maskSecretsInText(part)))
     .join('');
 }
+
+// Personal numbers, masked in PREVIEWS only (a list row, a dashboard card); the
+// editor always shows the full text. PAN shape: 5 letters, 4 digits, 1 letter.
+const PAN_RE = /\b[A-Z]{5}\d{4}[A-Z]\b/g;
+// 9+ digits, spaces or dashes allowed between them: account and card numbers.
+// Phone numbers get masked too (an accepted cost); a YYYY-MM-DD date has 8 and stays.
+const LONG_NUMBER_RE = /\d(?:[ -]?\d){8,}/g;
+
+/** maskSecretsInText, plus ID and account numbers: for one-glance previews only. */
+export function maskPreviewText(text: string): string {
+  if (!text) return text;
+  return maskSecretsInText(text).replace(PAN_RE, MASK).replace(LONG_NUMBER_RE, MASK);
+}

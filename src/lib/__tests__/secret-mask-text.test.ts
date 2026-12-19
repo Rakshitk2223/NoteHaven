@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskSecretsInHtml, maskSecretsInText } from '@/lib/secret-mask';
+import { maskSecretsInHtml, maskSecretsInText, maskPreviewText } from '@/lib/secret-mask';
 
 // Every value here is invented, and assembled at run time so secret scanners
 // don't read the fixtures as real keys.
@@ -44,5 +44,23 @@ describe('maskSecretsInHtml', () => {
     expect(maskSecretsInHtml('<p class="x">client secret - abc</p><p>hello</p>'))
       .toBe(`<p class="x">client secret - ${M}</p><p>hello</p>`);
     expect(maskSecretsInHtml(`<p>${GL}</p>`)).toBe(`<p>glpat-${M}</p>`);
+  });
+});
+
+describe('maskPreviewText', () => {
+  // Invented values, assembled at run time.
+  const PAN = t('ABCDE', '1234', 'F');
+  const ACC = t('5010', '0000', '1234');
+  it('masks a PAN-shaped ID and runs of 9+ digits', () => {
+    expect(maskPreviewText(`PAN : ${PAN} done`)).toBe(`PAN : ${M} done`);
+    expect(maskPreviewText(`Acc no : ${ACC}`)).toBe(`Acc no : ${M}`);
+    expect(maskPreviewText(t('card 4111', ' 1111 ', '1111 1111'))).toBe(`card ${M}`);
+  });
+  it('keeps dates, short numbers and ordinary words', () => {
+    expect(maskPreviewText('Due 2026-12-19, chapter 134 of 250')).toBe('Due 2026-12-19, chapter 134 of 250');
+    expect(maskPreviewText('Attack on Titan 139')).toBe('Attack on Titan 139');
+  });
+  it('still masks what maskSecretsInText masks', () => {
+    expect(maskPreviewText(GL)).toBe(`glpat-${M}`);
   });
 });
