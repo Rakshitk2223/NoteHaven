@@ -120,6 +120,8 @@ export default function MediaNext() {
   // "Where you are": tapped on a poster, or offered right after Add (opens once the new title is in the list).
   const [editPos, setEditPos] = useState<{ id: number; afterAdd: boolean } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // "Add “x”" under an empty search opens the Add box with x already in it.
+  const [addSeed, setAddSeed] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [coversOpen, setCoversOpen] = useState(false);
@@ -458,7 +460,7 @@ export default function MediaNext() {
     </Button>
   );
   const addBtn = (
-    <Button type="button" className="h-[44px] rounded-xl px-4" onClick={() => setAddOpen(true)}>
+    <Button type="button" className="h-[44px] rounded-xl px-4" onClick={() => { setAddSeed(''); setAddOpen(true); }}>
       <Plus className="h-4 w-4" aria-hidden="true" /> Add
     </Button>
   );
@@ -606,7 +608,7 @@ export default function MediaNext() {
                   ? <p>Nothing matches “{filter.query}” exactly.</p>
                   : <>
                     <p>Nothing in your library matches “{filter.query}”.</p>
-                    <Button type="button" variant="outline" className="h-[44px]" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
+                    <Button type="button" variant="outline" className="h-[44px]" onClick={() => { setAddSeed(filter.query.trim()); setAddOpen(true); }}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
                   </>)}
               {emptyWhy === 'filter' && <>
                 <p>No titles match this filter</p>
@@ -653,7 +655,7 @@ export default function MediaNext() {
                 <Button type="button" variant="ghost" className="h-[44px] self-center" onClick={() => setCloseAll(true)}>Show {search.close.length - CLOSE_SHOWN} more</Button>
               )}
               {exactHits === 0 && (
-                <Button type="button" variant="outline" className="h-[44px] self-center" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query.trim()}”</Button>
+                <Button type="button" variant="outline" className="h-[44px] self-center" onClick={() => { setAddSeed(filter.query.trim()); setAddOpen(true); }}><Plus className="h-4 w-4" /> Add “{filter.query.trim()}”</Button>
               )}
             </div>
           )}
@@ -700,7 +702,7 @@ export default function MediaNext() {
       <TitleSheet item={openItem} checking={checking} busy={openItem ? updatingIds.has(openItem.id) : false}
         onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink}
         upNext={sheetUpNext} onNext={(next) => setOpenId(next.id)} />
-      <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items}
+      <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items} seed={linkItem ? '' : addSeed}
         onClose={() => { setAddOpen(false); setLinkItem(null); }}
         onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }}
         onAdded={(id) => setEditPos({ id, afterAdd: true })} />

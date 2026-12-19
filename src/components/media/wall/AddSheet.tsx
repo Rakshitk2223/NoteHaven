@@ -42,6 +42,8 @@ interface AddSheetProps {
   onOpenTitle: (id: number) => void;
   /** A new title was added (not linked, not already there): the page asks "Where are you?". */
   onAdded?: (id: number) => void;
+  /** What to start the box with ("Add “x”" under a search that found nothing). */
+  seed?: string;
 }
 
 export function AddSheet(props: AddSheetProps) {
@@ -49,7 +51,7 @@ export function AddSheet(props: AddSheetProps) {
   return <AddSheetBody {...props} />;
 }
 
-function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdded }: AddSheetProps) {
+function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdded, seed }: AddSheetProps) {
   const { toast } = useToast();
   const target = linkItem ? linkItem.type : category === 'all' ? null : category;
   const scoped = target ? searchScopeOf(target) : 'all';
@@ -68,9 +70,9 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const typedCategory = target ?? typedCat ?? box.bare?.category ?? null;
   const input = useRef<HTMLInputElement | null>(null);
 
-  // Link mode starts with his title in the box.
+  // Link mode starts with his title in the box; "Add “x”" with x.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (linkItem) box.setQuery(linkItem.title); input.current?.focus(); }, []);
+  useEffect(() => { const q = linkItem ? linkItem.title : seed; if (q) box.setQuery(q); input.current?.focus(); }, []);
 
   const widen = () => box.setScope('all');
   const narrowed = box.scope !== 'all';
