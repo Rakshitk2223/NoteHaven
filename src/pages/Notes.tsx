@@ -24,6 +24,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { NotesList } from "@/components/notes/NotesList";
 import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
+import { useListQuery } from "@/hooks/use-list-query";
 import { fetchUserTags, fetchNoteTags, setNoteTags, createTag, type Tag } from "@/lib/tags";
 import {
   groupNotes, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
@@ -100,14 +101,16 @@ function loadIntoEditor(editor: Editor, html: string, keepCaret = false) {
 
 // HTML-only persistence: any legacy markdown handling removed
 
+/** The Notes list in the query cache (one key; nothing persisted to disk). */
+const NOTES_KEY = ['notes', 'list'] as const;
+
 const Notes = () => {
   const location = useLocation();
   const navigate = useNavigate();
   useDocumentTitle("Notes");
   const { isCollapsed: sidebarCollapsed, toggle: toggleSidebar } = useSidebar();
-  const [notes, setNotes] = useState<Note[]>([]);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Errors from note actions (the list's own load error comes from the query).
   const [error, setError] = useState<string | null>(null);
   const isMobileView = useIsMobile();
   // Phone: the list and the editor are two screens. `?note=<id>` is the editor, so
@@ -157,7 +160,6 @@ const Notes = () => {
   // never auto-applied over the newer server version.
   const parkedSavesRef = useRef<FailedSave[]>([]);
   const notesRef = useRef<Note[]>([]);
-  notesRef.current = notes;
   // Track last loaded note ID to prevent cursor reset on auto-save
   const lastLoadedNoteIdRef = useRef<number | null>(null);
   // Sharing state
@@ -176,11 +178,28 @@ const Notes = () => {
   const pendingTitleRef = useRef<{ noteId: number; value: string; previous: string } | null>(null);
   const pendingContentRef = useRef<{ noteId: number; value: string; previous: string } | null>(null);
 
-  // Fetch notes on component mount
+  // The list lives in the query cache (hooks/use-list-query): a repeat visit paints
+  // the cached copy at once and refreshes behind it; only a first visit shows the
+  // skeleton. `setNotes` writes the cache, so every existing call site is unchanged.
+  const notesQuery = useListQuery<Note>(NOTES_KEY, () => loadNotes());
+  const notes = notesQuery.data;
+  const setNotes = notesQuery.setData;
+  const loading = notesQuery.isPending;
+  notesRef.current = notes;
+  const listError = notesQuery.error ? (notesQuery.error instanceof Error ? notesQuery.error.message : 'Couldn’t load your notes') : null;
+
   useEffect(() => {
-    fetchNotes();
     fetchTags();
   }, []);
+
+  // Open the note he had open last (else the first) as soon as there is a list, cached
+  // or fresh. A ?note= link wins: its effect selects after this one.
+  useEffect(() => {
+    if (selectedNote || notes.length === 0) return;
+    const lastId = readLastNote();
+    setSelectedNote(notes.find(n => n.id === lastId) ?? notes[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes]);
 
   // Fetch all user tags
   const fetchTags = async () => {
@@ -285,11 +304,8 @@ const Notes = () => {
     }
   }, [location.search, notes]);
 
-  const fetchNotes = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-
+  // The list's query function. Runs on every visit (behind the cached copy).
+  const loadNotes = async (): Promise<Note[]> => {
       // Tags come embedded in the same request — this used to be a second, sequential
       // `note_tags … .in('note_id', <every id>)` round trip whose error was ignored (P-01).
       const { data, error } = await supabase
@@ -368,19 +384,33 @@ const Notes = () => {
       // 5. Compose final list ensuring Inbox is always at index 0
       const finalList = inboxNote ? [inboxNote, ...otherNotes] : otherNotes;
       sortStampRef.current = new Map(finalList.map(n => [n.id, n.updated_at]));
-      setNotes(finalList);
+      applyServerCopyToOpenNote(finalList);
+      return finalList;
+  };
 
-      // Open the note he had open last (else the first). A ?note= link wins: its
-      // effect runs once the list is in.
-      if (finalList.length > 0 && !selectedNote) {
-        const lastId = readLastNote();
-        setSelectedNote(finalList.find(n => n.id === lastId) ?? finalList[0]);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch notes');
-    } finally {
-      setLoading(false);
+  // The editor was painted from the cached list; if the open note changed on another
+  // device while he was away, bring it in now, unless he has edits of his own pending
+  // (the same rule as a realtime update, F-N03 / F-N04).
+  const applyServerCopyToOpenNote = (list: Note[]) => {
+    const id = lastLoadedNoteIdRef.current;
+    if (id == null) return;
+    const fresh = list.find(n => n.id === id);
+    if (!fresh) return;
+    const localEdits =
+      hasLocalChangesRef.current ||
+      pendingTitleRef.current?.noteId === id ||
+      pendingContentRef.current?.noteId === id ||
+      (inFlightSavesRef.current.get(id) ?? 0) > 0 ||
+      failedSavesRef.current.has(`${id}:title`) ||
+      failedSavesRef.current.has(`${id}:content`);
+    if (localEdits) return;
+    const ed = editorRef.current;
+    if (ed && !ed.isDestroyed && typeof fresh.content === 'string' && ed.getHTML() !== fresh.content) {
+      loadIntoEditor(ed, fresh.content, true);
+      setContentValue(fresh.content);
     }
+    if (typeof fresh.title === 'string') setTitleValue(fresh.title);
+    setSelectedNote(prev => (prev && prev.id === id ? { ...prev, ...fresh } : prev));
   };
 
   // Realtime subscription for multi-tab sync.
@@ -506,7 +536,7 @@ const Notes = () => {
         realtimeChannelRef.current = null;
       }
     };
-  }, []);
+  }, [setNotes]); // setNotes is stable (useListQuery), so this still runs once
 
   const createNote = async () => {
     // A double tap on + used to make two notes.
@@ -690,7 +720,7 @@ const Notes = () => {
       else inFlightSavesRef.current.delete(noteId);
       setIsSaving(false);
     }
-  }, [toast, syncUnsaved]);
+  }, [toast, syncUnsaved, setNotes]);
 
   // Re-send every failed save that isn't already superseded by a queued one.
   const retryFailedSaves = useCallback(() => {
@@ -1209,7 +1239,7 @@ const Notes = () => {
           )}>
             <NotesList
               loading={loading}
-              error={error}
+              error={error ?? listError}
               totalNotes={notes.length}
               groups={groups}
               noMatches={!loading && notes.length > 0 && filteredNotes.length === 0}
