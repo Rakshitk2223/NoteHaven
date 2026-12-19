@@ -575,7 +575,7 @@ export function addScopeLine(target: string | null, scope: SearchScope, own: Sea
   if (!own) return { adds: `Adds to ${target}`, searching: 'Nothing to search for this category: saved as you type it', switchTo: null, switchLabel: null };
   if (own === 'all') return { adds: `Adds to ${target}`, searching: 'Searching every kind', switchTo: null, switchLabel: null };
   if (scope === 'all') {
-    return { adds: `Adds to ${target} when it fits, else where the result says`, searching: 'Searching every kind', switchTo: own, switchLabel: `Only ${SCOPE_WORDS[own]}` };
+    return { adds: 'Each result shows where it goes', searching: 'Searching every kind', switchTo: own, switchLabel: `Only ${SCOPE_WORDS[own]}` };
   }
   return { adds: `Adds to ${target}`, searching: `Searching ${SCOPE_WORDS[scope as SearchFamily] ?? 'every kind'} only`, switchTo: 'all', switchLabel: 'Search every kind' };
 }

@@ -482,7 +482,7 @@ describe('Add says where a pick lands and what it searches', async () => {
   const { addScopeLine } = await import('@/lib/media-add-search');
   it('standing in a category: adds there, searches its kind, one switch to every kind (and back)', () => {
     expect(addScopeLine('Manhwa', 'comic', 'comic')).toEqual({ adds: 'Adds to Manhwa', searching: 'Searching comics only', switchTo: 'all', switchLabel: 'Search every kind' });
-    expect(addScopeLine('Manhwa', 'all', 'comic')).toMatchObject({ searching: 'Searching every kind', switchTo: 'comic', switchLabel: 'Only comics' });
+    expect(addScopeLine('Manhwa', 'all', 'comic')).toMatchObject({ adds: 'Each result shows where it goes', searching: 'Searching every kind', switchTo: 'comic', switchLabel: 'Only comics' });
   });
   it('on All: each result says where it lands; a novel category has nothing to search', () => {
     expect(addScopeLine(null, 'all', null)).toMatchObject({ adds: 'Adds to the category each result shows', switchTo: null });

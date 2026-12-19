@@ -132,22 +132,34 @@ export default function MediaNext() {
   const [unlinkRow, setUnlinkRow] = useState<MediaItem | null>(null);
   const [linkPicks, setLinkPicks] = useState<Map<number, number>>(() => new Map());
   const checking = useCheckingIds();
+  // A finished run reads the proposals once more before it speaks: 'wait' while they load, then 'ready'.
+  const [announce, setAnnounce] = useState<'wait' | 'ready' | null>(null);
   // His rows are the wall's own list; the proposals (~450 KB) are read only when the ⋯ menu or a link sheet opens.
-  const linkRun = useLinkRun(true, { rows: items as never, load: menuOpen || queueOpen || autoOpen });
-  // A link run that finishes in this tab says so, with its picks one tap away.
+  const linkRun = useLinkRun(true, { rows: items as never, load: menuOpen || queueOpen || autoOpen || announce !== null });
+  // A link run that finishes in this tab says so, with its picks one tap away. The queue is only
+  // built while the proposals are wanted, so the toast waits for a fresh read (it used to say
+  // "Nothing more to link" with 16 waiting in Needs a pick).
   const runState = linkRun.progress?.state;
   const prevRunState = useRef(runState);
+  const refreshLinks = linkRun.refresh;
   useEffect(() => {
     const was = prevRunState.current;
     prevRunState.current = runState;
     if (runState !== 'done' || !(was === 'running' || was === 'waiting')) return;
+    setAnnounce('wait');
+    void refreshLinks().finally(() => setAnnounce('ready'));
+  }, [runState, refreshLinks]);
+  useEffect(() => {
+    if (announce !== 'ready') return;
+    setAnnounce(null);
+    if (!linkRun.ready) { toast({ title: 'Linking done' }); return; } // the read failed: no counts to give
     const n = linkRun.queue.length;
     toast({
       title: 'Linking done',
       description: n ? `${n.toLocaleString()} need${n === 1 ? 's' : ''} a pick` : linkRun.autoMatched.length ? `${linkRun.autoMatched.length.toLocaleString()} matched for you (in ⋯)` : 'Nothing more to link right now',
       action: n ? <ToastAction altText="Open Needs a pick" onClick={() => setQueueOpen(true)}>Open</ToastAction> : undefined,
     });
-  }, [runState, linkRun.queue.length, linkRun.autoMatched.length, toast]);
+  }, [announce, linkRun.ready, linkRun.queue.length, linkRun.autoMatched.length, toast]);
 
   useEffect(() => {
     try { localStorage.setItem(FILTER_KEY, JSON.stringify({ category: filter.category, status: filter.status, sort: filter.sort })); } catch { /* ignore */ }
@@ -449,7 +461,8 @@ export default function MediaNext() {
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-[80dvh] w-72 overflow-y-auto">
+      {/* Solid, not glass: over the posters, see-through text was hard to read. */}
+      <DropdownMenuContent align="end" className="max-h-[80dvh] w-72 overflow-y-auto bg-popover">
         {/* Daily first; linking as one group; the once-in-a-while tools behind "Library tools". Reader import
             and New category live on the page (the toolbar button, the "+ Category" chip). */}
         <DropdownMenuItem className="min-h-11" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
@@ -484,7 +497,7 @@ export default function MediaNext() {
         ) : (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="min-h-11"><Wrench className="h-4 w-4" /> Library tools</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-64">{tools}</DropdownMenuSubContent>
+            <DropdownMenuSubContent className="w-64 bg-popover">{tools}</DropdownMenuSubContent>
           </DropdownMenuSub>
         )}
       </DropdownMenuContent>
