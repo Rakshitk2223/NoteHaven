@@ -16,6 +16,7 @@ tokens in `src/index.css` and `src/lib/themes.ts` (same names, Dark and Light mo
 | Media · round 2 | Three different ideas: The ledger · The poster wall · This week. He picked the poster wall |
 | Media · poster wall | **The chosen direction, refined.** "How it works" board, then wall, show detail (seasons), ahead of the source, add, comic detail, new category, import rules and summary — desktop 1440 on top, 390 below. Amber numbered pins are notes for comments, not UI |
 | Media · round 3 (stripped) | Two ideas from audit media-2 (2026-12-19), wall and title sheet at 428 / 820 / 1440: **A** the wall is for looking (cards carry no buttons; every +1 in one Up next tray or rail), **B** each card updates itself quietly (one small +1 under the art; − and Catch up in the sheet). A shared rules panel holds the state vocabulary, the 4-row ⋯ menu and the colour rule |
+| Media · round 4 (smart) | Automatic linking, in his words: **1** "Is this the same?" (pick A: one quiet "3 titles to check" line in Up next opens a queue, sheet at 428 / side panel at 1440; B: the question waits inside that title's sheet), **2** Add search with his list first, results filling in by kind, "Did you mean", **3** the toast after the automatic pass |
 | Dashboard | Round-1 Dashboard directions, parked until they're redone in the poster wall's language |
 
 Every title is invented. Covers are Figma AI images, not real series art.

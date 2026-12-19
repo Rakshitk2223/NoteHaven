@@ -23,6 +23,7 @@ import { useToast, toast as showToast } from "@/components/ui/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { UNDO_TOAST_MS } from "@/components/ui/toast-duration";
 import { holdReload } from "@/lib/app-update";
+import { getCachedPrefs } from "@/lib/preferences";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { NotesList } from "@/components/notes/NotesList";
 import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
@@ -1056,7 +1057,11 @@ const Notes = () => {
     };
   }, [flushPendingSaves]);
 
-  const formatDate = (dateString: string) => noteDateLabel(dateString);
+  // Dates in his Region format (Settings → Region), e.g. "20 Dec" for en-IN.
+  const formatDate = (dateString: string) => {
+    try { return noteDateLabel(dateString, Date.now(), getCachedPrefs().locale); }
+    catch { return noteDateLabel(dateString); } // a locale the browser doesn't know
+  };
 
   // ── Navigation ─────────────────────────────────────────────────────────────
   // Phone: opening a note pushes ?note=<id>, so Back returns to the list. iPad /

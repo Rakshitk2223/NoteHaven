@@ -3,7 +3,7 @@ import { addDays, addWeeks, addMonths } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { formatDateInRegion } from "@/lib/preferences";
+import { formatDateInRegion, formatMonthInRegion } from "@/lib/preferences";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -15,22 +15,30 @@ export interface DatePickerProps {
   placeholder?: string;
   className?: string;
   showClear?: boolean;
+  /** "month": pick a month; `date` is then the 1st of that month, shown as "Dec 2026". */
+  mode?: 'day' | 'month';
 }
 
 export function DatePicker({
   date,
   setDate,
-  placeholder = 'Set date',
+  placeholder,
   className,
-  showClear = true
+  showClear = true,
+  mode = 'day',
 }: DatePickerProps) {
+  const isMonth = mode === 'month';
   const [isOpen, setIsOpen] = React.useState(false);
   const [viewDate, setViewDate] = React.useState(date || new Date());
   
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   
-  const quickOptions = [
+  const thisMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const quickOptions = isMonth ? [
+    { label: 'This month', date: thisMonth },
+    { label: 'Last month', date: new Date(today.getFullYear(), today.getMonth() - 1, 1) },
+  ] : [
     { label: 'Today', date: today },
     { label: 'Tomorrow', date: addDays(today, 1) },
     { label: 'In 3 days', date: addDays(today, 3) },
@@ -93,7 +101,7 @@ export function DatePicker({
           >
             <CalendarIcon className="mr-2 h-4 w-4 flex-shrink-0" />
             <span className="truncate">
-              {date ? formatDateInRegion(date) : placeholder}
+              {date ? (isMonth ? formatMonthInRegion(date) : formatDateInRegion(date)) : (placeholder ?? (isMonth ? 'Set month' : 'Set date'))}
             </span>
           </Button>
         </PopoverTrigger>
@@ -103,6 +111,7 @@ export function DatePicker({
             variant="ghost"
             size="icon"
             className="h-[40px] w-[40px] flex-shrink-0"
+            aria-label={isMonth ? 'Clear month' : 'Clear date'}
             onClick={(e) => {
               e.preventDefault();
               setDate(undefined);
@@ -130,6 +139,39 @@ export function DatePicker({
             ))}
           </div>
           
+          {isMonth ? (
+          <div className="border-t pt-3">
+            {/* Year navigation, then the twelve months */}
+            <div className="flex items-center justify-between mb-3">
+              <Button type="button" variant="ghost" size="sm" aria-label="Previous year" onClick={() => setViewDate(new Date(viewDate.getFullYear() - 1, 0, 1))} className="h-8 w-8 p-0">
+                ←
+              </Button>
+              <div className="font-semibold text-sm tabular-nums">{viewDate.getFullYear()}</div>
+              <Button type="button" variant="ghost" size="sm" aria-label="Next year" onClick={() => setViewDate(new Date(viewDate.getFullYear() + 1, 0, 1))} className="h-8 w-8 p-0">
+                →
+              </Button>
+            </div>
+            <div className="grid grid-cols-3 gap-[8px]">
+              {monthNames.map((name, m) => {
+                const selected = !!date && date.getFullYear() === viewDate.getFullYear() && date.getMonth() === m;
+                const current = today.getFullYear() === viewDate.getFullYear() && today.getMonth() === m;
+                return (
+                  <Button
+                    key={name}
+                    type="button"
+                    variant={selected ? "default" : "ghost"}
+                    size="sm"
+                    aria-pressed={selected}
+                    className={cn("h-[40px] w-[72px] p-0 font-normal text-[14px]", current && !selected && "border border-primary")}
+                    onClick={() => { setDate(new Date(viewDate.getFullYear(), m, 1)); setIsOpen(false); }}
+                  >
+                    {name}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+          ) : (
           <div className="border-t pt-3">
             {/* Month/Year Navigation */}
             <div className="flex items-center justify-between mb-3">
@@ -137,6 +179,7 @@ export function DatePicker({
                 type="button"
                 variant="ghost"
                 size="sm"
+                aria-label="Previous month"
                 onClick={prevMonth}
                 className="h-8 w-8 p-0"
               >
@@ -149,6 +192,7 @@ export function DatePicker({
                 type="button"
                 variant="ghost"
                 size="sm"
+                aria-label="Next month"
                 onClick={nextMonth}
                 className="h-8 w-8 p-0"
               >
@@ -184,6 +228,7 @@ export function DatePicker({
               ))}
             </div>
           </div>
+          )}
         </div>
       </PopoverContent>
     </Popover>

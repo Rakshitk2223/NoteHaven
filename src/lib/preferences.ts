@@ -99,6 +99,15 @@ export function formatDateInRegion(date: Date): string {
   }
 }
 
+/** A month in his Region format, e.g. "Dec 2026" for en-IN. */
+export function formatMonthInRegion(date: Date): string {
+  try {
+    return date.toLocaleDateString(getCachedPrefs().locale, { month: 'short', year: 'numeric' });
+  } catch {
+    return date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  }
+}
+
 /** Every save carries this machine's family and mode (pure). */
 export function withAppearance(prefs: AppPreferences, family: string, mode: Mode): AppPreferences {
   return { ...prefs, themeFamily: family, mode };
