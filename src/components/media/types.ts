@@ -40,12 +40,6 @@ export interface MediaItem {
   structure_id?: string | null;
 }
 
-/** Shape of every ['mediaItems', …] infinite-query cache entry. */
-export interface MediaPages {
-  pages: Array<{ items: MediaItem[]; count: number; page: number }>;
-  pageParams?: unknown[];
-}
-
 export type ProgressField = 'current_season' | 'current_episode' | 'current_chapter';
 
 // Reading (chapters) vs watching (season + episode): asked of the type registry.

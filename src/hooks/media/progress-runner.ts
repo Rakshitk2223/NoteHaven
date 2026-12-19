@@ -30,8 +30,8 @@ export interface RunnerDeps {
   isOffline: () => boolean;
 }
 
-/** Every cache that shows a title's progress: the old lists, the wall, and the Dashboard's Media door. */
-export const LIST_KEYS = ['mediaItems', 'mediaRails', 'mediaWall', 'dashboardMediaDoor'];
+/** Every cache that shows a title's progress: the wall and the Dashboard's Media door. */
+export const LIST_KEYS = ['mediaWall', 'dashboardMediaDoor'];
 
 export function createProgressRunner(d: RunnerDeps) {
   const chain = new Map<number, Promise<unknown>>();

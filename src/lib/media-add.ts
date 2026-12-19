@@ -128,7 +128,7 @@ export function subscribeLinkJobs(fn: () => void): () => void { subs.add(fn); re
 export function onLinked(fn: (id: number) => void): () => void { linkedSubs.add(fn); return () => { linkedSubs.delete(fn); }; }
 
 /** Every cache a landed link changes: the lists, the wall, an open sheet's parts and description. */
-export const LINKED_KEYS = ['mediaItems', 'mediaRails', 'mediaWall', 'showParts', 'sourceMetaOne', 'mediaTitleIndex'] as const;
+export const LINKED_KEYS = ['mediaWall', 'dashboardMediaDoor', 'showParts', 'sourceMetaOne'] as const;
 
 /**
  * For the PAGE (not a sheet that closes): whenever any link lands (add, link to

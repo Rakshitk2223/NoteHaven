@@ -1,5 +1,5 @@
-// One writer for every Media progress change — card/list steppers, the Log sheet,
-// the Continue rail and the detail drawer all go through here.
+// One writer for every Media progress change: the wall's posters, the hero, the
+// title sheet and the Dashboard's Media door all go through here.
 //
 // Why it exists (audit F-M01): progress used to be written as an ABSOLUTE value
 // computed from whichever cached copy of the list was on screen, so a +1 from a
@@ -32,13 +32,14 @@ import {
 } from '@/lib/media-progress-write';
 import { checkAfterWrite } from '@/lib/media-update';
 import { holdReload } from '@/lib/app-update';
-import type { MediaItem, MediaPages, ProgressField } from '@/components/media/types';
+import type { MediaItem, ProgressField } from '@/components/media/types';
 
 export type { ProgressChange };
 export { ProgressConflictError, type ProgressResult };
 
 interface Options {
-  setEditingItem: Dispatch<SetStateAction<MediaItem | null>>;
+  /** Optional: a caller that keeps its own copy of an open title (the Dashboard door). */
+  setEditingItem?: Dispatch<SetStateAction<MediaItem | null>>;
   setUpdatingIds: Dispatch<SetStateAction<Set<number>>>;
 }
 
@@ -52,25 +53,13 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  // Patch one title in EVERY cached copy — each filter/search/sort variant of the
-  // grid, the rails and the open drawer (audit F-M01).
+  // Patch one title in EVERY cached copy: the wall (the whole library in one list) and the
+  // Dashboard's Media door (its own short list; a write from anywhere, a Retry too, lands there).
   const patchCachedItem = useCallback((id: number, patch: Partial<MediaItem>) => {
-    queryClient.setQueriesData<MediaPages>({ queryKey: ['mediaItems'] }, (old) => old ? {
-      ...old,
-      pages: old.pages.map((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)) })),
-    } : old);
-    queryClient.setQueryData<MediaItem[]>(['mediaRails'], (old) =>
-      old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
-    );
-    // The poster wall (/media-next) holds the whole library in one list.
-    queryClient.setQueryData<MediaItem[]>(['mediaWall'], (old) =>
-      old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
-    );
-    // The Dashboard's Media door keeps its own short list: a write from anywhere (a Retry too) lands there.
-    queryClient.setQueryData<MediaItem[]>(['dashboardMediaDoor'], (old) =>
-      old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)),
-    );
-    setEditingItem((prev) => (prev && prev.id === id ? ({ ...prev, ...patch } as MediaItem) : prev));
+    for (const key of [['mediaWall'], ['dashboardMediaDoor']]) {
+      queryClient.setQueryData<MediaItem[]>(key, (old) => old?.map((i) => (i.id === id ? ({ ...i, ...patch } as MediaItem) : i)));
+    }
+    setEditingItem?.((prev) => (prev && prev.id === id ? ({ ...prev, ...patch } as MediaItem) : prev));
   }, [queryClient, setEditingItem]);
 
   // The engine lives in progress-runner (no React, tested): optimistic patch, chained

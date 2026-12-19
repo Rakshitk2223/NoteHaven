@@ -353,7 +353,7 @@ describe('a landed link refreshes the wall and an open sheet (page-level, not th
     linkEntry.mockResolvedValueOnce({ ok: true, detail: { description: 'd' }, undo: async () => true });
     await m.addEntry({ title: '[audit] Sky Song', type: 'Anime', candidate: cand({ medium: 'anime' }) });
     await settle();
-    expect(keys).toEqual(expect.arrayContaining(['mediaWall', 'showParts', 'sourceMetaOne', 'mediaItems']));
+    expect(keys).toEqual(expect.arrayContaining(['mediaWall', 'dashboardMediaDoor', 'showParts', 'sourceMetaOne']));
     // Link to yours / tap to link
     keys.length = 0;
     linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });

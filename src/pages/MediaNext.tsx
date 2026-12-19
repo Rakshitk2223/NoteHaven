@@ -10,13 +10,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Clock, ImageDown, ImageOff, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, X } from 'lucide-react';
+import { BarChart3, Clock, ImageDown, ImageOff, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, Wrench, X, Loader2 } from 'lucide-react';
 import PageShell from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
@@ -26,7 +26,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { useWallLibrary, wallLoadError, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
 import { useProgressMutation, type ProgressResult } from '@/hooks/media/useProgressMutation';
 import { runUpdatePass, watchTitleChecks } from '@/components/media/update-pass';
-import { behindCount, boundsFor } from '@/components/media/progress-view';
+import { behindCount, boundsFor, latestOf } from '@/components/media/progress-view';
 import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
@@ -107,7 +107,6 @@ export default function MediaNext() {
   const [filter, setFilter] = useState<WallFilter>(readFilter);
   const [shown, setShown] = useState(PAGE);
   const [updatingIds, setUpdatingIds] = useState<Set<number>>(new Set());
-  const [, setEditingItem] = useState<MediaItem | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [linkItem, setLinkItem] = useState<MediaItem | null>(null);
   // "Where you are": tapped on a poster, or offered right after Add (opens once the new title is in the list).
@@ -135,6 +134,20 @@ export default function MediaNext() {
   const checking = useCheckingIds();
   // His rows are the wall's own list; the proposals (~450 KB) are read only when the ⋯ menu or a link sheet opens.
   const linkRun = useLinkRun(true, { rows: items as never, load: menuOpen || queueOpen || autoOpen });
+  // A link run that finishes in this tab says so, with its picks one tap away.
+  const runState = linkRun.progress?.state;
+  const prevRunState = useRef(runState);
+  useEffect(() => {
+    const was = prevRunState.current;
+    prevRunState.current = runState;
+    if (runState !== 'done' || !(was === 'running' || was === 'waiting')) return;
+    const n = linkRun.queue.length;
+    toast({
+      title: 'Linking done',
+      description: n ? `${n.toLocaleString()} need${n === 1 ? 's' : ''} a pick` : linkRun.autoMatched.length ? `${linkRun.autoMatched.length.toLocaleString()} matched for you (in ⋯)` : 'Nothing more to link right now',
+      action: n ? <ToastAction altText="Open Needs a pick" onClick={() => setQueueOpen(true)}>Open</ToastAction> : undefined,
+    });
+  }, [runState, linkRun.queue.length, linkRun.autoMatched.length, toast]);
 
   useEffect(() => {
     try { localStorage.setItem(FILTER_KEY, JSON.stringify({ category: filter.category, status: filter.status, sort: filter.sort })); } catch { /* ignore */ }
@@ -147,7 +160,7 @@ export default function MediaNext() {
   // A link landing anywhere (add, link to yours, tap to link, Retry) refreshes the wall and an open sheet in place.
   useEffect(() => watchLinked((key) => { void queryClient.invalidateQueries({ queryKey: [key] }); }), [queryClient]);
 
-  const { apply, applyPatch, undo } = useProgressMutation({ setEditingItem, setUpdatingIds });
+  const { apply, applyPatch, undo } = useProgressMutation({ setUpdatingIds });
 
   // Read when the ⋯ menu opens (it walks recent batches and their titles), never on load.
   const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, enabled: menuOpen || confirmUndo });
@@ -252,39 +265,60 @@ export default function MediaNext() {
   // A status that rode along with a +1 (D1: a Completed title with something new goes back to
   // Reading / Watching): set and put back quietly, the burst's toast says so and its Undo covers it.
   const statusSetter = useStatusSetter();
-  // Taps on one title in a burst are ONE toast that updates ("Ch 12 → 15"), and its Undo undoes the whole burst.
-  const bursts = useRef(new Map<number, { first: ProgressResult; last: number; handle: ReturnType<typeof toast>; reopened: { from: string; to: string } | null }>());
+  // ONE toast for a burst of taps, across titles: one title reads "Ch 12 → Ch 15"; several read
+  // "Logged 5 titles" with the last change under it, and "Undo all". Shorter-lived than other Undo
+  // toasts (5 s; a later tap starts a fresh one), so a run of +1s never stacks toasts over the wall.
+  type BurstEntry = { item: MediaItem; first: ProgressResult; merged: ProgressResult; reopened: { from: string; to: string } | null };
+  const burst = useRef<{ handle: ReturnType<typeof toast>; last: number; titles: Map<number, BurstEntry> } | null>(null);
+  const putBack = useCallback((e: { item: MediaItem; reopened: BurstEntry['reopened'] }) => {
+    if (e.reopened) void statusSetter.set({ id: e.item.id, status: e.reopened.to }, e.reopened.from, { quiet: true });
+  }, [statusSetter]);
   const toastResult = useCallback((item: MediaItem, r: ProgressResult | null, reopened: { from: string; to: string } | null = null) => {
     if (!r) return;
     const now = Date.now();
-    const b = bursts.current.get(item.id);
+    const b = burst.current;
     const live = b && now - b.last < TAP_PAUSE_MS + 2000 && toastsNow.current.some((t) => t.id === b.handle.id && t.open !== false) ? b : null;
-    const merged = burstResult(live?.first ?? null, r);
-    const back = live?.reopened ?? reopened;
+    const titles = live?.titles ?? new Map<number, BurstEntry>();
+    const had = titles.get(item.id);
+    const merged = burstResult(had?.first ?? null, r);
+    const back = had?.reopened ?? reopened;
+    titles.delete(item.id); // re-added last: the newest change is the one shown
     if (JSON.stringify(merged.before) === JSON.stringify(merged.after)) {
       // +1 then −1: back where he started, nothing to undo (a status the +1 changed goes back too).
-      if (live) { live.handle.dismiss(); bursts.current.delete(item.id); }
-      if (back) void statusSetter.set({ id: item.id, status: back.to }, back.from, { quiet: true });
+      putBack({ item, reopened: back });
+    } else {
+      titles.set(item.id, { item, first: had?.first ?? r, merged, reopened: back });
+    }
+    if (titles.size === 0) {
+      if (live) live.handle.dismiss();
+      burst.current = null;
       return;
     }
-    const pos = (p: ProgressResult['before']) => positionText(merged.field, p, merged.rolledOver, item.status);
+    const lineOf = (e: BurstEntry) => {
+      const pos = (p: ProgressResult['before']) => positionText(e.merged.field, p, e.merged.rolledOver, e.item.status);
+      return `${pos(e.merged.before)} → ${pos(e.merged.after)}`;
+    };
+    const entries = [...titles.values()];
+    const newest = entries[entries.length - 1];
+    const many = entries.length > 1;
     const props = {
-      title: `${pos(merged.before)} → ${pos(merged.after)}`,
-      description: back ? `${item.title} · back to ${back.to}` : item.title,
-      action: <ToastAction altText="Undo" onClick={() => {
-        bursts.current.delete(item.id);
-        void undo(item, merged);
-        if (back) void statusSetter.set({ id: item.id, status: back.to }, back.from, { quiet: true });
-      }}>Undo</ToastAction>,
+      title: many ? `Logged ${entries.length} titles` : lineOf(newest),
+      description: many
+        ? `${newest.item.title} · ${lineOf(newest)}`
+        : newest.reopened ? `${newest.item.title} · back to ${newest.reopened.to}` : newest.item.title,
+      duration: 5000,
+      action: <ToastAction altText={many ? 'Undo all' : 'Undo'} onClick={() => {
+        burst.current = null;
+        for (const e of entries) { void undo(e.item, e.merged); putBack(e); }
+      }}>{many ? 'Undo all' : 'Undo'}</ToastAction>,
     };
     if (live) {
       live.handle.update({ ...props, id: live.handle.id, open: true });
       live.last = now;
-      live.reopened = back;
     } else {
-      bursts.current.set(item.id, { first: r, last: now, handle: toast(props), reopened: back });
+      burst.current = { handle: toast(props), last: now, titles };
     }
-  }, [toast, undo, statusSetter]);
+  }, [toast, undo, putBack]);
 
   /** D1: flip a Completed title that grew back to Reading / Watching as he logs on; put back if the log didn't land. */
   const reopen = useCallback((item: MediaItem): { from: string; to: string } | null => {
@@ -390,6 +424,24 @@ export default function MediaNext() {
       <Plus className="h-4 w-4" aria-hidden="true" /> Add
     </Button>
   );
+  const linking = !!linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state);
+  const startLinking = () => {
+    linkRun.start();
+    toast({ title: `Linking ${unlinked.toLocaleString()} title${unlinked === 1 ? '' : 's'}`, description: 'You can keep using Media; it runs in the background.' });
+  };
+  // A side menu needs room beside the ⋯ menu; below that it's a plain group at the bottom.
+  const toolsInline = !tabletUp;
+  const tools = (
+    <>
+      <DropdownMenuItem className="min-h-11" onSelect={() => setStatsOpen(true)}><BarChart3 className="h-4 w-4" /> Library stats</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-11" onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-11" onSelect={() => setWrongOpen(true)}>
+        <ImageOff className="h-4 w-4" /> Wrong covers{wrongCount.data != null ? ` · ${wrongCount.data.toLocaleString()}` : ''}
+      </DropdownMenuItem>
+      <DropdownMenuItem className="min-h-11" onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-11" onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
+    </>
+  );
   const menu = (where: 'desk' | 'phone') => (
     <DropdownMenu open={menuAt === where} onOpenChange={(o) => setMenuAt(o ? where : null)}>
       <DropdownMenuTrigger asChild>
@@ -398,39 +450,43 @@ export default function MediaNext() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[80dvh] w-72 overflow-y-auto">
-        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Library</DropdownMenuLabel>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}><Upload className="h-4 w-4" /> Reader import</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" disabled={!unlinked} onSelect={() => { linkRun.start(); }}>
-          <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
+        {/* Daily first; linking as one group; the once-in-a-while tools behind "Library tools". Reader import
+            and New category live on the page (the toolbar button, the "+ Category" chip). */}
+        <DropdownMenuItem className="min-h-11" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
+          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : 'No bulk change to undo'}
         </DropdownMenuItem>
+        {ownSelected && (
+          <DropdownMenuItem className="min-h-11" onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Linking</DropdownMenuLabel>
         {linkRun.queue.length > 0 && (
           <DropdownMenuItem className="min-h-11" onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
         )}
         {linkRun.autoMatched.length > 0 && (
           <DropdownMenuItem className="min-h-11" onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
         )}
-        {linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state) && (
-          <DropdownMenuItem className="min-h-11" onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` · ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · pause</DropdownMenuItem>
+        {linking && (
+          <DropdownMenuItem className="min-h-11" onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause</DropdownMenuItem>
         )}
+        <DropdownMenuItem className="min-h-11" disabled={!unlinked || linking} onSelect={startLinking}>
+          <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
+        </DropdownMenuItem>
         <DropdownMenuItem className="min-h-11" onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setCategoryEdit('new')}><Plus className="h-4 w-4" /> New category</DropdownMenuItem>
-        {ownSelected && (
-          <DropdownMenuItem className="min-h-11" onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {toolsInline ? (
+          // Too narrow for a side menu (a phone): the same five tools as a group at the bottom.
+          <>
+            <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Library tools</DropdownMenuLabel>
+            {tools}
+          </>
+        ) : (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="min-h-11"><Wrench className="h-4 w-4" /> Library tools</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-64">{tools}</DropdownMenuSubContent>
+          </DropdownMenuSub>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Covers</DropdownMenuLabel>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setWrongOpen(true)}>
-          <ImageOff className="h-4 w-4" /> Wrong covers{wrongCount.data != null ? ` · ${wrongCount.data.toLocaleString()}` : ''}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setStatsOpen(true)}><BarChart3 className="h-4 w-4" /> Library stats</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
-          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : 'No bulk change to undo'}
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -492,6 +548,14 @@ export default function MediaNext() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto flex items-baseline gap-2">
               <h2 id="your-library" className="text-lg font-bold text-foreground">Your library</h2>
+              {linking && (
+                // A link run he started shows here, not only inside ⋯ (Pause in one tap).
+                <button type="button" onClick={() => linkRun.pause()} aria-label="Linking in progress. Pause."
+                  className="flex h-8 items-center gap-1.5 self-center rounded-full border border-border bg-secondary px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause
+                </button>
+              )}
               {loaded && (
                 <p className="hidden text-xs text-muted-foreground sm:block">
                   {filter.query.trim()
@@ -633,7 +697,7 @@ export default function MediaNext() {
         onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }}
         onAdded={(id) => setEditPos({ id, afterAdd: true })} />
       {editItem && editMode && (
-        <PositionEditor title={editItem.title} mode={editMode} at={editItem} afterAdd={editPos?.afterAdd}
+        <PositionEditor title={editItem.title} mode={editMode} at={editItem} afterAdd={editPos?.afterAdd} latest={latestOf(editItem, null)}
           onSave={(patch) => onSet(editItem, patch)} onClose={() => setEditPos(null)} />
       )}
       <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} />
@@ -692,7 +756,7 @@ export default function MediaNext() {
               const row = unlinkRow!;
               setUnlinkRow(null);
               void unlinkEntry(row.id).then((res) => {
-                for (const k of [WALL_KEY[0], 'mediaItems', 'dashboardMediaDoor']) void queryClient.invalidateQueries({ queryKey: [k] });
+                for (const k of [WALL_KEY[0], 'dashboardMediaDoor']) void queryClient.invalidateQueries({ queryKey: [k] });
                 if (res.ok === false) { toast({ title: 'Couldn’t remove the link', description: 'Nothing changed. Try again.', variant: 'destructive' }); return; }
                 toast({ title: 'Link removed', description: `${row.title} stays as it is and no longer updates.`,
                   action: <ToastAction altText="Undo" onClick={() => { void res.undo().then((ok) => { void queryClient.invalidateQueries({ queryKey: [WALL_KEY[0]] }); if (!ok) toast({ title: 'Couldn’t undo', variant: 'destructive' }); }); }}>Undo</ToastAction> });
