@@ -17,6 +17,10 @@ import { useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tans
  * - Writes are optimistic with `optimistic()` below: patch, call the server, roll
  *   back on failure.
  *
+ * - `retry: 0`: postgrest-js already retries a failed GET 3 times (1, 2, 4 s back-off),
+ *   so the app default `retry: 1` replayed that whole run and a dead network took ~16 s
+ *   to reach the error panel.
+ *
  * Keys: `[feature, 'list']` or `[feature, '<what>']`, defined once in the page or the
  * feature's lib module. Nothing here is persisted to disk (only lib/query-persist's
  * PERSISTED_KEYS are), and the whole cache is cleared on sign-out (App.tsx).
@@ -32,6 +36,7 @@ export function useListQuery<T>(
     queryFn,
     refetchOnMount: opts.fresh === false ? true : 'always',
     enabled: opts.enabled,
+    retry: 0,
   });
   const setData = useCallback(
     (next: T[] | ((prev: T[]) => T[])) =>
