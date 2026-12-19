@@ -1,23 +1,25 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
+import { getCachedPrefs } from "@/lib/preferences";
+import { RouteFallback } from "@/components/RouteFallback";
 
+// "/" is where the installed app opens. Signed in: straight to his start page.
+// Signed out: the login form. Both replace "/", so Back never lands on a redirect
+// (it used to go "/" → /login → start page, flashing the login form each cold open).
 const Index = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Redirect to login page on app load
-    navigate("/login");
+    let alive = true;
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!alive) return;
+      navigate(session ? getCachedPrefs().defaultLanding || "/dashboard" : "/login", { replace: true });
+    });
+    return () => { alive = false; };
   }, [navigate]);
 
-  return (
-    <div className="relative z-10 min-h-screen flex items-center justify-center">
-      <div className="text-center">
-        <img src="/icon-512.png" alt="NoteHaven" className="mb-5 mx-auto h-16 w-16 rounded-2xl object-cover shadow-glow-md animate-glow-pulse" />
-        <h1 className="text-4xl font-extrabold font-heading mb-2 gradient-text">NoteHaven</h1>
-        <p className="text-base text-muted-foreground font-body">Loading your sanctuary…</p>
-      </div>
-    </div>
-  );
+  return <RouteFallback />;
 };
 
 export default Index;

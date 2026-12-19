@@ -19,6 +19,10 @@ const loaders: Record<string, () => Promise<unknown>> = {
   "/subscriptions": () => import("@/pages/Subscriptions"),
   "/wishlist": () => import("@/pages/Wishlist"),
   "/settings": () => import("@/pages/Settings"),
+  "/vault": () => import("@/pages/Vault"),
+  "/recipes": () => import("@/pages/Recipes"),
+  "/bucket-list": () => import("@/pages/BucketList"),
+  "/tags": () => import("@/pages/TagsIndex"),
 };
 
 const prefetched = new Set<string>();
@@ -30,4 +34,16 @@ export function prefetchRoute(path: string): void {
   prefetched.add(path);
   // Swallow errors (e.g. offline) and allow a later retry.
   loader().catch(() => prefetched.delete(path));
+}
+
+/**
+ * Prefetch a few routes once the browser is idle after first paint. Hover/focus
+ * prefetch never fires on a phone or iPad, so his daily pages are warmed here.
+ * Safari has no requestIdleCallback: fall back to a short timeout.
+ */
+export function prefetchWhenIdle(paths: string[]): void {
+  const run = () => paths.forEach(prefetchRoute);
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+  if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(run, { timeout: 4000 });
+  else window.setTimeout(run, 1500);
 }

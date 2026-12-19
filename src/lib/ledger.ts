@@ -125,25 +125,25 @@ export async function getLedgerSummary(
   if (!user) throw new Error('Not authenticated');
 
   try {
-    const { data, error } = await supabase
-      .rpc('get_monthly_ledger_summary', {
-        p_user_id: user.id,
-        p_year: year,
-        p_month: month
-      });
-
-    if (error) throw error;
-    
-    if (!data || data.length === 0) {
-      const subOnly = await monthlySubscriptionExpense(user.id, year, month);
-      return { totalIncome: 0, totalExpense: subOnly, netBalance: -subOnly };
-    }
-    
     // The RPC reads `ledger_entries` only, but the Money Ledger page also
     // subtracts derived subscription charges from the same month — so the
     // dashboard widget and the page reported different expense totals for the
-    // same month. Add the derived charges here so both agree.
-    const subExpense = await monthlySubscriptionExpense(user.id, year, month);
+    // same month. Add the derived charges here so both agree. Both reads run at
+    // once: in series they were the Dashboard's slowest call.
+    const [{ data, error }, subExpense] = await Promise.all([
+      supabase.rpc('get_monthly_ledger_summary', {
+        p_user_id: user.id,
+        p_year: year,
+        p_month: month
+      }),
+      monthlySubscriptionExpense(user.id, year, month),
+    ]);
+
+    if (error) throw error;
+
+    if (!data || data.length === 0) {
+      return { totalIncome: 0, totalExpense: subExpense, netBalance: -subExpense };
+    }
 
     return {
       totalIncome: data[0].total_income || 0,

@@ -17,6 +17,7 @@ import { getStoredMode, resolveMode, getCachedPrefs, applyPreferencesToDOM } fro
 import { supabase } from "@/integrations/supabase/client";
 import { AuroraBackdrop } from "@/components/AuroraBackdrop";
 import { RouteFallback } from "@/components/RouteFallback";
+import { prefetchWhenIdle } from "@/lib/route-prefetch";
 import { CommandPalette } from "@/components/CommandPalette";
 
 // Auth/landing routes load eagerly (tiny, first paint). Everything behind auth
@@ -118,9 +119,20 @@ const AppInner = () => {
   useEffect(() => {
     if (consumeUpdatedFlag()) toast({ title: 'Updated to the latest version' });
   }, []);
+  // Warm his four daily pages once he's signed in: hover prefetch never fires on a phone.
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) prefetchWhenIdle(['/media', '/library', '/notes', '/vault']);
+    });
+  }, []);
+  // Suspense sits OUTSIDE the keyed div. Inside it, every route change mounted a
+  // brand-new boundary, and a new boundary always shows its fallback, so the first
+  // visit to a page blanked the whole screen, sidebar included. Out here the
+  // boundary is already showing a page, so the router's transition keeps the old
+  // page up until the new chunk is in; the key still replays the entrance.
   return (
-    <div key={location.pathname} className="animate-route relative z-10">
-      <Suspense fallback={<RouteFallback />}>
+    <Suspense fallback={<RouteFallback />}>
+      <div key={location.pathname} className="animate-route relative z-10">
         <Routes location={location}>
           <Route path="/" element={<Index />} />
           <Route path="/login" element={<Login />} />
@@ -151,8 +163,8 @@ const AppInner = () => {
           <Route path="/work" element={<ProtectedRoute><Work /></ProtectedRoute>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
-      </Suspense>
-    </div>
+      </div>
+    </Suspense>
   );
 };
 
