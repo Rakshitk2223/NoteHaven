@@ -162,3 +162,56 @@ export function maskPreviewHtml(html: string): string {
     .map((part) => (part.startsWith('<') ? part : maskPreviewText(part)))
     .join('');
 }
+
+// ---------------------------------------------------------------------------
+// Where the secrets are, for blurring in place (the Notes editor). The same rules as
+// maskPreviewText, returned as [start, end) offsets in the ORIGINAL text instead of a
+// masked copy, so the text itself never changes. A token's known prefix ("glpat-",
+// "AKIA") stays readable, as in the preview.
+
+type Range = [number, number];
+
+function lineSecretRanges(line: string): Range[] {
+  const out: Range[] = [];
+  const m = line.match(LOOSE_KEY_VALUE_RE);
+  if (m && SECRET_KEY_RE.test(m[2])) {
+    out.push([m[1].length + m[2].length + m[3].length, line.length]);
+    return out;
+  }
+  const add = (re: RegExp, keep: (x: RegExpMatchArray) => number | null) => {
+    for (const x of line.matchAll(re)) {
+      const k = keep(x);
+      if (k !== null && x.index !== undefined) out.push([x.index + k, x.index + x[0].length]);
+    }
+  };
+  const mixedCase = (s: string) => /\d/.test(s) && /[a-z]/.test(s) && /[A-Z]/.test(s);
+  add(PREFIXED_TOKEN_RE, (x) => x[1].length + x[2].length);
+  add(AWS_KEY_RE, (x) => x[1].length);
+  add(GOOGLE_KEY_RE, () => 4);
+  add(JWT_RE, () => 3);
+  add(OPAQUE_RUN_RE, (x) => (!UUID_RE.test(x[0]) && mixedCase(x[0]) ? 0 : null));
+  add(GOOGLE_CLIENT_ID_RE, () => 0);
+  add(OPAQUE_ID_RE, (x) => (/\d/.test(x[0]) && /[A-Za-z]/.test(x[0]) ? 0 : null));
+  add(PAN_RE, () => 0);
+  add(LONG_NUMBER_RE, () => 0);
+  return out;
+}
+
+/** The secret-looking parts of `text` (line by line), merged and sorted. */
+export function secretRanges(text: string): Range[] {
+  if (!text) return [];
+  const all: Range[] = [];
+  let at = 0;
+  for (const line of text.split('\n')) {
+    for (const [a, b] of lineSecretRanges(line)) if (b > a) all.push([at + a, at + b]);
+    at += line.length + 1;
+  }
+  all.sort((p, q) => p[0] - q[0]);
+  const merged: Range[] = [];
+  for (const r of all) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  return merged;
+}

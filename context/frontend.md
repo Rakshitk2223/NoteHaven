@@ -206,7 +206,7 @@ items appended automatically.
 | `recipes.ts` | recipes and folders, TheMealDB search / import, image suggestions | `recipes`, `recipe_folders`; TheMealDB; Openverse |
 | `restore.ts` | JSON-backup restore: inserts new rows parents-first, remaps every FK and tag link through old → new ids, maps natural-key clashes onto existing rows; never updates or deletes; skips Vault and `user_preferences` | every restorable user table |
 | `route-prefetch.ts` | `prefetchRoute`: warm a lazy route chunk on nav hover / focus | — |
-| `secret-mask.ts` | pure secret masking for the snippet viewer | — |
+| `secret-mask.ts` | pure secret masking: the snippet viewer, Library rows and list previews (`maskPreviewText`), and `secretRanges` (the same rules as offsets) for the Notes editor's blur (`components/notes/secret-blur.ts`, a Tiptap decoration: display only, a secret shows once the caret goes into it, until the note is switched) | — |
 | `subscriptions.ts` | subscriptions and categories, renewal maths, summary, status labels; `getUpcomingRenewals` (Dashboard) | `subscriptions`, `subscription_categories`; RPC `get_upcoming_renewals` |
 | `tachimanga/*` | the reader-backup import: `types.ts` (contract, types only), `parse.ts` (main thread: size check, Worker), `parse.worker.ts` + `parse-core.ts` (sql.js over the backup's one `.db`; tables and columns discovered, not assumed; read-only), `plan.ts` (**pure** planner, `IMPORT_MATCH_MIN` 0.95 / `IMPORT_REVIEW_MIN` 0.8 / `IMPORT_NEAR_TIE` 0.05), `limits.ts`. `__fixtures__/make-fixture.ts` builds synthetic `[audit]` backups | — (the apply step lives in `components/media/import/`) |
 | `tags.ts` | tag CRUD, validation, palette, per-entity `set*Tags`, `searchByTag` | `tags` + the six junctions |

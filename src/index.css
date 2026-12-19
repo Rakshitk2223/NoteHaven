@@ -375,6 +375,14 @@
 }
 .ProseMirror hr.ProseMirror-selectednode { border-top-color: hsl(var(--primary)); }
 .ProseMirror a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
+/* Secret-looking text, blurred until the caret goes into it (components/notes/secret-blur.ts). */
+.ProseMirror .nh-secret {
+  filter: blur(5px);
+  background: hsl(var(--secondary));
+  border-radius: calc(var(--radius-sm) / 2);
+  cursor: pointer;
+  user-select: text;
+}
 
 /* ---- Animations (spring/out eased, fast + intentional) ---- */
 @keyframes fadeIn {

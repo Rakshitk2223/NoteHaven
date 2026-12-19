@@ -36,6 +36,7 @@ import { EditorState, TextSelection } from '@tiptap/pm/state';
 
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
+import { SecretBlur } from '@/components/notes/secret-blur';
 // Markdown conversion utilities removed with HTML-only pivot
 
 interface Note {
@@ -237,6 +238,7 @@ const Notes = () => {
     extensions: [
       StarterKit.configure({ heading: false, codeBlock: false }),
       Underline,
+      SecretBlur, // display only: secret-looking text is blurred until he goes to it
     ],
     editable: true,
     content: '',
