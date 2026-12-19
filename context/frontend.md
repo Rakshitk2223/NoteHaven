@@ -239,8 +239,9 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
 
 ## Components
 
-- **Top level:** `AppSidebar` (glass nav rail, ⌘K button, hover prefetch, drag-orderable, collapsible,
-  slide-over on mobile), `PageShell` (props `title`, `subtitle`, `icon`, `actions`, `mobileActions`,
+- **Top level:** `AppSidebar` (nav rail, ⌘K button, hover prefetch, drag-orderable; the NoteHaven logo is
+  the collapse / expand toggle, "Expand sidebar" / "Collapse sidebar", with no separate chevron button;
+  slide-over drawer on mobile), `PageShell` (props `title`, `subtitle`, `icon`, `actions`, `mobileActions`,
   `fullHeight`, `noPadding`, `maxWidth`, `contentClassName`, `documentTitle`), `CommandPalette` (cmdk:
   navigate, four "create" actions, light/dark toggle), `AuroraBackdrop`, `RouteFallback`,
   `ProtectedRoute`, `ConfirmDialog` (every destructive action), `CodeEditor` (CodeMirror 6, languages
@@ -267,15 +268,22 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
 - **`ui/`:** a trimmed shadcn set (alert-dialog, badge, button, card, checkbox, command, dialog,
   dropdown-menu, hover-card, input, label, popover, progress, select, separator, sheet, skeleton, switch,
   tabs, textarea, toast, toaster, tooltip) plus custom `DatePicker`, `empty-state`, `filter-pill.ts`
-  (`filterPill(active)` class helper) and `motion.tsx`. `button` adds `variant="gradient"`. There is no
-  chart, form or sonner primitive.
+  (`filterPill(active)` class helper) and `motion.tsx`. `button`'s `variant="gradient"` is retired: an alias
+  of `default` kept so old call sites read right; new code uses `default`. There is no chart, form or
+  sonner primitive.
 
 ## Styling, themes and preferences
 
+- **Rules first:** `docs/UI-RULES.md` says how the tokens are used (one accent, one primary per screen,
+  gradient only on the logo, the Media hero and progress fills, no glow at rest, 12 px text floor, 44 px
+  touch targets). When a screen and that file disagree, the screen is wrong.
 - **Tokens:** HSL CSS variables on `:root` and `.dark` in `src/index.css`, mapped in `tailwind.config.ts`
   (`hsl(var(--x))`, plus `shadow-glow*`). Aurora adds `--accent-2[-hover]`, `--glow`,
-  `--gradient-brand[-soft]`, `--glow-sm/md/lg`. Font: Inter (Google Fonts).
-- **Utilities** (`index.css`): `.gradient-text[-soft]`, `.bg-gradient-brand[-soft]`, `.zen-card`,
+  `--gradient-brand[-soft]`, `--glow-sm/md/lg` (the glow tokens remain for focus and legacy call sites;
+  UI-RULES §3 keeps glow off buttons, cards and icons). Font: Inter (Google Fonts). `tailwind.config.ts`
+  adds a `touch:` variant (`@media (pointer: coarse)`) and makes `text-xs` `max(0.75rem, 12px)`.
+- **Utilities** (`index.css`; `.gradient-text` is retired from titles and numbers by UI-RULES §3):
+  `.gradient-text[-soft]`, `.bg-gradient-brand[-soft]`, `.zen-card`,
   `.aurora-card`, `.glass` / `.glass-strong`, `.glow`, `.chip-tint`, `.hover-lift`, `.loading-shimmer`,
   `.animate-fade-in`, `.animate-glow-pulse`, `.animate-float`, `.stagger-item`, `.animate-route`; Tiptap
   styles under `.ProseMirror`, `#rich-editor`, `.note-preview`.
