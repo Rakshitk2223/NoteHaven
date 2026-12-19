@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { Briefcase, Plus, Trash2, Users, Pencil, ExternalLink } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
+import { StatTile } from '@/components/StatTile';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -13,19 +18,18 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Stagger, StaggerItem } from '@/components/ui/motion';
 import { CompactTagSelector } from '@/components/CompactTagSelector';
-import { ProjectCard } from '@/components/work/ProjectCard';
-import { ProjectTable } from '@/components/work/ProjectTable';
+import { TagBadge } from '@/components/TagBadge';
 import { PeopleInput } from '@/components/work/PeopleInput';
+import { Segmented } from '@/components/settings/primitives';
+import {
+  ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, SetupNeeded, ListRows, ListRow, RowMenu, type MenuAction,
+} from '@/components/ListPage';
+import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { cn } from '@/lib/utils';
 import {
-  Briefcase, Plus, Trash2, Search, Users, Clock, FolderOpen, TrendingUp,
-  Database, LayoutGrid, Rows3, Sparkles,
-} from 'lucide-react';
-import {
   listWorkProjects, createWorkProject, updateWorkProject, deleteWorkProject,
-  computeStats, knownPeople, knownTeams, availableMonths, formatMonth,
+  computeStats, knownPeople, knownTeams, availableMonths, formatMonth, formatDuration,
   durationInDays, currentMonth, monthStart, toMonthInput,
   isMissingTableError, STATUS_META, STATUS_ORDER, DURATION_UNITS,
   type WorkProject, type WorkDraft, type WorkStatus, type DurationUnit,
@@ -36,22 +40,24 @@ import {
 import { quoted } from '@/components/confirm-copy';
 import { withScheme } from '@/lib/url';
 
-const VIEW_STORAGE_KEY = 'work-projects-view';
-
-type ViewMode = 'grid' | 'list';
 type StatusFilter = 'all' | WorkStatus;
 type SortKey = 'newest' | 'longest' | 'people' | 'name';
 
-const readStored = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
-  try {
-    const v = localStorage.getItem(key);
-    if (v && (allowed as readonly string[]).includes(v)) return v as T;
-  } catch { /* ignore */ }
-  return fallback;
-};
+type Project = WorkProject & { tags: Tag[] };
+const WORK_KEY = ['work', 'list'];
 
-const store = (key: string, value: string) => {
-  try { localStorage.setItem(key, value); } catch { /* ignore */ }
+/** Projects with their tags; a tag failure shouldn't blank the projects. */
+async function loadProjects(): Promise<Project[]> {
+  const projects = await listWorkProjects();
+  const tags = await fetchTagsForWorkProjects(projects.map((p) => p.id)).catch(() => ({} as Record<number, Tag[]>));
+  return projects.map((p) => ({ ...p, tags: tags[p.id] ?? [] }));
+}
+
+/** "for Priya Menon, Arjun Rao +2 · Field Ops" — the line that makes this a help log. */
+const helpedLine = (p: WorkProject) => {
+  const lead = p.helped.slice(0, 2).join(', ');
+  const extra = p.helped.length - Math.min(p.helped.length, 2);
+  return [lead ? `for ${lead}${extra > 0 ? ` +${extra}` : ''}` : null, p.team || null].filter(Boolean).join(' · ');
 };
 
 // --- Form draft ----------------------------------------------------------------
@@ -116,60 +122,37 @@ const formToDraft = (f: FormDraft): WorkDraft => {
  */
 const canSubmit = (f: FormDraft) => f.name.trim().length > 0 && /^\d{4}-\d{2}$/.test(f.month);
 
-// --- Stat tile ------------------------------------------------------------------
-function StatTile({ icon: Icon, label, value, note, tint }: {
-  icon: React.ElementType; label: string; value: string; note?: string; tint: string;
-}) {
-  return (
-    <div className="aurora-card p-4">
-      <div className="mb-2 flex items-center gap-2">
-        <Icon className={cn('h-4 w-4', tint)} />
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
-      </div>
-      <p className="text-2xl font-bold leading-none tabular-nums">{value}</p>
-      {note && <p className="mt-1.5 text-xs text-muted-foreground">{note}</p>}
-    </div>
-  );
-}
 
-// --- Page -----------------------------------------------------------------------
 const Work = () => {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Projects is the only live tab today; the state exists so adding People
-  // later is a one-line change rather than a restructure.
+  // Projects is the only live tab today (People is a placeholder, see docs/BACKLOG.md).
   const [activeTab, setActiveTab] = useState<string>('projects');
 
-  const [projects, setProjects] = useState<WorkProject[]>([]);
-  const [tagsByProject, setTagsByProject] = useState<Record<number, Tag[]>>({});
-  const [allTags, setAllTags] = useState<Tag[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [missingTable, setMissingTable] = useState(false);
+  const {
+    data: projects, setData: setProjects, isPending: loading, isError, error, refetch,
+  } = useListQuery<Project>(WORK_KEY, loadProjects);
+  const missingTable = isError && isMissingTableError(error);
+  // Same key and loader as Library's tag list, so both share one cached copy.
+  const { data: allTags } = useListQuery<Tag>(['tags'], fetchUserTags, { fresh: false });
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [month, setMonth] = useState<string>('all');
   const [sort, setSort] = useState<SortKey>('newest');
-  const [view, setView] = useState<ViewMode>(() => readStored(VIEW_STORAGE_KEY, ['grid', 'list'] as const, 'grid'));
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<WorkProject | null>(null);
+  const [editing, setEditing] = useState<Project | null>(null);
   const [form, setForm] = useState<FormDraft>(emptyForm());
   const [formTags, setFormTags] = useState<Tag[]>([]);
   const [saving, setSaving] = useState(false);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
-  useEffect(() => {
-    void load();
-    // Mount-only fetch by design (matches the other manual-state pages).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ?new=1 (from the command palette) opens the editor straight away. Deferred
-  // until the fetch settles so it can't open over the missing-table state, and
-  // so the name/team suggestions are already populated.
+  // ?new=1 (from the command palette) opens the editor once the fetch settles, so it
+  // can't open over the setup panel and the name/team suggestions are there.
   useEffect(() => {
     if (loading || missingTable) return;
     if (searchParams.get('new') === '1') {
@@ -178,35 +161,6 @@ const Work = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, loading, missingTable]);
-
-  const load = async () => {
-    try {
-      setLoading(true);
-      const fetched = await listWorkProjects();
-      setProjects(fetched);
-      setMissingTable(false);
-
-      // Tags are best-effort — a tag failure shouldn't blank the projects.
-      const [projectTags, userTags] = await Promise.all([
-        fetchTagsForWorkProjects(fetched.map((p) => p.id)).catch(() => ({} as Record<number, Tag[]>)),
-        fetchUserTags().catch(() => [] as Tag[]),
-      ]);
-      setTagsByProject(projectTags);
-      setAllTags(userTags);
-    } catch (e) {
-      if (isMissingTableError(e)) {
-        setMissingTable(true);
-      } else {
-        toast({
-          title: 'Could not load work projects',
-          description: e instanceof Error ? e.message : 'Try again',
-          variant: 'destructive',
-        });
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const stats = useMemo(() => computeStats(projects), [projects]);
   const people = useMemo(() => knownPeople(projects), [projects]);
@@ -219,7 +173,7 @@ const Work = () => {
       if (status !== 'all' && p.status !== status) return false;
       if (month !== 'all' && p.month !== month) return false;
       if (!q) return true;
-      // Search covers the people too — "what did I do for Priya" is the point.
+      // Search covers the people too: "what did I do for Priya" is the point.
       return (
         p.name.toLowerCase().includes(q) ||
         (p.description ?? '').toLowerCase().includes(q) ||
@@ -233,14 +187,13 @@ const Work = () => {
       case 'longest': sorted.sort((a, b) => durationInDays(b) - durationInDays(a)); break;
       case 'people':  sorted.sort((a, b) => b.helped.length - a.helped.length); break;
       case 'name':    sorted.sort((a, b) => a.name.localeCompare(b.name)); break;
-      // 'newest': month DESC, then newest created, as listWorkProjects returns it.
-      // Sorted here too, so a project just edited to another month moves there.
+      // 'newest': month DESC, then newest created, so a project just moved to another month moves too.
       default: sorted.sort((a, b) => b.month.localeCompare(a.month) || (b.created_at ?? '').localeCompare(a.created_at ?? '')); break;
     }
     return sorted;
   }, [projects, search, status, month, sort]);
 
-  const setViewMode = (v: ViewMode) => { setView(v); store(VIEW_STORAGE_KEY, v); };
+  const clearFilters = () => { setSearch(''); setStatus('all'); setMonth('all'); };
 
   const openAdd = () => {
     setEditing(null);
@@ -250,18 +203,15 @@ const Work = () => {
     setDialogOpen(true);
   };
 
-  const openEdit = (project: WorkProject) => {
+  const openEdit = (project: Project) => {
     setEditing(project);
     setForm(projectToForm(project));
-    setFormTags(tagsByProject[project.id] ?? []);
+    setFormTags(project.tags);
     setPeopleError(null);
     setDialogOpen(true);
   };
 
-  /**
-   * Persist the dialog's tag selection. Negative ids are unsaved tags created
-   * inline by CompactTagSelector — they get a real row first.
-   */
+  /** Negative tag ids are unsaved tags created inline by CompactTagSelector: they get a real row first. */
   const persistTags = async (projectId: number, selected: Tag[]): Promise<Tag[]> => {
     const resolved = await Promise.all(
       selected.map(async (tag) => (tag.id < 0 ? await createTag(tag.name, tag.color) : tag)),
@@ -270,10 +220,11 @@ const Work = () => {
     return resolved;
   };
 
-  const save = async () => {
-    if (!canSubmit(form)) return;
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!canSubmit(form) || saving) return;
     if (form.helped.length === 0) {
-      setPeopleError('Add at least one person — who you helped is the point of this log.');
+      setPeopleError('Add at least one person you helped.');
       return;
     }
     setPeopleError(null);
@@ -284,33 +235,20 @@ const Work = () => {
         ? await updateWorkProject(editing.id, draft)
         : await createWorkProject(draft);
 
-      // Tags are a separate table — a failure here shouldn't lose the project.
+      // Tags are a separate table: a failure here shouldn't lose the project.
       let resolvedTags = formTags;
       try {
         resolvedTags = await persistTags(saved.id, formTags);
       } catch {
-        toast({ title: 'Project saved, but tags did not', variant: 'destructive' });
+        toast({ title: 'Project saved, tags not saved', description: 'Open it and add the tags again.', variant: 'destructive' });
       }
 
-      setProjects((prev) => {
-        if (!editing) return [saved, ...prev];
-        return prev.map((p) => (p.id === saved.id ? saved : p));
-      });
-      setTagsByProject((prev) => ({ ...prev, [saved.id]: resolvedTags }));
-      // Newly created tags need to show up in the selector next time.
-      setAllTags((prev) => {
-        const known = new Set(prev.map((t) => t.id));
-        return [...prev, ...resolvedTags.filter((t) => !known.has(t.id))];
-      });
-
-      toast({ title: editing ? 'Project updated' : 'Project logged 💼' });
+      const row: Project = { ...saved, tags: resolvedTags };
+      setProjects((prev) => (editing ? prev.map((p) => (p.id === row.id ? row : p)) : [row, ...prev]));
+      if (formTags.some((t) => t.id < 0)) void qc.invalidateQueries({ queryKey: ['tags'] });
       setDialogOpen(false);
-    } catch (e) {
-      toast({
-        title: 'Save failed',
-        description: e instanceof Error ? e.message : 'Try again',
-        variant: 'destructive',
-      });
+    } catch (err) {
+      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -318,19 +256,13 @@ const Work = () => {
 
   const confirmDelete = async () => {
     if (deleteId == null) return;
+    const id = deleteId;
+    setDeleteId(null);
     try {
-      await deleteWorkProject(deleteId);
-      setProjects((prev) => prev.filter((p) => p.id !== deleteId));
-      setTagsByProject((prev) => {
-        const next = { ...prev };
-        delete next[deleteId];
-        return next;
-      });
-      toast({ title: 'Project removed' });
+      await optimistic<Project>(qc, WORK_KEY, (rows) => rows.filter((p) => p.id !== id), () => deleteWorkProject(id));
+      toast({ title: 'Deleted' });
     } catch {
-      toast({ title: 'Delete failed', variant: 'destructive' });
-    } finally {
-      setDeleteId(null);
+      toast({ title: "Couldn't delete", description: 'Check your connection and try again.', variant: 'destructive' });
     }
   };
 
@@ -342,283 +274,203 @@ const Work = () => {
   ];
 
   const hoursNote = stats.hoursPrevMonth > 0
-    ? `${stats.hoursThisMonth >= stats.hoursPrevMonth ? 'up' : 'down'} from ${stats.hoursPrevMonth} last month`
-    : undefined;
+    ? `${stats.hoursThisMonth >= stats.hoursPrevMonth ? 'Up' : 'Down'} from ${stats.hoursPrevMonth} last month`
+    : 'Hours logged on this month’s projects';
 
-  const logEmpty = !loading && !missingTable && stats.count === 0 && activeTab === 'projects';
+  const logEmpty = !loading && !isError && stats.count === 0 && activeTab === 'projects';
+  const since = months.length > 0 ? formatMonth(months[months.length - 1]) : null;
+
+  const menuFor = (p: Project): MenuAction[] => {
+    const href = withScheme(p.link);
+    return [
+      { label: 'Edit', icon: Pencil, onSelect: () => openEdit(p) },
+      ...(href ? [{ label: 'Open link', icon: ExternalLink, onSelect: () => window.open(href, '_blank', 'noopener,noreferrer') }] : []),
+      { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(p.id), destructive: true },
+    ];
+  };
 
   return (
     <PageShell
       title="Work"
       icon={Briefcase}
-      maxWidth="7xl"
-      subtitle="Projects you've delivered and the people you delivered them for"
-      // The Projects tab has its own search, so the header's ⌘K icon would be a second magnifier.
+      maxWidth="5xl"
+      subtitle={stats.count > 0 ? `${stats.count} ${stats.count === 1 ? 'project' : 'projects'}${since ? ` since ${since}` : ''}` : undefined}
       hideSearch
-      // With no projects the Projects tab's empty state carries the one Add.
-      actions={logEmpty ? undefined : (
-        <Button variant="gradient" onClick={openAdd} disabled={missingTable}>
-          <Plus className="mr-2 h-4 w-4" />New project
-        </Button>
-      )}
-      mobileActions={logEmpty ? undefined : (
-        <Button variant="gradient" size="icon-sm" onClick={openAdd} disabled={missingTable} aria-label="New project">
-          <Plus className="h-4 w-4" />
-        </Button>
+      // With no projects the empty state carries the one Add.
+      actions={logEmpty || missingTable ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />New project</Button>}
+      mobileActions={logEmpty || missingTable ? undefined : (
+        <Button size="icon" onClick={openAdd} aria-label="New project"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6 inline-flex h-auto gap-1 rounded-lg bg-muted p-1">
-          <TabsTrigger
-            value="projects"
-            className="gap-2 rounded-md text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow"
-          >
-            <FolderOpen className="h-4 w-4 text-primary" />
-            Projects
-          </TabsTrigger>
-          {/* Placeholders for where this route is heading — see docs/BACKLOG.md */}
-          <TabsTrigger value="people" disabled className="gap-2 rounded-md text-muted-foreground opacity-45">
-            <Users className="h-4 w-4" />
+        <TabsList className="mb-6">
+          <TabsTrigger value="projects">Projects</TabsTrigger>
+          {/* Where this route is heading: see docs/BACKLOG.md. */}
+          <TabsTrigger value="people" disabled className="gap-2">
+            <Users className="h-4 w-4" aria-hidden />
             People
-            <span className="rounded-full border border-dashed border-border-strong px-1.5 py-px text-xs font-bold uppercase tracking-wider">
-              later
-            </span>
+            <span className="text-caption">(later)</span>
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="projects" className="space-y-6">
-          {missingTable ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-20 text-center">
-              <span className="mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-brand-soft">
-                <Database className="h-7 w-7 text-primary" />
-              </span>
-              <h3 className="text-lg font-semibold">Work tables not set up yet</h3>
-              <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                Run <code className="rounded bg-secondary/60 px-1.5 py-0.5 text-xs">supabase/migrations/23_work_projects.sql</code> in
-                the Supabase SQL editor, then reload this page.
-              </p>
-              <Button variant="outline" className="mt-5" onClick={() => void load()}>Retry</Button>
+          {stats.count > 0 && (
+            <div className="grid grid-cols-2 gap-3">
+              <StatTile
+                label="People helped"
+                value={stats.people}
+                hint={stats.teams > 0 ? `Across ${stats.teams} ${stats.teams === 1 ? 'team' : 'teams'}` : 'Everyone you logged'}
+              />
+              <StatTile
+                label={`Hours in ${formatMonth(currentMonth()).split(' ')[0]}`}
+                value={stats.hoursThisMonth}
+                hint={hoursNote}
+              />
             </div>
-          ) : (
-            <>
-              {/* Summary tiles */}
-              {stats.count > 0 && (
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <StatTile
-                    icon={FolderOpen} tint="text-primary" label="Projects logged"
-                    value={String(stats.count)}
-                    note={months.length > 0 ? `since ${formatMonth(months[months.length - 1])}` : undefined}
-                  />
-                  <StatTile
-                    icon={Users} tint="text-accent-2" label="People helped"
-                    value={String(stats.people)}
-                    note={stats.teams > 0 ? `across ${stats.teams} ${stats.teams === 1 ? 'team' : 'teams'}` : undefined}
-                  />
-                  <StatTile
-                    icon={TrendingUp} tint="text-success" label="Active now"
-                    value={String(stats.active)}
-                    note={stats.onHold > 0 ? `${stats.onHold} on hold` : undefined}
-                  />
-                  <StatTile
-                    icon={Clock} tint="text-warning" label={`Hours in ${formatMonth(currentMonth()).split(' ')[0]}`}
-                    value={String(stats.hoursThisMonth)}
-                    note={hoursNote}
-                  />
-                </div>
-              )}
+          )}
 
-              {/* Toolbar */}
-              {stats.count > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-[12rem] flex-1 sm:max-w-sm">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      className="pl-9"
-                      placeholder="Search projects or people…"
-                      aria-label="Search projects or people"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="inline-flex gap-0.5 rounded-[var(--radius-sm)] border border-border bg-muted p-0.5">
-                    {statusFilters.map((f) => (
-                      <button
-                        key={f.key}
-                        onClick={() => setStatus(f.key)}
-                        aria-pressed={status === f.key}
-                        className={cn(
-                          'whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors touch:min-h-[44px]',
-                          status === f.key
-                            ? 'bg-card text-foreground zen-shadow'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {f.label} <span className="tabular-nums opacity-60">{f.count}</span>
-                      </button>
-                    ))}
-                  </div>
-
+          {stats.count > 0 && (
+            <ListToolbar
+              search={search}
+              onSearch={setSearch}
+              searchLabel="Search projects and people"
+              pillsLabel="Filter by status"
+              pills={statusFilters.map((f) => (
+                <Pill key={f.key} active={status === f.key} onClick={() => setStatus(f.key)} count={f.count}>{f.label}</Pill>
+              ))}
+              trailing={(
+                <>
                   <Select value={month} onValueChange={setMonth}>
-                    <SelectTrigger className="w-auto min-w-[9rem]"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="min-w-0 flex-1 sm:w-40 sm:flex-none" aria-label="Month"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All months</SelectItem>
-                      {months.map((m) => (
-                        <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>
-                      ))}
+                      {months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}
                     </SelectContent>
                   </Select>
-
-                  {/* ml-auto only from sm up: on a phone this group wraps onto its
-                      own row, where being pushed right left an odd gap on the
-                      left. Full-width + justify-between reads as deliberate. */}
-                  <div className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto sm:justify-end">
-                    <Select value={sort} onValueChange={(v) => setSort(v as SortKey)}>
-                      <SelectTrigger className="w-auto min-w-[9rem]"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="newest">Newest first</SelectItem>
-                        <SelectItem value="longest">Longest duration</SelectItem>
-                        <SelectItem value="people">Most people</SelectItem>
-                        <SelectItem value="name">A–Z</SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    <div className="inline-flex gap-0.5 rounded-[var(--radius-sm)] border border-border bg-muted p-0.5">
-                      {([['grid', LayoutGrid, 'Card view'], ['list', Rows3, 'List view']] as const).map(
-                        ([mode, Icon, label]) => (
-                          <button
-                            key={mode}
-                            onClick={() => setViewMode(mode)}
-                            aria-pressed={view === mode}
-                            aria-label={label}
-                            className={cn(
-                              'grid h-7 w-8 place-items-center rounded-md transition-colors touch:h-[44px] touch:w-[44px]',
-                              view === mode
-                                ? 'bg-card text-foreground zen-shadow'
-                                : 'text-muted-foreground hover:text-foreground',
-                            )}
-                          >
-                            <Icon className="h-4 w-4" />
-                          </button>
-                        ),
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  <Select value={sort} onValueChange={(v) => setSort(v as SortKey)}>
+                    <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="newest">Newest first</SelectItem>
+                      <SelectItem value="longest">Longest first</SelectItem>
+                      <SelectItem value="people">Most people</SelectItem>
+                      <SelectItem value="name">A–Z</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
               )}
+            />
+          )}
 
-              {/* Grid / list / states */}
-              {loading ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="loading-shimmer h-44 rounded-[var(--radius-md)]" />
-                  ))}
-                </div>
-              ) : stats.count === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-20 text-center">
-                  <span className="mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-brand-soft">
-                    <Briefcase className="h-7 w-7 text-primary" />
-                  </span>
-                  <h3 className="text-lg font-semibold">Start your work log</h3>
-                  <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                    Every dashboard you rebuilt, script you wrote, deck you fixed — and who you did it for.
-                    Six months from now it's the only record that you did any of it.
-                  </p>
-                  <Button variant="gradient" className="mt-5" onClick={openAdd}>
-                    <Sparkles className="mr-2 h-4 w-4" />Log your first project
-                  </Button>
-                </div>
-              ) : filtered.length === 0 ? (
-                <div className="py-16 text-center">
-                  <p className="mb-4 text-sm text-muted-foreground">No projects match these filters.</p>
-                  <Button
-                    variant="outline"
-                    onClick={() => { setSearch(''); setStatus('all'); setMonth('all'); }}
-                  >
-                    Clear filters
-                  </Button>
-                </div>
-              ) : view === 'list' ? (
-                <ProjectTable projects={filtered} onEdit={openEdit} onDelete={setDeleteId} />
-              ) : (
-                <Stagger className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {filtered.map((project) => (
-                    <StaggerItem key={project.id}>
-                      <ProjectCard
-                        project={project}
-                        tags={tagsByProject[project.id] ?? []}
-                        onEdit={() => openEdit(project)}
-                        onDelete={() => setDeleteId(project.id)}
-                      />
-                    </StaggerItem>
-                  ))}
-                </Stagger>
-              )}
-            </>
+          {loading ? (
+            <ListSkeleton variant="rows" />
+          ) : missingTable ? (
+            <SetupNeeded what="Work" migration="23_work_projects.sql" onRetry={() => void refetch()} />
+          ) : isError ? (
+            <LoadError what="your work log" onRetry={() => void refetch()} />
+          ) : stats.count === 0 ? (
+            <EmptyState
+              icon={Briefcase}
+              title="No projects yet"
+              description="Log what you built or fixed, and who you did it for."
+              action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />New project</Button>}
+            />
+          ) : filtered.length === 0 ? (
+            <NoMatches noun="projects" onClear={clearFilters} />
+          ) : (
+            <ListRows label="Projects">
+              {filtered.map((p) => {
+                const meta = STATUS_META[p.status as WorkStatus] ?? STATUS_META.active;
+                return (
+                  <ListRow
+                    key={p.id}
+                    onOpen={() => openEdit(p)}
+                    title={p.name}
+                    meta={(
+                      <>
+                        {helpedLine(p)}
+                        {p.tags.length > 0 && (
+                          <span className="ml-2 hidden gap-1 align-middle md:inline-flex">
+                            {p.tags.slice(0, 3).map((t) => <TagBadge key={t.id} tag={t} size="sm" />)}
+                          </span>
+                        )}
+                      </>
+                    )}
+                    aside={(
+                      <>
+                        <span className="flex items-center justify-end gap-2 text-caption text-muted-foreground">
+                          <span className={cn('h-2 w-2 rounded-full', meta.dot)} aria-hidden />
+                          {meta.label}
+                        </span>
+                        <span className="mt-1 block text-caption tabular-nums text-muted-foreground">
+                          {formatMonth(p.month)}
+                          <span className="hidden sm:inline"> · {formatDuration(p)}</span>
+                        </span>
+                      </>
+                    )}
+                    actions={<RowMenu name={p.name} actions={menuFor(p)} />}
+                  />
+                );
+              })}
+            </ListRows>
           )}
         </TabsContent>
       </Tabs>
 
-      {/* Add / edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Edit project' : 'New project'}</DialogTitle>
-            <DialogDescription>Log something you built or fixed for someone.</DialogDescription>
-          </DialogHeader>
+          <form onSubmit={save} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>{editing ? 'Edit project' : 'New project'}</DialogTitle>
+              <DialogDescription>Something you built or fixed, and who it was for.</DialogDescription>
+            </DialogHeader>
 
-          <div className="grid gap-4 py-1">
-            <div className="grid gap-2">
-              <label className="text-sm font-medium" htmlFor="wp-name">Project name</label>
+            <div className="space-y-2">
+              <Label htmlFor="wp-name">Project name</Label>
               <Input
-                id="wp-name" autoFocus placeholder="e.g. Field-report automation for Veeva exports"
+                id="wp-name" autoFocus placeholder="Field-report automation for Veeva exports"
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Helped</label>
-              <PeopleInput
-                value={form.helped}
-                onChange={(helped) => { setForm((f) => ({ ...f, helped })); if (helped.length > 0) setPeopleError(null); }}
-                suggestions={people}
-              />
+            <div className="space-y-2">
+              <span id="wp-helped" className="text-label">Helped</span>
+              <div role="group" aria-labelledby="wp-helped">
+                <PeopleInput
+                  value={form.helped}
+                  onChange={(helped) => { setForm((f) => ({ ...f, helped })); if (helped.length > 0) setPeopleError(null); }}
+                  suggestions={people}
+                />
+              </div>
               {peopleError ? (
-                <p className="text-xs text-destructive">{peopleError}</p>
+                <p className="text-caption text-destructive">{peopleError}</p>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  Type a name and press Enter. Past names autocomplete, so spellings stay consistent.
-                </p>
+                <p className="text-caption text-muted-foreground">Type a name and press Enter. Past names autocomplete.</p>
               )}
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium" htmlFor="wp-desc">
-                What you did <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-              </label>
+            <div className="space-y-2">
+              <Label htmlFor="wp-desc">What you did <span className="text-muted-foreground">(optional)</span></Label>
               <Textarea
-                id="wp-desc" rows={3} placeholder="What the problem was and what you actually delivered…"
+                id="wp-desc" rows={3} placeholder="The problem, and what you delivered"
                 value={form.description}
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium" htmlFor="wp-month">Month</label>
+              <div className="space-y-2">
+                <Label htmlFor="wp-month">Month</Label>
                 <Input
                   id="wp-month" type="month" value={form.month}
                   onChange={(e) => setForm((f) => ({ ...f, month: e.target.value }))}
                 />
               </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium" htmlFor="wp-dur">
-                  Duration <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                </label>
+              <div className="space-y-2">
+                <Label htmlFor="wp-dur">Duration <span className="text-muted-foreground">(optional)</span></Label>
                 <div className="flex gap-2">
                   <Input
-                    id="wp-dur" inputMode="numeric" placeholder="3" className="w-20"
+                    id="wp-dur" inputMode="numeric" placeholder="3" className="w-20 tabular-nums"
                     value={form.duration_value}
                     onChange={(e) => setForm((f) => ({ ...f, duration_value: e.target.value }))}
                   />
@@ -626,7 +478,7 @@ const Work = () => {
                     value={form.duration_unit}
                     onValueChange={(v) => setForm((f) => ({ ...f, duration_unit: v as DurationUnit }))}
                   >
-                    <SelectTrigger className="flex-1"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="flex-1" aria-label="Duration unit"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {DURATION_UNITS.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
                     </SelectContent>
@@ -636,12 +488,10 @@ const Work = () => {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium" htmlFor="wp-team">
-                  Team or dept <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                </label>
+              <div className="space-y-2">
+                <Label htmlFor="wp-team">Team or department <span className="text-muted-foreground">(optional)</span></Label>
                 <Input
-                  id="wp-team" list="wp-teams" placeholder="e.g. Field Ops"
+                  id="wp-team" list="wp-teams" placeholder="Field Ops"
                   value={form.team}
                   onChange={(e) => setForm((f) => ({ ...f, team: e.target.value }))}
                 />
@@ -649,85 +499,59 @@ const Work = () => {
                   {teams.map((t) => <option key={t} value={t} />)}
                 </datalist>
               </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium" htmlFor="wp-hours">
-                  Effort in hours <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-                </label>
+              <div className="space-y-2">
+                <Label htmlFor="wp-hours">Hours <span className="text-muted-foreground">(optional)</span></Label>
                 <Input
-                  id="wp-hours" inputMode="decimal" placeholder="e.g. 26"
+                  id="wp-hours" inputMode="decimal" placeholder="26" className="tabular-nums"
                   value={form.hours}
                   onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))}
                 />
               </div>
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Status</label>
-              <div className="inline-flex w-fit gap-0.5 rounded-[var(--radius-sm)] border border-border bg-muted p-0.5">
-                {STATUS_ORDER.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, status: s }))}
-                    aria-pressed={form.status === s}
-                    className={cn(
-                      'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                      form.status === s
-                        ? 'bg-card text-foreground zen-shadow'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {STATUS_META[s].label}
-                  </button>
-                ))}
-              </div>
+            <div className="space-y-2">
+              <span id="wp-status" className="text-label">Status</span>
+              <Segmented<WorkStatus>
+                aria-labelledby="wp-status"
+                value={form.status}
+                onChange={(v) => setForm((f) => ({ ...f, status: v }))}
+                options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_META[s].label }))}
+                className="flex w-full sm:w-auto"
+              />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium" htmlFor="wp-link">
-                Link <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-              </label>
+            <div className="space-y-2">
+              <Label htmlFor="wp-link">Link <span className="text-muted-foreground">(optional)</span></Label>
               <Input
-                id="wp-link" type="url" placeholder="The deck, repo, or ticket…"
+                id="wp-link" inputMode="url" placeholder="The deck, repo or ticket"
                 value={form.link}
                 onChange={(e) => setForm((f) => ({ ...f, link: e.target.value }))}
               />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">
-                Tags <span className="text-xs font-normal text-muted-foreground">(optional)</span>
-              </label>
-              <CompactTagSelector selectedTags={formTags} availableTags={allTags} onChange={setFormTags} />
+            <div className="space-y-2">
+              <span id="wp-tags" className="text-label">Tags <span className="text-muted-foreground">(optional)</span></span>
+              <div role="group" aria-labelledby="wp-tags">
+                <CompactTagSelector selectedTags={formTags} availableTags={allTags} onChange={setFormTags} />
+              </div>
             </div>
-          </div>
 
-          <DialogFooter className={cn('mt-1 border-t border-border pt-4', editing && 'sm:justify-between')}>
-            {editing && (
-              <Button
-                variant="ghost"
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => { setDialogOpen(false); setDeleteId(editing.id); }}
-              >
-                <Trash2 className="mr-1.5 h-4 w-4" /> Delete
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={saving || !canSubmit(form)}>
+                {saving ? 'Saving…' : editing ? 'Save' : 'Add project'}
               </Button>
-            )}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:gap-2">
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button variant="gradient" onClick={save} disabled={saving || !canSubmit(form)}>
-                {saving ? 'Saving…' : editing ? 'Save' : 'Save project'}
-              </Button>
-            </div>
-          </DialogFooter>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
       <ConfirmDialog
         open={deleteId !== null}
         onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title="Remove this project?"
-        description={`This permanently deletes ${quoted(projects.find((p) => p.id === deleteId)?.name, 'the project')} and its tag links.`}
-        confirmText="Delete"
+        title={`Delete ${quoted(projects.find((p) => p.id === deleteId)?.name, 'this project')}?`}
+        description="The project and its tag links are removed for good."
+        confirmText="Delete project"
         onConfirm={confirmDelete}
       />
     </PageShell>

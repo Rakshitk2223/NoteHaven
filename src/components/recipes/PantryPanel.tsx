@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 interface PantryPanelProps {
   chips: string[];
@@ -33,63 +33,58 @@ export function PantryPanel({ chips, onChange, matchCount }: PantryPanelProps) {
   };
 
   return (
-    <div className="zen-card space-y-3 rounded-2xl p-4">
+    <section aria-labelledby="pantry-title" className="space-y-3 rounded-md border border-border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex items-center gap-1.5 text-sm font-semibold">
-          <Sparkles className="h-4 w-4 text-primary" /> What can I make?
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Add the ingredients you have — recipes are ranked by what you can cook.
-        </p>
+        <h2 id="pantry-title" className="text-sm font-semibold">What can I make?</h2>
+        <p className="text-caption text-muted-foreground">Add what you have; recipes are ranked by how much of each you can cook.</p>
         {chips.length > 0 && (
-          <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs text-muted-foreground" onClick={() => onChange([])}>
-            Clear all
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onChange([])}>
+            Clear ingredients
           </Button>
         )}
       </div>
 
-      <div className="flex gap-2">
-        <Input
-          placeholder="e.g. chicken, garlic, rice — Enter to add"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ',') {
-              e.preventDefault();
-              commit(input);
-            } else if (e.key === 'Backspace' && !input && chips.length > 0) {
-              onChange(chips.slice(0, -1));
-            }
-          }}
-          onBlur={() => { if (input.trim()) commit(input); }}
-        />
-      </div>
+      <Input
+        aria-label="Ingredients you have"
+        placeholder="Chicken, garlic, rice (Enter to add)"
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault();
+            commit(input);
+          } else if (e.key === 'Backspace' && !input && chips.length > 0) {
+            onChange(chips.slice(0, -1));
+          }
+        }}
+        onBlur={() => { if (input.trim()) commit(input); }}
+      />
 
       {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {chips.map((chip) => (
             <span
               key={chip}
-              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/15 py-1 pl-2.5 pr-1 text-sm"
+              className="inline-flex h-[32px] items-center gap-1 rounded-sm border border-border-strong bg-secondary pl-3 pr-1 text-sm"
             >
               {chip}
               <button
                 type="button"
                 aria-label={`Remove ${chip}`}
                 onClick={() => onChange(chips.filter((c) => c !== chip))}
-                className="grid h-5 w-5 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-primary/20 hover:text-foreground"
+                className="relative grid h-6 w-6 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground after:absolute after:-inset-[10px] after:content-['']"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3 w-3" aria-hidden />
               </button>
             </span>
           ))}
           {typeof matchCount === 'number' && (
-            <span className="ml-1 text-xs text-muted-foreground">
+            <span className="text-caption text-muted-foreground">
               {matchCount} {matchCount === 1 ? 'recipe matches' : 'recipes match'}
             </span>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -3,6 +3,10 @@ import { useParams } from 'react-router-dom';
 import DOMPurify from 'dompurify';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/components/ui/use-toast';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ListPage';
+import { Link2Off } from 'lucide-react';
 
 // The owner writes with Tiptap (StarterKit + Underline). Sanitising with the
 // list-preview allowlist stripped <s> and <hr>, so a recipient's first keystroke
@@ -27,6 +31,17 @@ const sanitizeNoteHtml = (html: string) =>
 // The share id is the secret; the tables themselves are owner-only, so a
 // recipient can no longer enumerate shares or read notes they weren't given.
 
+// The note's own formatting. `prose` did nothing (the typography plugin isn't loaded),
+// so lists lost their bullets and headings their size; these are written out instead.
+const NOTE_BODY = [
+  'text-[16px] leading-relaxed text-foreground md:text-[15px]',
+  '[&_p]:mb-3 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:mb-1',
+  '[&_h1]:mb-3 [&_h1]:text-h1 [&_h2]:mb-2 [&_h2]:text-h2 [&_h3]:mb-2 [&_h3]:font-semibold',
+  '[&_blockquote]:mb-3 [&_blockquote]:border-l-2 [&_blockquote]:border-border-strong [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground',
+  '[&_code]:rounded-sm [&_code]:bg-secondary [&_code]:px-1 [&_pre]:mb-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-secondary [&_pre]:p-3',
+  '[&_hr]:my-6 [&_hr]:border-border',
+].join(' ');
+
 interface SharedNoteRow {
   id: number;
   title: string | null;
@@ -41,6 +56,8 @@ const SharedNote = () => {
   const [note, setNote] = useState<SharedNoteRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // 'missing' = the link is invalid or was turned off; 'failed' = couldn't reach the server.
+  const [loadProblem, setLoadProblem] = useState<'missing' | 'failed' | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLDivElement | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,18 +78,16 @@ const SharedNote = () => {
         if (error) throw error;
 
         const row = (data as SharedNoteRow[] | null)?.[0];
-        if (!row) throw new Error('This share link is no longer valid.');
-
-        setNote(row);
-      } catch (e) {
-        const message = e instanceof Error ? e.message : 'Unable to load shared note';
-        toast({ title: 'Error', description: message, variant: 'destructive' });
+        setNote(row ?? null);
+        setLoadProblem(row ? null : 'missing');
+      } catch {
+        setLoadProblem('failed');
       } finally {
         setLoading(false);
       }
     };
     load();
-  }, [shareId, toast]);
+  }, [shareId]);
 
   // Populate the editable DOM once per loaded note, after React has committed the
   // note view. The old requestAnimationFrame could fire while the loading view
@@ -100,14 +115,14 @@ const SharedNote = () => {
       // while this tab was open.
       if (data === 0) {
         toast({
-          title: 'Not saved',
+          title: 'Change not saved',
           description: 'This link is now read-only. Ask the owner for edit access.',
           variant: 'destructive',
         });
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'Could not save change';
-      toast({ title: 'Save failed', description: message, variant: 'destructive' });
+      const message = e instanceof Error ? e.message : 'Check your connection and keep typing; it retries on the next change.';
+      toast({ title: "Couldn't save your change", description: message, variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -198,40 +213,64 @@ const SharedNote = () => {
     scheduleSave('content', html);
   };
 
+  // A stranger can reach this page: it stands alone (no app chrome) and says plainly what it is.
   if (loading) {
-    return <div className="p-8 text-center text-muted-foreground">Loading shared note...</div>;
+    return (
+      <main className="mx-auto min-h-screen max-w-3xl space-y-4 p-4 sm:p-6" aria-busy="true">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-8 w-2/3" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-5/6" />
+        <Skeleton className="h-4 w-4/6" />
+      </main>
+    );
   }
   if (!note) {
-    return <div className="p-8 text-center text-destructive">Shared note not found.</div>;
+    return (
+      <main className="mx-auto grid min-h-screen max-w-3xl place-items-center p-4 sm:p-6">
+        {loadProblem === 'failed' ? (
+          <div className="w-full"><LoadError what="this note" onRetry={() => window.location.reload()} /></div>
+        ) : (
+          <EmptyState
+            icon={Link2Off}
+            title="This link doesn't open a note"
+            description="It may have been typed wrong, or its owner turned sharing off."
+          />
+        )}
+      </main>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-background p-4 sm:p-6 max-w-4xl mx-auto">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-xl font-semibold">Shared Note</h1>
-        {saving && <span className="text-xs text-muted-foreground">Saving…</span>}
+    <main className="mx-auto min-h-screen max-w-3xl p-4 sm:p-6">
+      <div className="mb-6 flex items-center justify-between gap-4 border-b border-border pb-4">
+        <p className="text-label text-muted-foreground">Shared note</p>
+        <p className="text-caption text-muted-foreground" aria-live="polite">
+          {!allowEdit ? 'Read only' : saving ? 'Saving…' : 'Changes save as you type'}
+        </p>
       </div>
       <div
         ref={titleRef}
+        role="heading"
+        aria-level={1}
         contentEditable={allowEdit}
         suppressContentEditableWarning
         onInput={allowEdit ? handleTitleInput : undefined}
         onKeyDown={allowEdit ? handleTitleKeyDown : undefined}
-        className={`text-2xl sm:text-3xl font-bold mb-4 focus:outline-none ${allowEdit ? 'border-b border-transparent focus:border-border' : ''}`}
-        aria-label="Note title"
+        className={`mb-4 text-h1 text-foreground focus-visible:outline-none ${allowEdit ? 'rounded-sm focus-visible:ring-2 focus-visible:ring-ring' : ''}`}
+        aria-label={allowEdit ? 'Note title' : undefined}
       />
       <div
         ref={contentRef}
         contentEditable={allowEdit}
         suppressContentEditableWarning
         onInput={allowEdit ? handleContentInput : undefined}
-        className={`prose dark:prose-invert max-w-none min-h-[50vh] focus:outline-none ${allowEdit ? 'border border-transparent focus:border-border rounded-md p-3' : ''}`}
+        className={`${NOTE_BODY} min-h-[50vh] focus-visible:outline-none ${allowEdit ? '-mx-3 rounded-md p-3 focus-visible:ring-2 focus-visible:ring-ring' : ''}`}
         aria-label="Note content"
+        role={allowEdit ? 'textbox' : undefined}
+        aria-multiline={allowEdit || undefined}
       />
-      {!allowEdit && (
-        <div className="mt-6 text-sm text-muted-foreground">Read-only share. Owner disabled editing.</div>
-      )}
-    </div>
+    </main>
   );
 };
 

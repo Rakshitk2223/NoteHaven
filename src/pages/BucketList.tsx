@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import type { LucideIcon } from 'lucide-react';
+import {
+  Compass, Plus, Trash2, Check, Wand2, Pencil, Plane, Mountain, Target, Ticket, HeartPulse,
+  Briefcase, Heart, PiggyBank, Star,
+} from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
+import { DatePicker } from '@/components/ui/DatePicker';
+import { EmptyState } from '@/components/ui/empty-state';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
@@ -12,21 +20,29 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Stagger, StaggerItem } from '@/components/ui/motion';
-import { filterPill } from '@/components/ui/filter-pill';
-import { cn } from '@/lib/utils';
-import { formatDateForDisplay } from '@/lib/date-utils';
+import { Segmented } from '@/components/settings/primitives';
 import {
-  Compass, Plus, Trash2, Check, RotateCcw, Wand2, Calendar, Sparkles, Search,
-} from 'lucide-react';
+  ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
+} from '@/components/ListPage';
+import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { cn } from '@/lib/utils';
+import { formatDateForDisplay, dateToYMD, parseYMD } from '@/lib/date-utils';
 import {
   fetchBucketItems, createBucketItem, updateBucketItem, deleteBucketItem,
   setBucketStatus, suggestImage,
   BUCKET_CATEGORIES, CATEGORY_ORDER, STATUS_META, STATUS_ORDER,
-  categoryMeta,
   type BucketItem, type BucketDraft, type BucketStatus,
 } from '@/lib/bucket-list';
 import { quoted } from '@/components/confirm-copy';
+
+const BUCKET_KEY = ['bucket', 'list'];
+
+/** The picture-less card shows its category's icon (emoji are content, not chrome). */
+const CATEGORY_ICON: Record<string, LucideIcon> = {
+  Travel: Plane, Adventure: Mountain, Skills: Target, Experiences: Ticket, Health: HeartPulse,
+  Career: Briefcase, Relationships: Heart, Finance: PiggyBank, Other: Star,
+};
+const categoryIcon = (c: string) => CATEGORY_ICON[c] ?? Star;
 
 const emptyDraft = (): BucketDraft => ({
   title: '', description: '', category: 'Adventure', status: 'dreaming', image_url: '', target_date: '',
@@ -41,123 +57,11 @@ const itemToDraft = (i: BucketItem): BucketDraft => ({
   target_date: i.target_date ?? '',
 });
 
-// --- Progress ring -----------------------------------------------------------
-function ProgressRing({ done, total }: { done: number; total: number }) {
-  const pct = total > 0 ? done / total : 0;
-  const r = 30;
-  const c = 2 * Math.PI * r;
-  return (
-    <div className="relative grid h-[78px] w-[78px] flex-shrink-0 place-items-center">
-      <svg className="h-full w-full -rotate-90" viewBox="0 0 78 78">
-        <circle cx="39" cy="39" r={r} fill="none" stroke="hsl(var(--border))" strokeWidth="7" />
-        <circle
-          cx="39" cy="39" r={r} fill="none" stroke="url(#bl-grad)" strokeWidth="7" strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={c * (1 - pct)} className="transition-all duration-700"
-        />
-        <defs>
-          <linearGradient id="bl-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="hsl(var(--primary))" />
-            <stop offset="100%" stopColor="hsl(var(--accent-2))" />
-          </linearGradient>
-        </defs>
-      </svg>
-      <span className="absolute text-sm font-bold tabular-nums">{Math.round(pct * 100)}%</span>
-    </div>
-  );
-}
-
-// --- Card --------------------------------------------------------------------
-function BucketCard({
-  item, onOpen, onToggleAchieved, onDelete,
-}: {
-  item: BucketItem;
-  onOpen: () => void;
-  onToggleAchieved: () => void;
-  onDelete: () => void;
-}) {
-  const cat = categoryMeta(item.category);
-  const st = STATUS_META[item.status as BucketStatus] ?? STATUS_META.dreaming;
-  const achieved = item.status === 'achieved';
-  // Openverse images are hot-linked; a dead link (or the office proxy) falls back to the category tile.
-  const [imgFailed, setImgFailed] = useState(false);
-
-  return (
-    <div
-      onClick={onOpen}
-      className={cn(
-        'group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-card/60 transition-all duration-300 hover:-translate-y-1',
-        achieved ? 'border-success/40 shadow-[0_0_24px_-8px_hsl(var(--success)/0.5)]' : 'border-border hover:border-primary/40 hover:shadow-glow',
-      )}
-    >
-      {/* Hero */}
-      <div className="relative h-40 overflow-hidden">
-        {item.image_url && !imgFailed ? (
-          <img
-            src={item.image_url} alt="" loading="lazy" onError={() => setImgFailed(true)}
-            className={cn('h-full w-full object-cover transition-transform duration-500 group-hover:scale-105', achieved && 'saturate-[1.1]')}
-          />
-        ) : (
-          <div className={cn('flex h-full w-full items-center justify-center bg-gradient-to-br', cat.gradient)}>
-            <span className="text-5xl drop-shadow-lg">{cat.emoji}</span>
-          </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-
-        {/* Status chip */}
-        <span className={cn(
-          'absolute left-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-medium backdrop-blur-sm',
-          st.cls,
-        )}>
-          <span>{st.emoji}</span>{st.label}
-        </span>
-
-        {achieved && (
-          <span className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-full bg-success text-success-foreground shadow-glow">
-            <Check className="h-4 w-4" strokeWidth={3} />
-          </span>
-        )}
-
-        {/* Actions — hover-revealed on desktop, always visible on touch (an invisible-but-tappable
-            Delete here used to intercept card taps on iPhone/iPad) */}
-        <div className="absolute bottom-2 right-2 flex translate-y-2 items-center gap-1 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100">
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleAchieved(); }}
-            title={achieved ? 'Mark as not done' : 'Mark achieved'}
-            className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-success hover:text-success-foreground"
-          >
-            {achieved ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            title="Delete" className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-destructive"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Body */}
-      <div className="flex flex-1 flex-col gap-2 p-3.5">
-        <h3 className={cn('font-semibold leading-snug line-clamp-2', achieved && 'text-success')}>{item.title}</h3>
-        {item.description && <p className="line-clamp-2 text-xs text-muted-foreground">{item.description}</p>}
-        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs">
-          <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-muted-foreground">{cat.emoji} {cat.label}</span>
-          {achieved && item.achieved_at ? (
-            <span className="flex items-center gap-1 text-success"><Check className="h-3 w-3" /> {formatDateForDisplay(item.achieved_at)}</span>
-          ) : item.target_date ? (
-            <span className="flex items-center gap-1 text-muted-foreground"><Calendar className="h-3 w-3" /> {formatDateForDisplay(item.target_date)}</span>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// --- Page --------------------------------------------------------------------
 const BucketList = () => {
   const { toast } = useToast();
-  const [items, setItems] = useState<BucketItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const qc = useQueryClient();
+  const { data: items, setData: setItems, isPending: loading, isError, refetch } = useListQuery<BucketItem>(BUCKET_KEY, fetchBucketItems);
+
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | BucketStatus>('all');
@@ -169,27 +73,16 @@ const BucketList = () => {
   const [fetchingImg, setFetchingImg] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
-  useEffect(() => { void load(); }, []);
-
-  const load = async () => {
-    try {
-      setLoading(true);
-      setItems(await fetchBucketItems());
-    } catch (e) {
-      toast({ title: 'Could not load bucket list', description: e instanceof Error ? e.message : 'Did you run migration 16?', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const total = items.length;
-  const achievedCount = items.filter((i) => i.status === 'achieved').length;
+  const statusCount = (s: BucketStatus) => items.filter((i) => i.status === s).length;
+  const lived = statusCount('achieved');
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { all: items.length };
+  const catCounts = useMemo(() => {
+    const c: Record<string, number> = {};
     for (const i of items) c[i.category] = (c[i.category] ?? 0) + 1;
     return c;
   }, [items]);
+  const activeCats = CATEGORY_ORDER.filter((c) => catCounts[c]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -201,33 +94,31 @@ const BucketList = () => {
     });
   }, [items, search, filterCat, filterStatus]);
 
-  // Categories that actually have items (for the filter rail).
-  const activeCats = useMemo(() => CATEGORY_ORDER.filter((c) => counts[c]), [counts]);
+  const clearFilters = () => { setSearch(''); setFilterCat('all'); setFilterStatus('all'); };
 
   const openAdd = () => { setEditing(null); setDraft(emptyDraft()); setDialogOpen(true); };
   const openEdit = (item: BucketItem) => { setEditing(item); setDraft(itemToDraft(item)); setDialogOpen(true); };
 
   const autoImage = async () => {
     const q = draft.title.trim();
-    if (!q) { toast({ title: 'Add a title first', description: 'I fetch a photo based on the title.' }); return; }
+    if (!q) { toast({ title: 'Add a title first', description: 'The photo is found from the title.' }); return; }
     setFetchingImg(true);
     try {
       const url = await suggestImage(q);
-      if (url) { setDraft((d) => ({ ...d, image_url: url })); toast({ title: 'Image found ✨' }); }
-      else toast({ title: 'No image found', description: 'Try a simpler phrase, or paste a URL.', variant: 'destructive' });
+      if (url) setDraft((d) => ({ ...d, image_url: url }));
+      else toast({ title: 'No photo found', description: 'Try a simpler title, or paste a URL.', variant: 'destructive' });
     } finally {
       setFetchingImg(false);
     }
   };
 
-  const save = async () => {
-    if (!draft.title.trim()) return;
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!draft.title.trim() || saving) return;
     setSaving(true);
     try {
-      // Auto-fetch a hero image on first save if none was chosen (best-effort).
-      // Time-boxed hard: this sits between the user pressing Save and the row
-      // being written, and Openverse is a free public API that can be slow.
-      // Missing the image is fine — the card falls back to its category gradient.
+      // Best-effort photo on save when none was chosen, time-boxed: Openverse is a free
+      // public API and this sits between Save and the row being written.
       let d = draft;
       if (!d.image_url.trim()) {
         const url = await suggestImage(d.title, 3000);
@@ -236,265 +127,235 @@ const BucketList = () => {
       if (editing) {
         const updated = await updateBucketItem(editing.id, d, editing);
         setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-        toast({ title: 'Updated' });
       } else {
         const created = await createBucketItem(d);
         setItems((prev) => [created, ...prev]);
-        toast({ title: 'Added to your bucket list 🎯' });
       }
       setDialogOpen(false);
-    } catch (e) {
-      toast({ title: 'Save failed', description: e instanceof Error ? e.message : 'Try again', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleAchieved = async (item: BucketItem) => {
+  const toggleLived = async (item: BucketItem) => {
     const next: BucketStatus = item.status === 'achieved' ? 'dreaming' : 'achieved';
+    const achieved_at = next === 'achieved' ? (item.achieved_at ?? dateToYMD(new Date())) : null;
     try {
-      const updated = await setBucketStatus(item, next);
-      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-      if (next === 'achieved') toast({ title: 'Lived it! 🎉', description: item.title });
+      await optimistic<BucketItem>(qc, BUCKET_KEY,
+        (rows) => rows.map((i) => (i.id === item.id ? { ...i, status: next, achieved_at } : i)),
+        () => setBucketStatus(item, next));
     } catch {
-      toast({ title: 'Could not update', variant: 'destructive' });
+      toast({ title: "Couldn't update", description: 'Check your connection and try again.', variant: 'destructive' });
     }
   };
 
   const confirmDelete = async () => {
     if (deleteId == null) return;
+    const id = deleteId;
+    setDeleteId(null);
     try {
-      await deleteBucketItem(deleteId);
-      setItems((prev) => prev.filter((i) => i.id !== deleteId));
-      toast({ title: 'Removed' });
+      await optimistic<BucketItem>(qc, BUCKET_KEY, (rows) => rows.filter((i) => i.id !== id), () => deleteBucketItem(id));
+      toast({ title: 'Deleted' });
     } catch {
-      toast({ title: 'Delete failed', variant: 'destructive' });
-    } finally {
-      setDeleteId(null);
+      toast({ title: "Couldn't delete", description: 'Check your connection and try again.', variant: 'destructive' });
     }
   };
 
-  const pill = filterPill;
-
-  // Shown in the desktop header and, via mobileToolbar, on phones (audit F-X08).
-  const searchBox = (
-    <div className="relative">
-      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-      <Input placeholder="Search dreams…" aria-label="Search dreams" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" />
-    </div>
-  );
-
-  const listEmpty = !loading && total === 0;
+  const listEmpty = !loading && !isError && total === 0;
+  const DraftIcon = categoryIcon(draft.category);
 
   return (
     <PageShell
       title="Bucket List"
       icon={Compass}
-      subtitle={total > 0 ? `${achievedCount} of ${total} lived` : undefined}
-      // The page has its own search, so the header's ⌘K icon would be a second magnifier.
+      subtitle={total > 0 ? `${lived} of ${total} lived` : undefined}
       hideSearch
-      // An empty list's empty state carries the one Add (and there's nothing to search).
-      actions={listEmpty ? undefined : (
-        <>
-          <div className="w-56">{searchBox}</div>
-          <Button variant="gradient" onClick={openAdd}><Plus className="mr-2 h-4 w-4" />Add Dream</Button>
-        </>
+      // An empty list's empty state carries the one Add.
+      actions={listEmpty ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add dream</Button>}
+      mobileActions={listEmpty ? undefined : (
+        <Button size="icon" onClick={openAdd} aria-label="Add dream"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
-      mobileToolbar={listEmpty ? undefined : searchBox}
-      mobileActions={listEmpty ? undefined : <Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add dream"><Plus className="h-4 w-4" /></Button>}
     >
       <div className="space-y-6">
-        {/* Progress hero */}
         {total > 0 && (
-          <div className="aurora-card flex items-center gap-4 p-4 sm:p-5">
-            <ProgressRing done={achievedCount} total={total} />
-            <div className="min-w-0">
-              <p className="text-lg font-semibold">
-                {achievedCount === total ? 'Every dream lived 🎉' : `${total - achievedCount} ${total - achievedCount === 1 ? 'dream' : 'dreams'} to go`}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {achievedCount} achieved · {items.filter((i) => i.status === 'planned').length} planned · {items.filter((i) => i.status === 'dreaming').length} dreaming
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Filters */}
-        {total > 0 && (
-          <div className="space-y-3">
-            {/* Status segmented */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setFilterStatus('all')} className={pill(filterStatus === 'all')}>All</button>
-              {STATUS_ORDER.map((s) => (
-                <button key={s} onClick={() => setFilterStatus(s)} className={pill(filterStatus === s)}>
-                  {STATUS_META[s].emoji} {STATUS_META[s].label}
-                </button>
-              ))}
-            </div>
-            {/* Category rail */}
-            {activeCats.length > 1 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button onClick={() => setFilterCat('all')} className={pill(filterCat === 'all')}>
-                  All categories <span className="ml-1 opacity-70">{counts.all}</span>
-                </button>
-                {activeCats.map((c) => (
-                  <button key={c} onClick={() => setFilterCat(c)} className={pill(filterCat === c)}>
-                    {BUCKET_CATEGORIES[c].emoji} {BUCKET_CATEGORIES[c].label} <span className="ml-1 opacity-70">{counts[c]}</span>
-                  </button>
+          <ListToolbar
+            search={search}
+            onSearch={setSearch}
+            searchLabel="Search dreams"
+            pillsLabel="Filter by status"
+            pills={(
+              <>
+                <Pill active={filterStatus === 'all'} onClick={() => setFilterStatus('all')} count={total}>All</Pill>
+                {STATUS_ORDER.map((s) => (
+                  <Pill key={s} active={filterStatus === s} onClick={() => setFilterStatus(s)} count={statusCount(s)}>
+                    {STATUS_META[s].label}
+                  </Pill>
                 ))}
-              </div>
+              </>
             )}
-          </div>
+            trailing={activeCats.length > 1 ? (
+              <Select value={filterCat} onValueChange={setFilterCat}>
+                <SelectTrigger className="w-full sm:w-48" aria-label="Category"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All categories</SelectItem>
+                  {activeCats.map((c) => (
+                    <SelectItem key={c} value={c}>{BUCKET_CATEGORIES[c].label} ({catCounts[c]})</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : undefined}
+          />
         )}
 
-        {/* Grid / states */}
         {loading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="loading-shimmer h-64 rounded-2xl" />
-            ))}
-          </div>
+          <ListSkeleton variant="cards" count={8} />
+        ) : isError ? (
+          <LoadError what="your bucket list" onRetry={() => void refetch()} />
         ) : total === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-20 text-center">
-            <span className="mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-brand-soft text-3xl">🎯</span>
-            <h3 className="text-lg font-semibold">Start your bucket list</h3>
-            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-              Skydiving, surfing, visiting Japan… capture every dream before it slips your mind. Each one gets its own photo.
-            </p>
-            <Button variant="gradient" className="mt-5" onClick={openAdd}><Sparkles className="mr-2 h-4 w-4" />Add your first dream</Button>
-          </div>
+          <EmptyState
+            icon={Compass}
+            title="No dreams yet"
+            description="Places to see, things to learn, moments to have. Each one gets a photo."
+            action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add dream</Button>}
+          />
         ) : filtered.length === 0 ? (
-          <div className="py-16 text-center">
-            <p className="mb-4 text-sm text-muted-foreground">No dreams match these filters.</p>
-            <Button
-              variant="outline"
-              onClick={() => { setSearch(''); setFilterCat('all'); setFilterStatus('all'); }}
-            >
-              Clear filters
-            </Button>
-          </div>
+          <NoMatches noun="dreams" onClear={clearFilters} />
         ) : (
-          <Stagger className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-            {filtered.map((item) => (
-              <StaggerItem key={item.id}>
-                <BucketCard
-                  item={item}
+          <PictureGrid>
+            {filtered.map((item) => {
+              const isLived = item.status === 'achieved';
+              const when = isLived && item.achieved_at
+                ? `Lived ${formatDateForDisplay(item.achieved_at)}`
+                : item.target_date ? `By ${formatDateForDisplay(item.target_date)}` : STATUS_META[item.status as BucketStatus]?.label;
+              return (
+                <PictureCard
+                  key={item.id}
+                  image={item.image_url}
+                  fallbackIcon={categoryIcon(item.category)}
+                  title={item.title}
                   onOpen={() => openEdit(item)}
-                  onToggleAchieved={() => toggleAchieved(item)}
-                  onDelete={() => setDeleteId(item.id)}
-                />
-              </StaggerItem>
-            ))}
-          </Stagger>
+                  corner={(
+                    <CornerToggle
+                      pressed={isLived}
+                      onClick={() => toggleLived(item)}
+                      label={isLived ? `Mark “${item.title}” not lived` : `Mark “${item.title}” lived`}
+                    >
+                      <Check className={cn('h-4 w-4', isLived ? 'text-success' : 'text-muted-foreground')} strokeWidth={isLived ? 3 : 2} aria-hidden />
+                    </CornerToggle>
+                  )}
+                  menu={(
+                    <RowMenu
+                      name={item.title}
+                      actions={[
+                        { label: 'Edit', icon: Pencil, onSelect: () => openEdit(item) },
+                        { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(item.id), destructive: true },
+                      ]}
+                    />
+                  )}
+                >
+                  <p className={cn('truncate text-caption', isLived ? 'text-success' : 'text-muted-foreground')}>{when}</p>
+                  <p className="truncate text-caption text-muted-foreground">{BUCKET_CATEGORIES[item.category]?.label ?? item.category}</p>
+                </PictureCard>
+              );
+            })}
+          </PictureGrid>
         )}
       </div>
 
-      {/* Add / edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Edit dream' : 'Add a dream'}</DialogTitle>
-            <DialogDescription>What do you want to do, see, or become?</DialogDescription>
-          </DialogHeader>
+          <form onSubmit={save} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>{editing ? 'Edit dream' : 'Add dream'}</DialogTitle>
+              <DialogDescription>Something to do, see or become.</DialogDescription>
+            </DialogHeader>
 
-          <div className="grid gap-4 py-1">
-            {/* Image preview */}
-            <div className="relative h-36 overflow-hidden rounded-xl border border-border">
+            <div className="relative h-36 overflow-hidden rounded-md border border-border bg-secondary">
               {draft.image_url ? (
                 <img src={draft.image_url} alt="" className="h-full w-full object-cover" />
               ) : (
-                <div className={cn('flex h-full w-full items-center justify-center bg-gradient-to-br', categoryMeta(draft.category).gradient)}>
-                  <span className="text-4xl">{categoryMeta(draft.category).emoji}</span>
+                <div className="grid h-full w-full place-items-center text-muted-foreground">
+                  <DraftIcon className="h-8 w-8" aria-hidden />
                 </div>
               )}
-              <Button
-                type="button" size="sm" variant="secondary"
-                className="absolute bottom-2 right-2 h-8" onClick={autoImage} disabled={fetchingImg}
-              >
-                <Wand2 className={cn('mr-1.5 h-3.5 w-3.5', fetchingImg && 'animate-pulse')} />
-                {fetchingImg ? 'Finding…' : 'Auto image'}
+              <Button type="button" size="sm" variant="outline" className="absolute bottom-2 right-2 bg-background/70 backdrop-blur" onClick={autoImage} disabled={fetchingImg}>
+                <Wand2 className="h-4 w-4" aria-hidden />
+                {fetchingImg ? 'Finding…' : 'Find a photo'}
               </Button>
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Title</label>
-              <Input
-                autoFocus placeholder="e.g. Go skydiving" value={draft.title}
-                onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-                onKeyDown={(e) => { if (e.key === 'Enter' && draft.title.trim()) save(); }}
+            <div className="space-y-2">
+              <Label htmlFor="bl-title">Title</Label>
+              <Input id="bl-title" autoFocus placeholder="Go skydiving" value={draft.title}
+                onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
+            </div>
+
+            <div className="space-y-2">
+              <span id="bl-status" className="text-label">Status</span>
+              <Segmented<BucketStatus>
+                aria-labelledby="bl-status"
+                value={draft.status}
+                onChange={(v) => setDraft((d) => ({ ...d, status: v }))}
+                options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_META[s].label }))}
+                className="flex w-full"
               />
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Category</label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="bl-category">Category</Label>
                 <Select value={draft.category} onValueChange={(v) => setDraft((d) => ({ ...d, category: v }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="bl-category"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {CATEGORY_ORDER.map((c) => (
-                      <SelectItem key={c} value={c}>{BUCKET_CATEGORIES[c].emoji} {BUCKET_CATEGORIES[c].label}</SelectItem>
+                      <SelectItem key={c} value={c}>{BUCKET_CATEGORIES[c].label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Status</label>
-                <Select value={draft.status} onValueChange={(v) => setDraft((d) => ({ ...d, status: v as BucketStatus }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {STATUS_ORDER.map((s) => (
-                      <SelectItem key={s} value={s}>{STATUS_META[s].emoji} {STATUS_META[s].label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="space-y-2">
+                <span id="bl-target" className="text-label">Target date <span className="text-muted-foreground">(optional)</span></span>
+                <div aria-labelledby="bl-target" role="group">
+                  <DatePicker
+                    date={draft.target_date ? parseYMD(draft.target_date) : undefined}
+                    setDate={(d) => setDraft((x) => ({ ...x, target_date: d ? dateToYMD(d) : '' }))}
+                    placeholder="No date"
+                    className="w-full"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Target date <span className="text-xs font-normal text-muted-foreground">(optional)</span></label>
-              <Input type="date" value={draft.target_date} onChange={(e) => setDraft((d) => ({ ...d, target_date: e.target.value }))} />
+            <div className="space-y-2">
+              <Label htmlFor="bl-notes">Notes <span className="text-muted-foreground">(optional)</span></Label>
+              <Textarea id="bl-notes" rows={3} placeholder="Why it matters, where, with whom"
+                value={draft.description} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))} />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Notes <span className="text-xs font-normal text-muted-foreground">(optional)</span></label>
-              <Textarea
-                rows={3} placeholder="Why it matters, where, with whom…"
-                value={draft.description} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
-              />
+            <div className="space-y-2">
+              <Label htmlFor="bl-image">Photo URL <span className="text-muted-foreground">(optional)</span></Label>
+              <Input id="bl-image" inputMode="url" placeholder="https://…" value={draft.image_url}
+                onChange={(e) => setDraft((d) => ({ ...d, image_url: e.target.value }))} />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Image URL <span className="text-xs font-normal text-muted-foreground">(optional — or use Auto image)</span></label>
-              <Input placeholder="https://…" value={draft.image_url} onChange={(e) => setDraft((d) => ({ ...d, image_url: e.target.value }))} />
-            </div>
-          </div>
-
-          <DialogFooter className={editing ? 'sm:justify-between' : undefined}>
-            {editing && (
-              <Button
-                variant="ghost"
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => { setDialogOpen(false); setDeleteId(editing.id); }}
-              >
-                <Trash2 className="mr-1.5 h-4 w-4" /> Delete
-              </Button>
-            )}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:gap-2">
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button variant="gradient" onClick={save} disabled={saving || !draft.title.trim()}>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={saving || !draft.title.trim()}>
                 {saving ? 'Saving…' : editing ? 'Save' : 'Add dream'}
               </Button>
-            </div>
-          </DialogFooter>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
       <ConfirmDialog
         open={deleteId !== null}
         onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title="Remove this dream?"
-        description={`This permanently deletes ${quoted(items.find((i) => i.id === deleteId)?.title, 'the bucket-list item')}.`}
-        confirmText="Delete"
+        title={`Delete ${quoted(items.find((i) => i.id === deleteId)?.title, 'this dream')}?`}
+        description="It's removed from your bucket list for good."
+        confirmText="Delete dream"
         onConfirm={confirmDelete}
       />
     </PageShell>

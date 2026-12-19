@@ -16,10 +16,11 @@ export type DurationUnit = 'days' | 'weeks' | 'months';
 export type WorkProject = Database['public']['Tables']['work_projects']['Row'];
 type WorkProjectUpdate = Database['public']['Tables']['work_projects']['Update'];
 
-export const STATUS_META: Record<WorkStatus, { label: string; cls: string; dot: string }> = {
-  active:    { label: 'Active',    cls: 'text-success border-success/30 bg-success/15',       dot: 'bg-success' },
-  delivered: { label: 'Delivered', cls: 'text-accent-2 border-accent-2/30 bg-accent-2/15',   dot: 'bg-accent-2' },
-  on_hold:   { label: 'On hold',   cls: 'text-warning border-warning/30 bg-warning/15',      dot: 'bg-warning' },
+/** Status reads as a label with a dot; colour only where it means something (done, needs attention). */
+export const STATUS_META: Record<WorkStatus, { label: string; dot: string }> = {
+  active:    { label: 'Active',    dot: 'bg-foreground' },
+  delivered: { label: 'Delivered', dot: 'bg-success' },
+  on_hold:   { label: 'On hold',   dot: 'bg-warning' },
 };
 
 export const STATUS_ORDER: WorkStatus[] = ['active', 'delivered', 'on_hold'];
@@ -91,30 +92,6 @@ export function initials(name: string): string {
   if (words.length === 0) return '?';
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
-}
-
-/**
- * Avatar tints, indexed by avatarIndex() so a colleague keeps the same colour
- * everywhere. Written as literal token pairs rather than composed at runtime so
- * Tailwind's scanner actually emits the classes.
- */
-export const AVATAR_TINTS = [
-  'bg-primary/20 text-primary',
-  'bg-accent-2/20 text-accent-2',
-  'bg-success/20 text-success',
-  'bg-warning/20 text-warning',
-  'bg-destructive/20 text-destructive',
-] as const;
-
-/**
- * Stable palette index for a person, so the same colleague keeps the same
- * avatar colour across cards and sessions. Simple sum-of-chars hash — this only
- * needs to be deterministic, not well-distributed.
- */
-export function avatarIndex(name: string, buckets = AVATAR_TINTS.length): number {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h + name.charCodeAt(i)) % 9973;
-  return h % buckets;
 }
 
 export interface WorkStats {
@@ -303,4 +280,12 @@ export async function updateWorkProject(
 export async function deleteWorkProject(id: number): Promise<void> {
   const { error } = await supabase.from('work_projects').delete().eq('id', id);
   if (error) throw error;
+}
+
+/** Undo a delete: the same row again (a new id). Its tag links went with it; the caller re-links them. */
+export async function restoreWorkProject(project: WorkProject): Promise<WorkProject> {
+  const { id: _id, ...row } = project;
+  const { data, error } = await supabase.from('work_projects').insert([row]).select('*').single();
+  if (error) throw error;
+  return data as WorkProject;
 }

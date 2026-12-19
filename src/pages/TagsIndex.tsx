@@ -1,44 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Tag as TagIcon, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Tag as TagIcon } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { TagBadge } from '@/components/TagBadge';
-import { Stagger, StaggerItem } from '@/components/ui/motion';
+import { ListToolbar, NoMatches, LoadError } from '@/components/ListPage';
+import { useListQuery } from '@/hooks/use-list-query';
 import { fetchUserTags, type Tag } from '@/lib/tags';
-import { useToast } from '@/components/ui/use-toast';
 
 /**
- * The tag system indexes six entity types through /tags/:tagName, but there was
- * no way to see what tags exist — the only entry point was a dashboard widget
- * that is hidden by default. This is that listing.
+ * Every tag, with how often it's used; each opens /tags/:tagName (notes, tasks, media,
+ * prompts, snippets and work). Shares the ['tags'] cache with Library and Work.
  */
 export default function TagsIndex() {
-  const navigate = useNavigate();
-  const { toast } = useToast();
-  const [tags, setTags] = useState<Tag[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: tags, isPending: loading, isError, refetch } = useListQuery<Tag>(['tags'], fetchUserTags);
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setTags(await fetchUserTags());
-      } catch (e) {
-        toast({
-          title: 'Could not load tags',
-          description: e instanceof Error ? e.message : 'Failed',
-          variant: 'destructive',
-        });
-      } finally {
-        setLoading(false);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -50,73 +27,60 @@ export default function TagsIndex() {
   const used = filtered.filter((t) => (t.usage_count ?? 0) > 0);
   const unused = filtered.filter((t) => (t.usage_count ?? 0) === 0);
 
-  const section = (label: string, list: Tag[], hint?: string) => (
-    <div>
-      <div className="mb-3 flex items-baseline gap-2">
-        <h2 className="text-lg font-semibold">{label}</h2>
-        <span className="text-sm text-muted-foreground">{list.length}</span>
-        {hint && <span className="text-xs text-muted-foreground">· {hint}</span>}
-      </div>
-      <Stagger className="flex flex-wrap gap-2">
+  const section = (id: string, label: string, list: Tag[], hint?: string) => (
+    <section aria-labelledby={id} className="space-y-2">
+      <h2 id={id} className="text-label text-muted-foreground">
+        {label} <span className="tabular-nums">{list.length}</span>{hint && <span> · {hint}</span>}
+      </h2>
+      <ul className="flex flex-wrap gap-2">
         {list.map((tag) => (
-          <StaggerItem key={tag.id}>
-            <button
-              onClick={() => navigate(`/tags/${encodeURIComponent(tag.name)}`)}
-              className="zen-card flex items-center gap-2 px-3 py-2 text-left transition-colors hover:border-border-strong touch:min-h-[44px]"
+          <li key={tag.id}>
+            <Link
+              to={`/tags/${encodeURIComponent(tag.name)}`}
+              aria-label={`${tag.name}, used ${tag.usage_count ?? 0} times`}
+              className="flex min-h-[40px] items-center gap-2 rounded-sm border border-border bg-card px-3 transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-[44px]"
             >
               <TagBadge tag={tag} size="sm" clickable={false} />
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {tag.usage_count ?? 0}
-              </span>
-            </button>
-          </StaggerItem>
+              <span className="text-caption tabular-nums text-muted-foreground">{tag.usage_count ?? 0}</span>
+            </Link>
+          </li>
         ))}
-      </Stagger>
-    </div>
+      </ul>
+    </section>
   );
 
   return (
     <PageShell
       title="Tags"
       icon={TagIcon}
-      subtitle="Everything you've tagged, across notes, tasks, media, prompts, snippets and work"
-      maxWidth="6xl"
+      subtitle={tags.length > 0 ? `${tags.length} ${tags.length === 1 ? 'tag' : 'tags'} across notes, tasks, media, the library and work` : undefined}
+      maxWidth="5xl"
       hideSearch
     >
-      <div className="relative mb-6 sm:max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search tags…"
-          aria-label="Search tags"
-          className="pl-9"
-        />
-      </div>
+      <div className="space-y-6">
+        {tags.length > 0 && <ListToolbar search={query} onSearch={setQuery} searchLabel="Search tags" />}
 
-      {loading ? (
-        <div className="flex flex-wrap gap-2">
-          {Array.from({ length: 12 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-28" />
-          ))}
-        </div>
-      ) : tags.length === 0 ? (
-        <EmptyState
-          icon={TagIcon}
-          title="No tags yet"
-          description="Tag a note, task, media title, prompt, snippet or work project and it will show up here."
-        />
-      ) : filtered.length === 0 ? (
-        <div className="zen-card p-8 text-center">
-          <p className="mb-4 text-muted-foreground">No tags match “{query}”.</p>
-          <Button variant="outline" onClick={() => setQuery('')}>Clear search</Button>
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {used.length > 0 && section('In use', used)}
-          {unused.length > 0 && section('Unused', unused, 'not attached to anything')}
-        </div>
-      )}
+        {loading ? (
+          <div className="flex flex-wrap gap-2" aria-hidden>
+            {Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="h-[40px] w-28 rounded-sm" />)}
+          </div>
+        ) : isError ? (
+          <LoadError what="your tags" onRetry={() => void refetch()} />
+        ) : tags.length === 0 ? (
+          <EmptyState
+            icon={TagIcon}
+            title="No tags yet"
+            description="Tag a note, task, media title, prompt, snippet or work project and it shows up here."
+          />
+        ) : filtered.length === 0 ? (
+          <NoMatches noun="tags" onClear={() => setQuery('')}>No tags match “{query.trim()}”.</NoMatches>
+        ) : (
+          <div className="space-y-6">
+            {used.length > 0 && section('tags-used', 'In use', used)}
+            {unused.length > 0 && section('tags-unused', 'Unused', unused, 'not on anything')}
+          </div>
+        )}
+      </div>
     </PageShell>
   );
 }

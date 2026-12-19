@@ -16,26 +16,23 @@ export interface BucketDraft {
 }
 
 // --------------------------------------------
-// Categories — each drives an emoji + gradient so a card looks great even with
-// no image. Keep the keys stable (they're stored on the row).
+// Categories. Keep the keys stable (they're stored on the row); the page maps
+// each to a lucide icon for the picture-less card.
 // --------------------------------------------
 export interface CategoryMeta {
   label: string;
-  emoji: string;
-  /** Tailwind gradient for the image-less card backdrop. */
-  gradient: string;
 }
 
 export const BUCKET_CATEGORIES: Record<string, CategoryMeta> = {
-  Travel:        { label: 'Travel',        emoji: '✈️', gradient: 'from-sky-500/30 to-cyan-400/20' },
-  Adventure:     { label: 'Adventure',     emoji: '🪂', gradient: 'from-orange-500/30 to-amber-400/20' },
-  Skills:        { label: 'Skills',        emoji: '🎯', gradient: 'from-violet-500/30 to-fuchsia-400/20' },
-  Experiences:   { label: 'Experiences',   emoji: '🎭', gradient: 'from-rose-500/30 to-pink-400/20' },
-  Health:        { label: 'Health',        emoji: '💪', gradient: 'from-emerald-500/30 to-green-400/20' },
-  Career:        { label: 'Career',        emoji: '💼', gradient: 'from-blue-500/30 to-indigo-400/20' },
-  Relationships: { label: 'Relationships', emoji: '❤️', gradient: 'from-red-500/30 to-rose-400/20' },
-  Finance:       { label: 'Finance',       emoji: '💰', gradient: 'from-lime-500/30 to-emerald-400/20' },
-  Other:         { label: 'Other',         emoji: '✨', gradient: 'from-indigo-500/30 to-cyan-400/20' },
+  Travel:        { label: 'Travel' },
+  Adventure:     { label: 'Adventure' },
+  Skills:        { label: 'Skills' },
+  Experiences:   { label: 'Experiences' },
+  Health:        { label: 'Health' },
+  Career:        { label: 'Career' },
+  Relationships: { label: 'Relationships' },
+  Finance:       { label: 'Finance' },
+  Other:         { label: 'Other' },
 };
 
 export const CATEGORY_ORDER = Object.keys(BUCKET_CATEGORIES);
@@ -44,10 +41,10 @@ export function categoryMeta(category: string): CategoryMeta {
   return BUCKET_CATEGORIES[category] ?? BUCKET_CATEGORIES.Other;
 }
 
-export const STATUS_META: Record<BucketStatus, { label: string; emoji: string; cls: string }> = {
-  dreaming: { label: 'Dreaming', emoji: '💭', cls: 'text-muted-foreground' },
-  planned:  { label: 'Planned',  emoji: '🗓️', cls: 'text-accent-2' },
-  achieved: { label: 'Achieved', emoji: '✅', cls: 'text-success' },
+export const STATUS_META: Record<BucketStatus, { label: string }> = {
+  dreaming: { label: 'Dreaming' },
+  planned:  { label: 'Planned' },
+  achieved: { label: 'Lived' },
 };
 
 export const STATUS_ORDER: BucketStatus[] = ['dreaming', 'planned', 'achieved'];
@@ -135,10 +132,18 @@ export async function deleteBucketItem(id: number): Promise<void> {
   if (error) throw error;
 }
 
+/** Undo a delete: the same row again (a new id; nothing else points at it). */
+export async function restoreBucketItem(item: BucketItem): Promise<BucketItem> {
+  const { id: _id, ...row } = item;
+  const { data, error } = await supabase.from('bucket_list').insert([row]).select('*').single();
+  if (error) throw error;
+  return data as BucketItem;
+}
+
 // --------------------------------------------
 // Keyless image suggestion (Openverse — CC-licensed, no API key). Best-effort:
 // any failure (offline / CORS / no result) returns null and the card falls back
-// to its category gradient + emoji, which is designed to look good on its own.
+// to its category icon tile.
 // --------------------------------------------
 export async function suggestImage(query: string, timeoutMs = 6000): Promise<string | null> {
   const q = query.trim();

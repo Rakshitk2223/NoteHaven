@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
 import { Mic, MicOff, Wand2 } from 'lucide-react';
 import { parseRecipeText, type ParsedRecipe } from '@/lib/recipe-parse';
 
@@ -90,48 +89,49 @@ export function DictateParse({ onApply }: DictateParseProps) {
   };
 
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-secondary/30 p-3">
+    <div className="space-y-2 rounded-md bg-secondary p-3">
       <div className="flex items-center gap-2">
         <p className="text-sm font-medium">Dictate or paste the whole recipe</p>
         {speechCtor && (
           <Button
             type="button"
             size="icon-sm"
-            variant={listening ? 'destructive' : 'outline'}
-            className={cn('ml-auto', listening && 'animate-pulse')}
+            variant="outline"
+            className="ml-auto"
+            aria-pressed={listening}
             onClick={toggleMic}
             aria-label={listening ? 'Stop dictation' : 'Start dictation'}
-            title={listening ? 'Stop dictation' : 'Start dictation'}
           >
-            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {listening ? <MicOff className="h-4 w-4 text-destructive" aria-hidden /> : <Mic className="h-4 w-4" aria-hidden />}
           </Button>
         )}
       </div>
       <Textarea
         rows={5}
+        aria-label="Recipe text"
         placeholder={'e.g. "Lemon garlic pasta, serves 4, prep 10 minutes, cook 20 minutes. Ingredients: 200g spaghetti, 2 cloves garlic and 1 lemon. Steps: boil the pasta, then sauté the garlic, finally toss together."'}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
       {listening && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-caption text-muted-foreground" aria-live="polite">
           Listening…{interim ? ` "${interim}"` : ''}
         </p>
       )}
       {!speechCtor && (
-        <p className="text-xs text-muted-foreground">
-          Voice capture isn't supported by this browser — your keyboard's dictation works in any text field instead.
+        <p className="text-caption text-muted-foreground">
+          This browser can't listen, but your keyboard's dictation works in any text field.
         </p>
       )}
       <div className="flex justify-end">
         <Button
           type="button"
           size="sm"
-          variant="secondary"
+          variant="outline"
           disabled={!text.trim()}
           onClick={() => onApply(parseRecipeText(text))}
         >
-          <Wand2 className="mr-1.5 h-3.5 w-3.5" /> Parse into recipe
+          <Wand2 className="h-4 w-4" aria-hidden /> Fill in the form
         </Button>
       </div>
     </div>

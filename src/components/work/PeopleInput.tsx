@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { initials, avatarIndex, AVATAR_TINTS } from '@/lib/work';
+import { initials } from '@/lib/work';
 
 /**
  * Token input for the "helped" field. Names are stored as a real array, so this
@@ -34,16 +33,13 @@ export function PeopleInput({ value, onChange, suggestions }: {
 
   return (
     <div className="relative">
-      <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] border border-input bg-background px-2 py-1.5">
+      <div className="flex min-h-[40px] flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] border border-input bg-background px-2 py-1.5">
         {value.map((person) => (
           <span
             key={person}
             className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-secondary py-0.5 pl-0.5 pr-1 text-xs font-medium"
           >
-            <span className={cn(
-              'grid h-6 w-6 place-items-center rounded-full text-xs font-semibold',
-              AVATAR_TINTS[avatarIndex(person)],
-            )}>
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-background text-xs font-semibold text-muted-foreground">
               {initials(person)}
             </span>
             {person}
@@ -51,9 +47,9 @@ export function PeopleInput({ value, onChange, suggestions }: {
               type="button"
               onClick={() => onChange(value.filter((v) => v !== person))}
               aria-label={`Remove ${person}`}
-              className="grid h-4 w-4 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+              className="relative grid h-6 w-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive after:absolute after:-inset-[10px] after:content-['']"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3" aria-hidden />
             </button>
           </span>
         ))}
@@ -71,7 +67,7 @@ export function PeopleInput({ value, onChange, suggestions }: {
           onBlur={() => add(draft)}
           placeholder={value.length === 0 ? 'Add a name…' : ''}
           aria-label="Add a person you helped"
-          className="min-w-[7rem] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="min-w-[7rem] flex-1 bg-transparent text-[16px] outline-none md:text-[14px] placeholder:text-muted-foreground"
         />
       </div>
 
@@ -84,12 +80,9 @@ export function PeopleInput({ value, onChange, suggestions }: {
               // mouseDown, not click — the input's onBlur would otherwise commit
               // the partial draft and unmount this list before click fires.
               onMouseDown={(e) => { e.preventDefault(); add(s); }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent"
+              className="flex min-h-[40px] w-full items-center gap-2 px-3 text-left text-sm transition-colors hover:bg-secondary touch:min-h-[44px]"
             >
-              <span className={cn(
-                'grid h-6 w-6 place-items-center rounded-full text-xs font-semibold',
-                AVATAR_TINTS[avatarIndex(s)],
-              )}>
+              <span className="grid h-6 w-6 place-items-center rounded-full bg-secondary text-xs font-semibold text-muted-foreground">
                 {initials(s)}
               </span>
               {s}

@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  ChefHat, Plus, Pencil, Trash2, Star, Clock, Users, Download, Search, Wand2,
+  ExternalLink, Folder, FolderCog, Soup, X, Check, Utensils, Mic,
+} from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/ui/empty-state';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
@@ -15,12 +21,11 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Stagger, StaggerItem } from '@/components/ui/motion';
-import { cn } from '@/lib/utils';
 import {
-  ChefHat, Plus, Pencil, Trash2, Star, Clock, Users, Download, Search, Wand2,
-  ExternalLink, FolderPlus, Folder, Soup, X, Check, Utensils, Sparkles, Mic,
-} from 'lucide-react';
+  ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
+} from '@/components/ListPage';
+import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { cn } from '@/lib/utils';
 import {
   fetchRecipes, createRecipe, updateRecipe, deleteRecipe, setRecipeFields,
   fetchRecipeFolders, createRecipeFolder, deleteRecipeFolder,
@@ -32,81 +37,64 @@ import {
 import { matchPantry, comparePantryMatches, type PantryMatch } from '@/lib/pantry-match';
 import { PantryPanel } from '@/components/recipes/PantryPanel';
 import { DictateParse } from '@/components/recipes/DictateParse';
-import { filterPill } from '@/components/ui/filter-pill';
 import type { ParsedRecipe } from '@/lib/recipe-parse';
 import { quoted } from '@/components/confirm-copy';
 import { withScheme } from '@/lib/url';
 
 type FolderFilter = 'all' | 'favorites' | 'uncategorized' | number;
 
+const RECIPES_KEY = ['recipes', 'list'];
+const FOLDERS_KEY = ['recipes', 'folders'];
 const PANTRY_KEY = 'recipesPantry';
 
 const fmtTime = (mins: number) => (mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60 ? `${mins % 60}m` : ''}`.trim() : `${mins}m`);
+const difficultyOf = (r: Recipe) => DIFFICULTY_META[(r.difficulty as Difficulty) || 'easy'];
 
-// --- Card --------------------------------------------------------------------
-function RecipeCard({ recipe, onOpen, onFav, match }: { recipe: Recipe; onOpen: () => void; onFav: () => void; match?: PantryMatch }) {
-  const total = totalMinutes(recipe);
-  const diff = DIFFICULTY_META[(recipe.difficulty as Difficulty) || 'easy'];
+/** Ingredient checklist shared by the detail sheet and cook mode: 44 px rows, a real checkbox role. */
+function IngredientList({ items, checked, onToggle }: { items: string[]; checked: Set<number>; onToggle: (i: number) => void }) {
   return (
-    <div
-      onClick={onOpen}
-      className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-border bg-card/60 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-glow"
-    >
-      <div className="relative aspect-[4/3] overflow-hidden">
-        {recipe.image_url ? (
-          <img src={recipe.image_url} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-orange-500/30 to-amber-400/20">
-            <Soup className="h-10 w-10 text-white/70" />
-          </div>
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
-        <button
-          onClick={(e) => { e.stopPropagation(); onFav(); }}
-          title={recipe.is_favorite ? 'Unfavorite' : 'Favorite'}
-          className="absolute right-2 top-2 grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-full bg-black/55 backdrop-blur-sm transition-colors hover:bg-black/75"
-        >
-          <Star className={cn('h-4 w-4', recipe.is_favorite ? 'fill-warning text-warning' : 'text-white')} />
-        </button>
-        {total > 0 && (
-          <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
-            <Clock className="h-3 w-3" /> {fmtTime(total)}
-          </span>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col gap-2 p-3">
-        <h3 className="line-clamp-2 font-semibold leading-snug">{recipe.title}</h3>
-        {match && match.total > 0 && (
-          <div className="space-y-0.5">
-            <span className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-              match.have === match.total ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning',
-            )}>
-              <Check className="h-3 w-3" strokeWidth={3} /> You have {match.have} of {match.total}
+    <ul className="space-y-1">
+      {items.map((ing, i) => (
+        <li key={i}>
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={checked.has(i)}
+            onClick={() => onToggle(i)}
+            className="flex min-h-[44px] w-full items-center gap-3 rounded-sm px-2 text-left text-sm transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className={cn('grid h-[20px] w-[20px] shrink-0 place-items-center rounded-sm border', checked.has(i) ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong')}>
+              {checked.has(i) && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}
             </span>
-            {match.missing.length > 0 && (
-              <p className="line-clamp-1 text-xs text-muted-foreground">
-                missing: {match.missing.slice(0, 3).join(', ')}{match.missing.length > 3 ? ` +${match.missing.length - 3} more` : ''}
-              </p>
-            )}
-          </div>
-        )}
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
-          {recipe.cuisine && <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-muted-foreground">{recipe.cuisine}</span>}
-          {recipe.category && <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-muted-foreground">{recipe.category}</span>}
-          <span className={cn('ml-auto font-medium', diff.cls)}>{diff.label}</span>
-        </div>
-      </div>
-    </div>
+            <span className={cn(checked.has(i) && 'text-muted-foreground line-through')}>{ing}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-// --- Page --------------------------------------------------------------------
+function Steps({ steps, large }: { steps: string[]; large?: boolean }) {
+  return (
+    <ol className={large ? 'space-y-4' : 'space-y-3'}>
+      {steps.map((step, i) => (
+        <li key={i} className="flex gap-3">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-secondary text-caption tabular-nums text-foreground">{i + 1}</span>
+          <span className={cn('leading-relaxed', large ? 'text-base' : 'text-sm')}>{step}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 const Recipes = () => {
   const { toast } = useToast();
-  const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [folders, setFolders] = useState<RecipeFolder[]>([]);
-  const [loading, setLoading] = useState(true);
+  const qc = useQueryClient();
+  const {
+    data: recipes, setData: setRecipes, isPending: loading, isError, refetch,
+  } = useListQuery<Recipe>(RECIPES_KEY, fetchRecipes);
+  const { data: folders, setData: setFolders } = useListQuery<RecipeFolder>(FOLDERS_KEY, () => fetchRecipeFolders().catch(() => []));
+
   const [search, setSearch] = useState('');
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
   const [catFilter, setCatFilter] = useState<string>('all');
@@ -117,14 +105,18 @@ const Recipes = () => {
   const [draft, setDraft] = useState<RecipeDraft>(emptyDraft());
   const [saving, setSaving] = useState(false);
   const [fetchingImg, setFetchingImg] = useState(false);
+  const [dictateOpen, setDictateOpen] = useState(false);
 
   // import
   const [importOpen, setImportOpen] = useState(false);
   const [importQuery, setImportQuery] = useState('');
   const [importResults, setImportResults] = useState<MealHit[]>([]);
   const [importing, setImporting] = useState(false);
+  const [browsed, setBrowsed] = useState(false);
+  // TheMealDB unreachable (offline, timeout): say so instead of "Nothing found".
+  const [importUnreachable, setImportUnreachable] = useState(false);
 
-  // "cook with what I have"
+  // "What can I make?"
   const [pantryOpen, setPantryOpen] = useState(false);
   const [pantry, setPantry] = useState<string[]>(() => {
     try {
@@ -134,9 +126,6 @@ const Recipes = () => {
     } catch { return []; }
   });
 
-  // dictate / paste mode inside the add-edit dialog
-  const [dictateOpen, setDictateOpen] = useState(false);
-
   // detail + cook + delete + folders
   const [detailId, setDetailId] = useState<number | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
@@ -144,21 +133,11 @@ const Recipes = () => {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [newFolder, setNewFolder] = useState('');
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [folderToDelete, setFolderToDelete] = useState<number | null>(null);
 
-  useEffect(() => { void load(); }, []);
-
-  const load = async () => {
-    try {
-      setLoading(true);
-      const [r, f] = await Promise.all([fetchRecipes(), fetchRecipeFolders().catch(() => [])]);
-      setRecipes(r);
-      setFolders(f);
-    } catch (e) {
-      toast({ title: 'Could not load recipes', description: e instanceof Error ? e.message : 'Did you run migration 17?', variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    try { localStorage.setItem(PANTRY_KEY, JSON.stringify(pantry)); } catch { /* ignore */ }
+  }, [pantry]);
 
   const categories = useMemo(() => {
     const s = new Set<string>();
@@ -167,10 +146,8 @@ const Recipes = () => {
   }, [recipes]);
 
   const folderCount = (id: number) => recipes.filter((r) => r.folder_id === id).length;
-
-  useEffect(() => {
-    try { localStorage.setItem(PANTRY_KEY, JSON.stringify(pantry)); } catch { /* ignore */ }
-  }, [pantry]);
+  const favCount = recipes.filter((r) => r.is_favorite).length;
+  const uncategorizedCount = recipes.filter((r) => r.folder_id == null).length;
 
   const pantryActive = pantryOpen && pantry.length > 0;
 
@@ -205,18 +182,25 @@ const Recipes = () => {
   }, [recipes, search, folderFilter, catFilter, pantryActive, pantryMatches]);
 
   const detail = detailId != null ? recipes.find((r) => r.id === detailId) ?? null : null;
+  const toggleChecked = (i: number) => setChecked((prev) => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+
+  const clearFilters = () => { setSearch(''); setFolderFilter('all'); setCatFilter('all'); };
 
   const openAdd = () => { setEditing(null); setDraft(emptyDraft()); setDictateOpen(false); setDialogOpen(true); };
   const openEdit = (r: Recipe) => { setEditing(r); setDraft(recipeToDraft(r)); setDictateOpen(false); setDialogOpen(true); };
   const openDetail = (r: Recipe) => { setDetailId(r.id); setChecked(new Set()); setCookMode(false); };
+  const openImport = () => { setImportOpen(true); setImportQuery(''); setImportResults([]); setBrowsed(false); setImportUnreachable(false); };
+
+  const failed = (what: string) =>
+    toast({ title: `Couldn't ${what}`, description: 'Check your connection and try again.', variant: 'destructive' });
 
   const autoImage = async () => {
-    if (!draft.title.trim()) { toast({ title: 'Add a title first' }); return; }
+    if (!draft.title.trim()) { toast({ title: 'Add a title first', description: 'The photo is found from the title.' }); return; }
     setFetchingImg(true);
     try {
       const url = await suggestRecipeImage(draft.title);
-      if (url) { setDraft((d) => ({ ...d, image_url: url })); toast({ title: 'Image found ✨' }); }
-      else toast({ title: 'No image found', description: 'Paste a URL instead.', variant: 'destructive' });
+      if (url) setDraft((d) => ({ ...d, image_url: url }));
+      else toast({ title: 'No photo found', description: 'Paste a photo URL instead.', variant: 'destructive' });
     } finally { setFetchingImg(false); }
   };
 
@@ -225,7 +209,7 @@ const Recipes = () => {
       p.title != null || p.ingredients.length > 0 || p.steps.length > 0 ||
       p.servings != null || p.prep_minutes != null || p.cook_minutes != null;
     if (!found) {
-      toast({ title: 'Nothing recognized', description: 'Try phrasing it as "…Ingredients: … Steps: …".', variant: 'destructive' });
+      toast({ title: 'Nothing recognised', description: 'Try "… Ingredients: … Steps: …".', variant: 'destructive' });
       return;
     }
     setDraft((d) => ({
@@ -244,36 +228,32 @@ const Recipes = () => {
     if (p.prep_minutes != null) parts.push(`prep ${p.prep_minutes}m`);
     if (p.cook_minutes != null) parts.push(`cook ${p.cook_minutes}m`);
     toast({
-      title: parts.length > 0 ? `Parsed ${parts.join(', ')}` : `Parsed "${p.title}"`,
-      description: 'Review the fields below, then save.',
+      title: parts.length > 0 ? `Filled in ${parts.join(', ')}` : `Filled in "${p.title}"`,
+      description: 'Check the fields, then save.',
     });
   };
 
-  const save = async () => {
-    if (!draft.title.trim()) return;
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!draft.title.trim() || saving) return;
     setSaving(true);
     try {
       if (editing) {
         const u = await updateRecipe(editing.id, draft);
         setRecipes((p) => p.map((r) => (r.id === u.id ? u : r)));
-        toast({ title: 'Recipe saved' });
       } else {
         const c = await createRecipe(draft);
         setRecipes((p) => [c, ...p]);
-        toast({ title: 'Recipe added 🍳' });
       }
       setDialogOpen(false);
-    } catch (e) {
-      toast({ title: 'Save failed', description: e instanceof Error ? e.message : 'Try again', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
     } finally { setSaving(false); }
   };
 
-  const [browsed, setBrowsed] = useState(false);
-
-  // TheMealDB unreachable (offline, timeout): say so instead of "Nothing found".
-  const [importUnreachable, setImportUnreachable] = useState(false);
-
-  const runImportSearch = async () => {
+  const runImportSearch = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!importQuery.trim()) return;
     setImporting(true);
     setBrowsed(true);
     setImportUnreachable(false);
@@ -301,48 +281,51 @@ const Recipes = () => {
         setEditing(null);
         setDraft(d);
         setDialogOpen(true);
-        toast({ title: 'Imported — review & save', description: hit.title });
       } else {
-        toast({ title: 'Import failed', variant: 'destructive' });
+        failed('import the recipe');
       }
     } finally { setImporting(false); }
   };
 
   const toggleFav = async (r: Recipe) => {
     const next = !r.is_favorite;
-    setRecipes((p) => p.map((x) => (x.id === r.id ? { ...x, is_favorite: next } : x)));
-    try { await setRecipeFields(r.id, { is_favorite: next }); }
-    catch { setRecipes((p) => p.map((x) => (x.id === r.id ? { ...x, is_favorite: !next } : x))); }
+    try {
+      await optimistic<Recipe>(qc, RECIPES_KEY,
+        (rows) => rows.map((x) => (x.id === r.id ? { ...x, is_favorite: next } : x)),
+        () => setRecipeFields(r.id, { is_favorite: next }));
+    } catch { failed('update the favourite'); }
   };
 
   const moveToFolder = async (r: Recipe, folder_id: number | null) => {
-    setRecipes((p) => p.map((x) => (x.id === r.id ? { ...x, folder_id } : x)));
-    try { await setRecipeFields(r.id, { folder_id }); toast({ title: 'Moved' }); }
-    catch { toast({ title: 'Move failed', variant: 'destructive' }); }
+    try {
+      await optimistic<Recipe>(qc, RECIPES_KEY,
+        (rows) => rows.map((x) => (x.id === r.id ? { ...x, folder_id } : x)),
+        () => setRecipeFields(r.id, { folder_id }));
+    } catch { failed('move the recipe'); }
   };
 
   const confirmDelete = async () => {
     if (deleteId == null) return;
+    const id = deleteId;
+    setDeleteId(null);
+    if (detailId === id) setDetailId(null);
     try {
-      await deleteRecipe(deleteId);
-      setRecipes((p) => p.filter((r) => r.id !== deleteId));
-      if (detailId === deleteId) setDetailId(null);
-      toast({ title: 'Recipe deleted' });
-    } catch { toast({ title: 'Delete failed', variant: 'destructive' }); }
-    finally { setDeleteId(null); }
+      await optimistic<Recipe>(qc, RECIPES_KEY, (rows) => rows.filter((r) => r.id !== id), () => deleteRecipe(id));
+      toast({ title: 'Deleted' });
+    } catch { failed('delete the recipe'); }
   };
 
-  const addFolder = async () => {
+  const addFolder = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!newFolder.trim()) return;
     try {
       const f = await createRecipeFolder(newFolder);
       setFolders((p) => [...p, f].sort((a, b) => a.name.localeCompare(b.name)));
       setNewFolder('');
-    } catch { toast({ title: 'Could not add folder', variant: 'destructive' }); }
+    } catch { failed('add the folder'); }
   };
 
   // A folder that holds recipes asks first; an empty one goes straight away.
-  const [folderToDelete, setFolderToDelete] = useState<number | null>(null);
   const askRemoveFolder = (id: number) => {
     if (folderCount(id) > 0) setFolderToDelete(id);
     else void removeFolder(id);
@@ -354,233 +337,215 @@ const Recipes = () => {
       setFolders((p) => p.filter((f) => f.id !== id));
       setRecipes((p) => p.map((r) => (r.folder_id === id ? { ...r, folder_id: null } : r)));
       if (folderFilter === id) setFolderFilter('all');
-    } catch { toast({ title: 'Could not remove folder', variant: 'destructive' }); }
+    } catch { failed('delete the folder'); }
   };
 
-  const pill = filterPill;
-
-  const openImport = () => { setImportOpen(true); setImportQuery(''); setImportResults([]); setBrowsed(false); };
-  const cookbookEmpty = !loading && recipes.length === 0;
-
-  // Shown in the desktop header and, via mobileToolbar, on phones (audit F-X08).
-  const searchBox = (
-    <div className="relative">
-      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-      <Input placeholder="Search recipes…" aria-label="Search recipes" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" />
-    </div>
-  );
+  const cookbookEmpty = !loading && !isError && recipes.length === 0;
+  const detailSteps = detail ? toSteps(detail.instructions) : [];
 
   return (
     <PageShell
       title="Recipes"
       icon={ChefHat}
       subtitle={recipes.length > 0 ? `${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}` : undefined}
-      // The page has its own search, so the header's ⌘K icon would be a second magnifier.
       hideSearch
-      // An empty cookbook's empty state carries Import / Write your own; the header stays clear.
+      // An empty cookbook's empty state carries Import and Add; the header stays clear.
       actions={cookbookEmpty ? undefined : (
         <>
-          <div className="w-52">{searchBox}</div>
-          <Button
-            variant={pantryOpen ? 'default' : 'outline'}
-            onClick={() => setPantryOpen((o) => !o)}
-            aria-pressed={pantryOpen}
-          >
-            <Sparkles className="mr-2 h-4 w-4" /> What can I make?
-          </Button>
-          <Button variant="outline" onClick={openImport}>
-            <Download className="mr-2 h-4 w-4" /> Import
-          </Button>
-          <Button variant="gradient" onClick={openAdd}><Plus className="mr-2 h-4 w-4" /> Add Recipe</Button>
+          <Button variant="outline" onClick={openImport}><Download className="h-4 w-4" aria-hidden />Import</Button>
+          <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add recipe</Button>
         </>
       )}
       mobileActions={cookbookEmpty ? undefined : (
-        <div className="flex items-center gap-2">
-          <Button
-            variant={pantryOpen ? 'default' : 'outline'}
-            size="icon-sm"
-            onClick={() => setPantryOpen((o) => !o)}
-            aria-label="What can I make?"
-            aria-pressed={pantryOpen}
-          >
-            <Sparkles className="h-4 w-4" />
-          </Button>
-          {/* Import used to exist only in the desktop header (audit F-X08). */}
-          <Button variant="outline" size="icon-sm" onClick={openImport} aria-label="Import recipes"><Download className="h-4 w-4" /></Button>
-          <Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add recipe"><Plus className="h-4 w-4" /></Button>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="icon" onClick={openImport} aria-label="Import a recipe"><Download className="h-5 w-5" aria-hidden /></Button>
+          <Button size="icon" onClick={openAdd} aria-label="Add recipe"><Plus className="h-5 w-5" aria-hidden /></Button>
         </div>
       )}
-      mobileToolbar={cookbookEmpty ? undefined : searchBox}
     >
-      <div className="space-y-5">
-        {/* Cook with what I have */}
-        {pantryOpen && (
-          <PantryPanel
-            chips={pantry}
-            onChange={setPantry}
-            matchCount={pantryActive ? filtered.length : undefined}
+      <div className="space-y-6">
+        {recipes.length > 0 && (
+          <ListToolbar
+            search={search}
+            onSearch={setSearch}
+            searchLabel="Search recipes and ingredients"
+            pillsLabel="Filter by folder"
+            pills={(
+              <>
+                <Pill active={folderFilter === 'all'} onClick={() => setFolderFilter('all')} count={recipes.length}>All</Pill>
+                <Pill active={folderFilter === 'favorites'} onClick={() => setFolderFilter('favorites')} count={favCount} icon={Star}>Favourites</Pill>
+                {folders.map((f) => (
+                  <Pill key={f.id} active={folderFilter === f.id} onClick={() => setFolderFilter(f.id)} count={folderCount(f.id)} icon={Folder}>{f.name}</Pill>
+                ))}
+                {folders.length > 0 && (
+                  <Pill active={folderFilter === 'uncategorized'} onClick={() => setFolderFilter('uncategorized')} count={uncategorizedCount}>No folder</Pill>
+                )}
+                <Button variant="ghost" className="shrink-0 md:h-[32px]" onClick={() => setFoldersOpen(true)}>
+                  <FolderCog className="h-4 w-4" aria-hidden />Folders
+                </Button>
+              </>
+            )}
+            trailing={(
+              <>
+                {categories.length > 0 && (
+                  <Select value={catFilter} onValueChange={setCatFilter}>
+                    <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Category"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All categories</SelectItem>
+                      {categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button variant="outline" className="flex-1 sm:flex-none" aria-pressed={pantryOpen} onClick={() => setPantryOpen((o) => !o)}>
+                  <Utensils className={cn('h-4 w-4', pantryOpen && 'text-primary')} aria-hidden />What can I make?
+                </Button>
+              </>
+            )}
           />
         )}
 
-        {/* Folder rail */}
-        {recipes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={() => setFolderFilter('all')} className={pill(folderFilter === 'all')}>All <span className="ml-1 opacity-70">{recipes.length}</span></button>
-            <button onClick={() => setFolderFilter('favorites')} className={pill(folderFilter === 'favorites')}>★ Favorites <span className="ml-1 opacity-70">{recipes.filter((r) => r.is_favorite).length}</span></button>
-            {folders.map((f) => (
-              <button key={f.id} onClick={() => setFolderFilter(f.id)} className={pill(folderFilter === f.id)}>
-                <Folder className="mr-1 inline h-3.5 w-3.5" />{f.name} <span className="ml-1 opacity-70">{folderCount(f.id)}</span>
-              </button>
-            ))}
-            <button onClick={() => setFolderFilter('uncategorized')} className={pill(folderFilter === 'uncategorized')}>Uncategorized <span className="ml-1 opacity-70">{recipes.filter((r) => r.folder_id == null).length}</span></button>
-            <Button variant="ghost" size="sm" className="h-9" onClick={() => setFoldersOpen(true)}><FolderPlus className="mr-1.5 h-4 w-4" /> Folders</Button>
-          </div>
+        {pantryOpen && recipes.length > 0 && (
+          <PantryPanel chips={pantry} onChange={setPantry} matchCount={pantryActive ? filtered.length : undefined} />
         )}
 
-        {/* Category filter */}
-        {categories.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={() => setCatFilter('all')} className={pill(catFilter === 'all')}>All categories</button>
-            {categories.map((c) => <button key={c} onClick={() => setCatFilter(c)} className={pill(catFilter === c)}>{c}</button>)}
-          </div>
-        )}
-
-        {/* Grid / states */}
         {loading ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => <div key={i} className="loading-shimmer h-60 rounded-2xl" />)}
-          </div>
+          <ListSkeleton variant="cards" count={8} />
+        ) : isError ? (
+          <LoadError what="your recipes" onRetry={() => void refetch()} />
         ) : recipes.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-20 text-center">
-            <span className="mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-brand-soft text-3xl">🍳</span>
-            <h3 className="text-lg font-semibold">Your cookbook is empty</h3>
-            <p className="mt-1 max-w-sm text-sm text-muted-foreground">Import a recipe from TheMealDB, or write your own — each gets a photo, ingredients checklist, and step-by-step cook mode.</p>
-            <div className="mt-5 flex gap-2">
-              <Button variant="gradient" onClick={() => { setImportOpen(true); setImportQuery(''); setImportResults([]); setBrowsed(false); }}><Download className="mr-2 h-4 w-4" /> Import a recipe</Button>
-              <Button variant="outline" onClick={openAdd}><Plus className="mr-2 h-4 w-4" /> Write your own</Button>
-            </div>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="py-16 text-center">
-            <p className="mb-4 text-sm text-muted-foreground">
-              {pantryActive
-                ? 'No recipes use any of those ingredients. Add a few more, or clear them above.'
-                : 'No recipes match these filters.'}
-            </p>
-            {/* The pantry panel's own Clear sits right above; no second one here. */}
-            {!pantryActive && (
-              <Button
-                variant="outline"
-                onClick={() => { setSearch(''); setFolderFilter('all'); setCatFilter('all'); }}
-              >
-                Clear filters
-              </Button>
+          <EmptyState
+            icon={ChefHat}
+            title="No recipes yet"
+            description="Import one from TheMealDB or write your own. Each gets a photo, a checklist and a cook mode."
+            action={(
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={openImport}><Download className="h-4 w-4" aria-hidden />Import a recipe</Button>
+                <Button variant="outline" onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Write your own</Button>
+              </div>
             )}
-          </div>
+          />
+        ) : filtered.length === 0 ? (
+          pantryActive
+            // The pantry panel's own Clear sits right above; no second one here.
+            ? <NoMatches noun="recipes">No recipes use those ingredients. Add a few more, or clear them above.</NoMatches>
+            : <NoMatches noun="recipes" onClear={clearFilters} />
         ) : (
-          <Stagger className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {filtered.map((r) => (
-              <StaggerItem key={r.id}>
-                <RecipeCard recipe={r} onOpen={() => openDetail(r)} onFav={() => toggleFav(r)} match={pantryMatches?.get(r.id)} />
-              </StaggerItem>
-            ))}
-          </Stagger>
+          <PictureGrid>
+            {filtered.map((r) => {
+              const total = totalMinutes(r);
+              const diff = difficultyOf(r);
+              const match = pantryMatches?.get(r.id);
+              return (
+                <PictureCard
+                  key={r.id}
+                  image={r.image_url}
+                  fallbackIcon={Soup}
+                  title={r.title}
+                  onOpen={() => openDetail(r)}
+                  corner={(
+                    <CornerToggle
+                      pressed={!!r.is_favorite}
+                      onClick={() => toggleFav(r)}
+                      label={r.is_favorite ? `Remove “${r.title}” from favourites` : `Add “${r.title}” to favourites`}
+                    >
+                      <Star className={cn('h-4 w-4', r.is_favorite ? 'fill-warning text-warning' : 'text-muted-foreground')} aria-hidden />
+                    </CornerToggle>
+                  )}
+                  menu={(
+                    <RowMenu
+                      name={r.title}
+                      actions={[
+                        { label: 'Edit', icon: Pencil, onSelect: () => openEdit(r) },
+                        { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(r.id), destructive: true },
+                      ]}
+                    />
+                  )}
+                >
+                  <p className="truncate text-caption text-muted-foreground">
+                    {[total > 0 ? fmtTime(total) : null, diff.label, r.cuisine || r.category].filter(Boolean).join(' · ')}
+                  </p>
+                  {match && match.total > 0 && (
+                    <p className={cn('truncate text-caption', match.have === match.total ? 'text-success' : 'text-muted-foreground')}>
+                      You have {match.have} of {match.total}
+                      {match.missing.length > 0 && ` · need ${match.missing.slice(0, 2).join(', ')}${match.missing.length > 2 ? ` +${match.missing.length - 2}` : ''}`}
+                    </p>
+                  )}
+                </PictureCard>
+              );
+            })}
+          </PictureGrid>
         )}
       </div>
 
-      {/* Detail panel */}
+      {/* Detail */}
       <Sheet open={detailId !== null && !cookMode} onOpenChange={(o) => { if (!o) setDetailId(null); }}>
-        <SheetContent side="right" className="w-full sm:max-w-lg">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
           {detail && (
             <>
               <SheetHeader className="text-left">
-                <SheetTitle className="pr-8 text-xl">{detail.title}</SheetTitle>
-                <SheetDescription className="flex flex-wrap items-center gap-2">
-                  {detail.cuisine && <Badge variant="outline" className="text-xs">{detail.cuisine}</Badge>}
-                  {detail.category && <Badge variant="outline" className="text-xs">{detail.category}</Badge>}
-                  <span className={cn('text-xs font-medium', DIFFICULTY_META[(detail.difficulty as Difficulty) || 'easy'].cls)}>{DIFFICULTY_META[(detail.difficulty as Difficulty) || 'easy'].label}</span>
+                <SheetTitle className="pr-8">{detail.title}</SheetTitle>
+                <SheetDescription>
+                  {[detail.cuisine, detail.category, difficultyOf(detail).label].filter(Boolean).join(' · ')}
                 </SheetDescription>
               </SheetHeader>
 
-              <div className="mt-4 space-y-5">
+              <div className="mt-4 space-y-6">
                 {detail.image_url && (
-                  <div className="relative h-44 overflow-hidden rounded-xl border border-border">
+                  <div className="h-44 overflow-hidden rounded-md border border-border bg-secondary">
                     <img src={detail.image_url} alt="" className="h-full w-full object-cover" />
                   </div>
                 )}
 
-                {/* Meta row */}
-                <div className="flex flex-wrap gap-2 text-sm">
-                  {totalMinutes(detail) > 0 && <span className="flex items-center gap-1.5 rounded-lg bg-secondary/50 px-2.5 py-1"><Clock className="h-4 w-4 text-muted-foreground" /> {fmtTime(totalMinutes(detail))}</span>}
-                  {detail.servings ? <span className="flex items-center gap-1.5 rounded-lg bg-secondary/50 px-2.5 py-1"><Users className="h-4 w-4 text-muted-foreground" /> {detail.servings} servings</span> : null}
-                  <button onClick={() => toggleFav(detail)} className="flex items-center gap-1.5 rounded-lg bg-secondary/50 px-2.5 py-1">
-                    <Star className={cn('h-4 w-4', detail.is_favorite ? 'fill-warning text-warning' : 'text-muted-foreground')} /> {detail.is_favorite ? 'Favorited' : 'Favorite'}
-                  </button>
+                <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                  {totalMinutes(detail) > 0 && <span className="flex items-center gap-2"><Clock className="h-4 w-4" aria-hidden />{fmtTime(totalMinutes(detail))}</span>}
+                  {detail.servings ? <span className="flex items-center gap-2"><Users className="h-4 w-4" aria-hidden />Serves {detail.servings}</span> : null}
+                  <Button variant="ghost" size="sm" className="-ml-2" aria-pressed={!!detail.is_favorite} onClick={() => toggleFav(detail)}>
+                    <Star className={cn('h-4 w-4', detail.is_favorite ? 'fill-warning text-warning' : '')} aria-hidden />
+                    {detail.is_favorite ? 'Favourite' : 'Add to favourites'}
+                  </Button>
                 </div>
 
                 {detail.description && <p className="text-sm text-muted-foreground">{detail.description}</p>}
 
-                {/* Folder */}
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Folder</span>
+                <div className="flex items-center gap-3">
+                  <Label htmlFor="recipe-folder" className="shrink-0">Folder</Label>
                   <Select value={detail.folder_id != null ? String(detail.folder_id) : '__none__'} onValueChange={(v) => moveToFolder(detail, v === '__none__' ? null : Number(v))}>
-                    <SelectTrigger className="h-8 w-44"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="recipe-folder" className="w-48"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="__none__">Uncategorized</SelectItem>
+                      <SelectItem value="__none__">No folder</SelectItem>
                       {folders.map((f) => <SelectItem key={f.id} value={String(f.id)}>{f.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
 
-                {/* Ingredients checklist */}
                 {detail.ingredients.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ingredients</p>
-                    <div className="space-y-1">
-                      {detail.ingredients.map((ing, i) => (
-                        <button
-                          key={i}
-                          onClick={() => setChecked((prev) => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n; })}
-                          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-secondary/50"
-                        >
-                          <span className={cn('grid h-4 w-4 flex-shrink-0 place-items-center rounded border', checked.has(i) ? 'border-primary bg-primary text-primary-foreground' : 'border-border')}>
-                            {checked.has(i) && <Check className="h-3 w-3" strokeWidth={3} />}
-                          </span>
-                          <span className={cn(checked.has(i) && 'text-muted-foreground line-through')}>{ing}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <section aria-labelledby="recipe-ingredients">
+                    <h3 id="recipe-ingredients" className="mb-2 text-label text-muted-foreground">Ingredients</h3>
+                    <IngredientList items={detail.ingredients} checked={checked} onToggle={toggleChecked} />
+                  </section>
                 )}
 
-                {/* Steps */}
-                {toSteps(detail.instructions).length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Steps</p>
-                    <ol className="space-y-2.5">
-                      {toSteps(detail.instructions).map((step, i) => (
-                        <li key={i} className="flex gap-3 text-sm">
-                          <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{i + 1}</span>
-                          <span className="leading-relaxed">{step}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
+                {detailSteps.length > 0 && (
+                  <section aria-labelledby="recipe-steps">
+                    <h3 id="recipe-steps" className="mb-2 text-label text-muted-foreground">Steps</h3>
+                    <Steps steps={detailSteps} />
+                  </section>
                 )}
 
                 {detail.source_url && (
-                  <a href={withScheme(detail.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
-                    <ExternalLink className="h-4 w-4" /> Source
+                  <a href={withScheme(detail.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm text-primary hover:underline">
+                    <ExternalLink className="h-4 w-4" aria-hidden /> Original recipe
                   </a>
                 )}
 
-                {/* Actions */}
                 <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-                  {toSteps(detail.instructions).length > 0 && (
-                    <Button variant="gradient" size="sm" onClick={() => setCookMode(true)}><Utensils className="mr-1.5 h-4 w-4" /> Cook mode</Button>
+                  {detailSteps.length > 0 && (
+                    <Button onClick={() => setCookMode(true)}><Utensils className="h-4 w-4" aria-hidden />Cook mode</Button>
                   )}
-                  <Button variant="outline" size="sm" onClick={() => openEdit(detail)}><Pencil className="mr-1.5 h-4 w-4" /> Edit</Button>
-                  <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => setDeleteId(detail.id)}><Trash2 className="mr-1.5 h-4 w-4" /> Delete</Button>
+                  <Button variant="outline" onClick={() => openEdit(detail)}><Pencil className="h-4 w-4" aria-hidden />Edit</Button>
+                  <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(detail.id)}>
+                    <Trash2 className="h-4 w-4" aria-hidden />Delete
+                  </Button>
                 </div>
               </div>
             </>
@@ -594,208 +559,191 @@ const Recipes = () => {
           {detail && (
             <>
               <DialogHeader>
-                <DialogTitle className="flex items-center gap-2"><Utensils className="h-5 w-5 text-primary" /> {detail.title}</DialogTitle>
-                <DialogDescription>Tap ingredients as you prep, then follow the steps.</DialogDescription>
+                <DialogTitle>{detail.title}</DialogTitle>
+                <DialogDescription>Tick ingredients as you prep, then follow the steps.</DialogDescription>
               </DialogHeader>
               <div className="grid max-h-[70vh] gap-6 overflow-y-auto sm:grid-cols-[1fr_1.4fr]">
-                <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ingredients</p>
-                  <div className="space-y-1">
-                    {detail.ingredients.map((ing, i) => (
-                      <button key={i} onClick={() => setChecked((prev) => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n; })} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-secondary/50">
-                        <span className={cn('grid h-4 w-4 flex-shrink-0 place-items-center rounded border', checked.has(i) ? 'border-primary bg-primary text-primary-foreground' : 'border-border')}>
-                          {checked.has(i) && <Check className="h-3 w-3" strokeWidth={3} />}
-                        </span>
-                        <span className={cn(checked.has(i) && 'text-muted-foreground line-through')}>{ing}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Steps</p>
-                  <ol className="space-y-4">
-                    {toSteps(detail.instructions).map((step, i) => (
-                      <li key={i} className="flex gap-3">
-                        <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">{i + 1}</span>
-                        <span className="text-base leading-relaxed">{step}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
+                <section aria-labelledby="cook-ingredients">
+                  <h3 id="cook-ingredients" className="mb-2 text-label text-muted-foreground">Ingredients</h3>
+                  <IngredientList items={detail.ingredients} checked={checked} onToggle={toggleChecked} />
+                </section>
+                <section aria-labelledby="cook-steps">
+                  <h3 id="cook-steps" className="mb-2 text-label text-muted-foreground">Steps</h3>
+                  <Steps steps={detailSteps} large />
+                </section>
               </div>
             </>
           )}
         </DialogContent>
       </Dialog>
 
-      {/* Import dialog */}
+      {/* Import */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Import a recipe</DialogTitle>
-            <DialogDescription>Search TheMealDB (free) — pick one to prefill the form, then tweak and save.</DialogDescription>
+            <DialogDescription>Search TheMealDB, pick one, then check the form and save.</DialogDescription>
           </DialogHeader>
-          <div className="flex gap-2">
-            <Input autoFocus placeholder="e.g. pasta, chicken, pancakes" value={importQuery}
-              onChange={(e) => setImportQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') runImportSearch(); }} />
-            <Button onClick={runImportSearch} disabled={importing || !importQuery.trim()}><Search className="h-4 w-4" /></Button>
+          <form onSubmit={runImportSearch} className="flex gap-2">
+            <Input autoFocus aria-label="Search TheMealDB" placeholder="Pasta, chicken, pancakes" value={importQuery}
+              onChange={(e) => setImportQuery(e.target.value)} />
+            <Button type="submit" size="icon" variant="outline" disabled={importing || !importQuery.trim()} aria-label="Search">
+              <Search className="h-4 w-4" aria-hidden />
+            </Button>
+          </form>
+          <div className="space-y-2">
+            <p id="import-cuisines" className="text-caption text-muted-foreground">Or browse a cuisine</p>
+            <div role="group" aria-labelledby="import-cuisines" className="-mx-6 flex gap-2 overflow-x-auto px-6 sm:mx-0 sm:flex-wrap sm:px-0">
+              {MEALDB_AREAS.map((a) => (
+                <Pill key={a} active={false} onClick={() => browseArea(a)}>{a}</Pill>
+              ))}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Browse cuisine:</span>
-            {MEALDB_AREAS.map((a) => (
-              <button key={a} onClick={() => browseArea(a)} disabled={importing}
-                className="rounded-full border border-border bg-secondary/40 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground">
-                {a}
-              </button>
-            ))}
-          </div>
-          <div className="max-h-[50vh] space-y-2 overflow-y-auto">
+          <div className="max-h-[50vh] space-y-2 overflow-y-auto" aria-live="polite">
             {importing && importResults.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Searching…</p>}
             {!importing && importUnreachable && (
-              <p className="py-6 text-center text-sm text-muted-foreground">
-                Couldn’t reach TheMealDB. Check your connection and try again.
-              </p>
+              <p className="py-6 text-center text-sm text-muted-foreground">Couldn't reach TheMealDB. Check your connection and try again.</p>
             )}
             {!importing && browsed && !importUnreachable && importResults.length === 0 && (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                Nothing found — TheMealDB's free set is limited (no dosa/biryani, for example). Try a cuisine chip above, a single ingredient like "chicken", or just <span className="font-medium text-foreground">write your own</span>.
+                Nothing found. TheMealDB's free set is small: try a cuisine above, one ingredient like "chicken", or write your own.
               </p>
             )}
             {importResults.map((hit) => (
-              <button key={hit.id} onClick={() => pickImport(hit)} disabled={importing}
-                className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40">
-                <img src={hit.thumb} alt="" className="h-14 w-14 flex-shrink-0 rounded-md object-cover" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{hit.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{[hit.area, hit.category].filter(Boolean).join(' · ')}</p>
-                </div>
-                <Download className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+              <button key={hit.id} type="button" onClick={() => pickImport(hit)} disabled={importing}
+                className="flex w-full items-center gap-3 rounded-md border border-border p-2 text-left transition-colors hover:border-border-strong hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                <img src={hit.thumb} alt="" className="h-14 w-14 shrink-0 rounded-sm object-cover" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{hit.title}</span>
+                  <span className="block truncate text-caption text-muted-foreground">{[hit.area, hit.category].filter(Boolean).join(' · ')}</span>
+                </span>
+                <Download className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
               </button>
             ))}
           </div>
         </DialogContent>
       </Dialog>
 
-      {/* Add / edit dialog */}
+      {/* Add / edit */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Edit recipe' : 'New recipe'}</DialogTitle>
-            <DialogDescription>Ingredients and steps: one per line.</DialogDescription>
-          </DialogHeader>
+        <DialogContent className="sm:max-w-lg">
+          <form onSubmit={save} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>{editing ? 'Edit recipe' : 'Add recipe'}</DialogTitle>
+              <DialogDescription>Ingredients and steps go one per line.</DialogDescription>
+            </DialogHeader>
 
-          <div className="grid gap-4 py-1">
-            <div className="grid gap-2">
-              <Button
-                type="button"
-                variant={dictateOpen ? 'secondary' : 'outline'}
-                size="sm"
-                className="justify-start"
-                onClick={() => setDictateOpen((o) => !o)}
-                aria-expanded={dictateOpen}
-              >
-                <Mic className="mr-2 h-4 w-4" /> Dictate / paste {dictateOpen ? '— hide' : ''}
+            <div className="space-y-2">
+              <Button type="button" variant="outline" size="sm" aria-expanded={dictateOpen} onClick={() => setDictateOpen((o) => !o)}>
+                <Mic className="h-4 w-4" aria-hidden />Dictate or paste
               </Button>
               {dictateOpen && <DictateParse onApply={applyParsed} />}
             </div>
 
-            <div className="relative h-36 overflow-hidden rounded-xl border border-border">
+            <div className="relative h-36 overflow-hidden rounded-md border border-border bg-secondary">
               {draft.image_url ? <img src={draft.image_url} alt="" className="h-full w-full object-cover" /> : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-orange-500/30 to-amber-400/20"><Soup className="h-10 w-10 text-white/70" /></div>
+                <div className="grid h-full w-full place-items-center text-muted-foreground"><Soup className="h-8 w-8" aria-hidden /></div>
               )}
-              <Button type="button" size="sm" variant="secondary" className="absolute bottom-2 right-2 h-8" onClick={autoImage} disabled={fetchingImg}>
-                <Wand2 className={cn('mr-1.5 h-3.5 w-3.5', fetchingImg && 'animate-pulse')} /> {fetchingImg ? 'Finding…' : 'Auto image'}
+              <Button type="button" size="sm" variant="outline" className="absolute bottom-2 right-2 bg-background/70 backdrop-blur" onClick={autoImage} disabled={fetchingImg}>
+                <Wand2 className="h-4 w-4" aria-hidden />{fetchingImg ? 'Finding…' : 'Find a photo'}
               </Button>
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Title</label>
-              <Input autoFocus placeholder="e.g. Lemon Garlic Pasta" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
+            <div className="space-y-2">
+              <Label htmlFor="rc-title">Title</Label>
+              <Input id="rc-title" autoFocus placeholder="Lemon garlic pasta" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-2"><label className="text-sm font-medium">Cuisine</label><Input placeholder="Italian" value={draft.cuisine} onChange={(e) => setDraft((d) => ({ ...d, cuisine: e.target.value }))} /></div>
-              <div className="grid gap-2"><label className="text-sm font-medium">Category</label><Input placeholder="Main / Dessert" value={draft.category} onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))} /></div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2"><Label htmlFor="rc-cuisine">Cuisine</Label><Input id="rc-cuisine" placeholder="Italian" value={draft.cuisine} onChange={(e) => setDraft((d) => ({ ...d, cuisine: e.target.value }))} /></div>
+              <div className="space-y-2"><Label htmlFor="rc-category">Category</Label><Input id="rc-category" placeholder="Main" value={draft.category} onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))} /></div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="grid gap-2"><label className="text-sm font-medium">Prep (m)</label><Input type="number" value={draft.prep_minutes} onChange={(e) => setDraft((d) => ({ ...d, prep_minutes: e.target.value }))} /></div>
-              <div className="grid gap-2"><label className="text-sm font-medium">Cook (m)</label><Input type="number" value={draft.cook_minutes} onChange={(e) => setDraft((d) => ({ ...d, cook_minutes: e.target.value }))} /></div>
-              <div className="grid gap-2"><label className="text-sm font-medium">Serves</label><Input type="number" value={draft.servings} onChange={(e) => setDraft((d) => ({ ...d, servings: e.target.value }))} /></div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Difficulty</label>
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-2"><Label htmlFor="rc-prep">Prep (min)</Label><Input id="rc-prep" inputMode="numeric" className="tabular-nums" value={draft.prep_minutes} onChange={(e) => setDraft((d) => ({ ...d, prep_minutes: e.target.value.replace(/\D/g, '') }))} /></div>
+              <div className="space-y-2"><Label htmlFor="rc-cook">Cook (min)</Label><Input id="rc-cook" inputMode="numeric" className="tabular-nums" value={draft.cook_minutes} onChange={(e) => setDraft((d) => ({ ...d, cook_minutes: e.target.value.replace(/\D/g, '') }))} /></div>
+              <div className="space-y-2"><Label htmlFor="rc-serves">Serves</Label><Input id="rc-serves" inputMode="numeric" className="tabular-nums" value={draft.servings} onChange={(e) => setDraft((d) => ({ ...d, servings: e.target.value.replace(/\D/g, '') }))} /></div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="rc-difficulty">Difficulty</Label>
                 <Select value={draft.difficulty} onValueChange={(v) => setDraft((d) => ({ ...d, difficulty: v as Difficulty }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="rc-difficulty"><SelectValue /></SelectTrigger>
                   <SelectContent>{DIFFICULTY_ORDER.map((d) => <SelectItem key={d} value={d}>{DIFFICULTY_META[d].label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="rc-folder">Folder</Label>
+                <Select value={draft.folder_id != null ? String(draft.folder_id) : '__none__'} onValueChange={(v) => setDraft((d) => ({ ...d, folder_id: v === '__none__' ? null : Number(v) }))}>
+                  <SelectTrigger id="rc-folder"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">No folder</SelectItem>
+                    {folders.map((f) => <SelectItem key={f.id} value={String(f.id)}>{f.name}</SelectItem>)}
+                  </SelectContent>
                 </Select>
               </div>
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Folder</label>
-              <Select value={draft.folder_id != null ? String(draft.folder_id) : '__none__'} onValueChange={(v) => setDraft((d) => ({ ...d, folder_id: v === '__none__' ? null : Number(v) }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Uncategorized</SelectItem>
-                  {folders.map((f) => <SelectItem key={f.id} value={String(f.id)}>{f.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+            <div className="space-y-2">
+              <Label htmlFor="rc-ingredients">Ingredients <span className="text-muted-foreground">(one per line)</span></Label>
+              <Textarea id="rc-ingredients" rows={5} placeholder={'200g spaghetti\n2 cloves garlic\n1 lemon'} value={draft.ingredients.join('\n')} onChange={(e) => setDraft((d) => ({ ...d, ingredients: e.target.value.split('\n') }))} />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Ingredients <span className="text-xs font-normal text-muted-foreground">(one per line)</span></label>
-              <Textarea rows={5} placeholder={'200g spaghetti\n2 cloves garlic\n1 lemon'} value={draft.ingredients.join('\n')} onChange={(e) => setDraft((d) => ({ ...d, ingredients: e.target.value.split('\n') }))} />
+            <div className="space-y-2">
+              <Label htmlFor="rc-steps">Steps <span className="text-muted-foreground">(one per line)</span></Label>
+              <Textarea id="rc-steps" rows={6} placeholder={'Boil the pasta.\nSauté the garlic.\nToss together.'} value={draft.instructions} onChange={(e) => setDraft((d) => ({ ...d, instructions: e.target.value }))} />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Steps <span className="text-xs font-normal text-muted-foreground">(one per line)</span></label>
-              <Textarea rows={6} placeholder={'Boil the pasta.\nSauté garlic.\nToss together.'} value={draft.instructions} onChange={(e) => setDraft((d) => ({ ...d, instructions: e.target.value }))} />
+            <div className="space-y-2">
+              <Label htmlFor="rc-source">Source link <span className="text-muted-foreground">(optional)</span></Label>
+              <Input id="rc-source" inputMode="url" placeholder="https://…" value={draft.source_url} onChange={(e) => setDraft((d) => ({ ...d, source_url: e.target.value }))} />
             </div>
 
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Source URL <span className="text-xs font-normal text-muted-foreground">(optional)</span></label>
-              <Input placeholder="https://…" value={draft.source_url} onChange={(e) => setDraft((d) => ({ ...d, source_url: e.target.value }))} />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button variant="gradient" onClick={save} disabled={saving || !draft.title.trim()}>{saving ? 'Saving…' : editing ? 'Save' : 'Add recipe'}</Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={saving || !draft.title.trim()}>{saving ? 'Saving…' : editing ? 'Save' : 'Add recipe'}</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
-      {/* Folders manager */}
+      {/* Folders */}
       <Dialog open={foldersOpen} onOpenChange={setFoldersOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Folders</DialogTitle>
-            <DialogDescription>Group recipes (e.g. Weeknight, Desserts). Deleting a folder keeps its recipes — they become Uncategorized.</DialogDescription>
+            <DialogDescription>Group recipes, like Weeknight or Desserts. Deleting a folder keeps its recipes.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
-            {folders.length === 0 && <p className="text-sm text-muted-foreground">No folders yet.</p>}
-            {folders.map((f) => (
-              <div key={f.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
-                <Folder className="h-4 w-4 text-muted-foreground" />
-                <span className="flex-1 text-sm">{f.name}</span>
-                <span className="text-xs text-muted-foreground">{folderCount(f.id)}</span>
-                <Button size="icon-sm" variant="ghost" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => askRemoveFolder(f.id)} aria-label={`Delete folder ${f.name}`}><X className="h-4 w-4" /></Button>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <Input placeholder="New folder name" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFolder(); }} />
-            <Button onClick={addFolder} disabled={!newFolder.trim()}><Plus className="h-4 w-4" /></Button>
-          </div>
+          {folders.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No folders yet.</p>
+          ) : (
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {folders.map((f) => (
+                <li key={f.id} className="flex items-center gap-2 pl-3 pr-1">
+                  <Folder className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  <span className="flex-1 truncate text-sm">{f.name}</span>
+                  <span className="text-caption tabular-nums text-muted-foreground">{folderCount(f.id)}</span>
+                  <Button type="button" size="icon-sm" variant="ghost" onClick={() => askRemoveFolder(f.id)} aria-label={`Delete folder ${f.name}`}>
+                    <X className="h-4 w-4" aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form onSubmit={addFolder} className="flex gap-2">
+            <Input aria-label="New folder name" placeholder="New folder name" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} />
+            <Button type="submit" variant="outline" disabled={!newFolder.trim()}>Add folder</Button>
+          </form>
         </DialogContent>
       </Dialog>
 
       <ConfirmDialog
         open={deleteId !== null}
         onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title="Delete this recipe?"
-        description={`This permanently removes ${quoted(recipes.find((r) => r.id === deleteId)?.title, 'the recipe')}.`}
-        confirmText="Delete"
+        title={`Delete ${quoted(recipes.find((r) => r.id === deleteId)?.title, 'this recipe')}?`}
+        description="The recipe is removed for good."
+        confirmText="Delete recipe"
         onConfirm={confirmDelete}
       />
 
@@ -803,7 +751,7 @@ const Recipes = () => {
         open={folderToDelete !== null}
         onOpenChange={(o) => { if (!o) setFolderToDelete(null); }}
         title={`Delete folder ${quoted(folders.find((f) => f.id === folderToDelete)?.name, 'this folder')}?`}
-        description={`Its ${folderToDelete !== null ? folderCount(folderToDelete) : 0} recipes are kept and become Uncategorized.`}
+        description={`Its ${folderToDelete !== null ? folderCount(folderToDelete) : 0} recipes are kept, with no folder.`}
         confirmText="Delete folder"
         onConfirm={() => { if (folderToDelete !== null) void removeFolder(folderToDelete); setFolderToDelete(null); }}
       />

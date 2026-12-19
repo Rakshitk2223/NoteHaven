@@ -1,207 +1,184 @@
-import { useEffect, useState, useMemo } from 'react';
-import { PageShell } from "@/components/PageShell";
+import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Plus, Trash2, Cake, Pencil } from 'lucide-react';
+import { PageShell } from '@/components/PageShell';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Plus, Trash2, Gift, Edit, Search, Cake, CalendarDays, PartyPopper } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { useToast } from '@/components/ui/use-toast';
+import { Label } from '@/components/ui/label';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Stagger, StaggerItem } from "@/components/ui/motion";
+import {
+  ListToolbar, ListSkeleton, NoMatches, LoadError, ListRows, ListRow, RowMenu,
+} from '@/components/ListPage';
+import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { cn } from '@/lib/utils';
 import { parseYMD, formatDateForDisplay } from '@/lib/date-utils';
 import { birthdayYMD, hasBirthYear, NO_BIRTH_YEAR } from '@/lib/birthday-year';
 import { quoted } from '@/components/confirm-copy';
 
 interface Birthday { id: number; name: string; date_of_birth: string; }
 
-// Western zodiac from month (1-12) + day. lastDay[m-1] = last day the sign that
-// *ends* in month m occupies; past it, the next sign begins.
-const ZODIAC_SIGNS = ['Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn'];
-const ZODIAC_EMOJI = ['♑', '♒', '♓', '♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑'];
-const ZODIAC_LASTDAY = [19, 18, 20, 19, 20, 20, 22, 22, 21, 22, 21, 21];
-function zodiacFor(month: number, day: number) {
-  const i = day > ZODIAC_LASTDAY[month - 1] ? month : month - 1;
-  return { sign: ZODIAC_SIGNS[i], emoji: ZODIAC_EMOJI[i] };
+const BIRTHDAYS_KEY = ['birthdays', 'list'];
+
+async function fetchBirthdays(): Promise<Birthday[]> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user;
+  if (!user) throw new Error('Not signed in');
+  const { data, error } = await supabase
+    .from('birthdays')
+    .select('id, name, date_of_birth')
+    .eq('user_id', user.id)
+    .order('date_of_birth', { ascending: true });
+  if (error) throw error;
+  return data ?? [];
 }
+
+// Western zodiac from month (1-12) + day, as a word (no zodiac emoji: UI-RULES §11).
+// lastDay[m-1] = last day the sign that *ends* in month m occupies; past it, the next begins.
+const ZODIAC_SIGNS = ['Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn'];
+const ZODIAC_LASTDAY = [19, 18, 20, 19, 20, 20, 22, 22, 21, 22, 21, 21];
+const zodiacFor = (month: number, day: number) => ZODIAC_SIGNS[day > ZODIAC_LASTDAY[month - 1] ? month : month - 1];
 
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
 
-const AVATAR_GRADIENTS = [
-  'from-indigo-500 to-cyan-400', 'from-rose-500 to-orange-400', 'from-emerald-500 to-teal-400',
-  'from-violet-500 to-fuchsia-400', 'from-blue-500 to-sky-400', 'from-amber-500 to-yellow-400',
-  'from-pink-500 to-rose-400', 'from-purple-500 to-indigo-400',
-];
-const gradientFor = (name: string) => AVATAR_GRADIENTS[(name.charCodeAt(0) || 0) % AVATAR_GRADIENTS.length];
+/** Days until the next birthday (0 = today). */
+const daysUntil = (iso: string) => {
+  const base = parseYMD(iso);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const target = new Date(now.getFullYear(), base.getMonth(), base.getDate());
+  if (target.getTime() < now.getTime()) target.setFullYear(now.getFullYear() + 1);
+  return Math.round((target.getTime() - now.getTime()) / 86_400_000);
+};
+
+/** The age the person turns on their NEXT birthday. */
+const turningAge = (iso: string) => {
+  const base = parseYMD(iso);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const thisYear = new Date(now.getFullYear(), base.getMonth(), base.getDate());
+  return (thisYear.getTime() < now.getTime() ? now.getFullYear() + 1 : now.getFullYear()) - base.getFullYear();
+};
+
+/** "12/03/1990 · turns 37", or just "12 Mar" for a birthday saved without a year. */
+const birthLine = (dob: string) =>
+  hasBirthYear(dob)
+    ? `${formatDateForDisplay(dob)} · turns ${turningAge(dob)}`
+    : parseYMD(dob).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+const whenLabel = (days: number) => (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`);
+
+function Avatar({ name, large }: { name: string; large?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'grid shrink-0 place-items-center rounded-full bg-secondary font-semibold text-muted-foreground',
+        large ? 'h-14 w-14 text-lg' : 'h-9 w-9 text-caption',
+      )}
+    >
+      {initials(name)}
+    </span>
+  );
+}
 
 const Birthdays = () => {
-  const [birthdays, setBirthdays] = useState<Birthday[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data: birthdays, setData: setBirthdays, isPending: loading, isError, refetch } = useListQuery<Birthday>(BIRTHDAYS_KEY, fetchBirthdays);
+
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [newName, setNewName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  
-  // Modern date picker states
+  const [saving, setSaving] = useState(false);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
-  
-  const { toast } = useToast();
+  const [deleteId, setDeleteId] = useState<number | null>(null);
 
-  useEffect(() => { fetchBirthdays(); }, []);
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!newName.trim() || selectedMonth === null || selectedDay === null || saving) return;
 
-  const fetchBirthdays = async () => {
-    try {
-      setLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) throw new Error('Not authenticated');
-      const { data, error } = await supabase
-        .from('birthdays')
-        .select('id, name, date_of_birth')
-        .eq('user_id', user.id)
-        .order('date_of_birth', { ascending: true });
-      if (error) throw error;
-  setBirthdays(data || []);
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : 'An error occurred';
-      toast({ title: 'Error', description: message, variant: 'destructive' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAdd = async () => {
-    if (!newName.trim() || selectedMonth === null || selectedDay === null) return;
-
-    // Clamp the day to the selected month. Picking Jan 31 and then switching to
-    // February left selectedDay at 31, which built "2000-02-31" and came back as
-    // a raw Postgres "date/time field value out of range" error.
+    // Clamp the day to the month: Jan 31 then February built "2000-02-31", a raw Postgres error.
     const lastDay = new Date(selectedYear ?? NO_BIRTH_YEAR, selectedMonth, 0).getDate();
     const day = Math.min(selectedDay, lastDay);
-
     // No year picked → the "no year" sentinel (lib/birthday-year).
     const dateString = birthdayYMD(selectedYear, selectedMonth, day);
 
-    // Captured before the reset below clears editingId — the success toast used
-    // to read it afterwards and so always said "added", even on an edit.
-    const wasEditing = editingId != null;
-
+    setSaving(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const user = session?.user;
-      if (!user) throw new Error('Not authenticated');
+      if (!user) throw new Error('Not signed in');
       if (editingId == null) {
         const { data, error } = await supabase
           .from('birthdays')
           .insert([{ user_id: user.id, name: newName.trim(), date_of_birth: dateString }])
-          .select()
+          .select('id, name, date_of_birth')
           .single();
         if (error) throw error;
-        setBirthdays(prev => [...prev, data]);
+        setBirthdays((prev) => [...prev, data]);
       } else {
         const { data, error } = await supabase
           .from('birthdays')
           .update({ name: newName.trim(), date_of_birth: dateString })
           .eq('id', editingId)
-          .select()
+          .select('id, name, date_of_birth')
           .single();
         if (error) throw error;
-        setBirthdays(prev => prev.map(b => b.id === editingId ? data : b));
+        setBirthdays((prev) => prev.map((b) => (b.id === editingId ? data : b)));
       }
-      // reset and close
-      setEditingId(null);
-      setNewName('');
-      setSelectedYear(null);
-      setSelectedMonth(null);
-      setSelectedDay(null);
       setShowModal(false);
-      toast({ title: wasEditing ? 'Birthday updated' : 'Birthday added', variant: 'default' });
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : 'An error occurred';
-      toast({ title: 'Error', description: message, variant: 'destructive' });
+    } catch (err) {
+      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    const id = deleteConfirm.id;
-    if (!id) return;
-
+    const id = deleteId;
+    setDeleteId(null);
+    if (id == null) return;
     try {
-      const { error } = await supabase.from('birthdays').delete().eq('id', id);
-      if (error) throw error;
-      setBirthdays(prev => prev.filter(b => b.id !== id));
-      toast({ title: 'Birthday deleted', variant: 'default' });
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : 'An error occurred';
-      toast({ title: 'Error', description: message, variant: 'destructive' });
-    } finally {
-      setDeleteConfirm({ open: false, id: null });
+      await optimistic<Birthday>(qc, BIRTHDAYS_KEY, (rows) => rows.filter((b) => b.id !== id), async () => {
+        const { error } = await supabase.from('birthdays').delete().eq('id', id);
+        if (error) throw error;
+      });
+      toast({ title: 'Deleted' });
+    } catch {
+      toast({ title: "Couldn't delete", description: 'Check your connection and try again.', variant: 'destructive' });
     }
   };
 
-  // Helper: days until/since birthday
-  const daysDifference = (iso: string) => {
-    const base = parseYMD(iso);
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    const target = new Date(now.getFullYear(), base.getMonth(), base.getDate());
-    if (target.getTime() < now.getTime()) {
-      target.setFullYear(now.getFullYear() + 1);
-    }
-    return Math.ceil((target.getTime() - now.getTime()) / (1000*60*60*24));
-  };
-
-  // The age the person turns on their NEXT birthday.
-  const turningAge = (iso: string) => {
-    const base = parseYMD(iso);
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    let nextYear = now.getFullYear();
-    const thisYear = new Date(now.getFullYear(), base.getMonth(), base.getDate());
-    if (thisYear.getTime() < now.getTime()) nextYear += 1;
-    return nextYear - base.getFullYear();
-  };
-
-  // "12/03/1990 · turns 37", or just "12 Mar" for a birthday saved without a year.
-  const birthLine = (dob: string, age: number) =>
-    hasBirthYear(dob)
-      ? `${formatDateForDisplay(dob)} · turns ${age}`
-      : parseYMD(dob).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-
-  // Birthdays grouped for the redesigned layout: the nearest one (hero), this
-  // calendar month, and the full list sorted by who's up soonest.
+  // The nearest birthday (the hero), still-to-come this month, then everyone else by
+  // who's soonest; each person appears once.
   const groups = useMemo(() => {
     const now = new Date();
     now.setHours(0, 0, 0, 0);
-    const withMeta = birthdays.map((b) => ({
-      ...b,
-      days: daysDifference(b.date_of_birth),
-      date: parseYMD(b.date_of_birth),
-    }));
+    const withMeta = birthdays.map((b) => ({ ...b, days: daysUntil(b.date_of_birth), date: parseYMD(b.date_of_birth) }));
     const bySoonest = [...withMeta].sort((a, b) => a.days - b.days);
     const next = bySoonest[0] ?? null;
-    // Still to come this month: ones already past read "In 347 days" here, and
-    // the hero's person isn't repeated right under it.
     const thisMonth = withMeta
       .filter((b) => b.date.getMonth() === now.getMonth() && b.date.getDate() >= now.getDate() && b.id !== next?.id)
       .sort((a, b) => a.date.getDate() - b.date.getDate());
-    // Everyone not already shown above, so each person appears once.
     const shown = new Set([next?.id, ...thisMonth.map((b) => b.id)]);
     return { next, thisMonth, rest: bySoonest.filter((b) => !shown.has(b.id)) };
   }, [birthdays]);
 
-  // Filtered birthdays based on search
   const filteredBirthdays = useMemo(() => {
-    if (!searchQuery.trim()) return birthdays;
-    return birthdays.filter(b => 
-      b.name.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return birthdays
+      .filter((b) => b.name.toLowerCase().includes(q))
+      .sort((a, b) => daysUntil(a.date_of_birth) - daysUntil(b.date_of_birth));
   }, [birthdays, searchQuery]);
 
   // Changing the year or month can invalidate the chosen day (Jan 31 -> Feb).
@@ -253,280 +230,170 @@ const Birthdays = () => {
     : 31;
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
-  const BirthdayCard = ({ birthday }: { birthday: Birthday }) => {
-    const date = parseYMD(birthday.date_of_birth);
-    const days = daysDifference(birthday.date_of_birth);
-    const age = turningAge(birthday.date_of_birth);
-    const z = zodiacFor(date.getMonth() + 1, date.getDate());
-    const isToday = days === 0;
-    const soon = days > 0 && days <= 7;
-
+  const renderRow = (b: Birthday) => {
+    const days = daysUntil(b.date_of_birth);
     return (
-      <div className={cn('zen-card group relative flex items-center gap-3 p-4', isToday && 'ring-1 ring-primary/50 shadow-glow')}>
-        <div className={cn('grid h-12 w-12 flex-shrink-0 place-items-center rounded-full bg-gradient-to-br text-base font-bold text-white shadow-md', gradientFor(birthday.name))}>
-          {initials(birthday.name)}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold leading-tight">{birthday.name}</p>
-          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-            <span title={z.sign}>{z.emoji}</span>{birthLine(birthday.date_of_birth, age)}
-          </p>
-          <span className={cn(
-            'mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-            isToday ? 'animate-pulse bg-primary/15 text-primary' : soon ? 'bg-warning/15 text-warning' : 'bg-secondary/60 text-muted-foreground',
-          )}>
-            {isToday ? '🎉 Today!' : `In ${days} ${days === 1 ? 'day' : 'days'}`}
+      <ListRow
+        key={b.id}
+        onOpen={() => openEditModal(b)}
+        leading={<Avatar name={b.name} />}
+        title={b.name}
+        meta={birthLine(b.date_of_birth)}
+        aside={(
+          <span className={cn('text-caption tabular-nums', days === 0 ? 'font-semibold text-success' : days <= 7 ? 'text-warning' : 'text-muted-foreground')}>
+            {whenLabel(days)}
           </span>
-        </div>
-        <div className="flex flex-shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          <Button size="icon" variant="ghost" onClick={() => openEditModal(birthday)} className="h-8 w-8 hover:bg-secondary" aria-label={`Edit ${birthday.name}`}>
-            <Edit className="h-4 w-4" />
-          </Button>
-          <Button size="icon" variant="ghost" onClick={() => setDeleteConfirm({ open: true, id: birthday.id })} className="h-8 w-8 text-destructive hover:bg-destructive/10" aria-label={`Delete ${birthday.name}`}>
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-    );
-  };
-
-  const HeroBirthday = ({ birthday }: { birthday: Birthday }) => {
-    const date = parseYMD(birthday.date_of_birth);
-    const days = daysDifference(birthday.date_of_birth);
-    const age = turningAge(birthday.date_of_birth);
-    const z = zodiacFor(date.getMonth() + 1, date.getDate());
-    const isToday = days === 0;
-
-    return (
-      <div className="aurora-card relative flex items-center gap-5 overflow-hidden p-5 sm:p-6">
-        <div className={cn('grid h-16 w-16 flex-shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-2xl font-bold text-white shadow-lg sm:h-20 sm:w-20', gradientFor(birthday.name))}>
-          {initials(birthday.name)}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
-            <PartyPopper className="h-3.5 w-3.5" /> Next birthday
-          </p>
-          <h2 className="truncate text-xl font-bold sm:text-2xl">{birthday.name}</h2>
-          <p className="truncate text-sm text-muted-foreground">{z.emoji} {z.sign} · {birthLine(birthday.date_of_birth, age)}</p>
-        </div>
-        <div className="flex-shrink-0 text-right">
-          {isToday ? (
-            <p className="animate-pulse text-2xl font-bold text-primary">🎉<br />Today!</p>
-          ) : (
-            <>
-              <p className="gradient-text text-4xl font-bold tabular-nums sm:text-5xl">{days}</p>
-              <p className="text-xs text-muted-foreground">{days === 1 ? 'day' : 'days'} away</p>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  // One search box, shown in the desktop header and (via mobileToolbar) on phones,
-  // where `actions` don't render (audit F-X08).
-  const searchBox = (
-    <div className="relative">
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-      <Input
-        placeholder="Search birthdays by name..."
-        aria-label="Search birthdays"
-        value={searchQuery}
-        onChange={(e) => setSearchQuery(e.target.value)}
-        className="pl-10"
+        )}
+        actions={(
+          <RowMenu
+            name={b.name}
+            actions={[
+              { label: 'Edit', icon: Pencil, onSelect: () => openEditModal(b) },
+              { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(b.id), destructive: true },
+            ]}
+          />
+        )}
       />
-    </div>
-  );
+    );
+  };
+
+  const next = groups.next;
+  const listEmpty = !loading && !isError && birthdays.length === 0;
 
   return (
     <PageShell
       title="Birthdays"
       icon={Cake}
-      subtitle={birthdays.length > 0 ? `${birthdays.length} ${birthdays.length === 1 ? 'birthday' : 'birthdays'} tracked` : undefined}
-      // The page has its own search, so the header's ⌘K icon would be a second magnifier.
+      maxWidth="5xl"
+      subtitle={birthdays.length > 0 ? `${birthdays.length} ${birthdays.length === 1 ? 'person' : 'people'}` : undefined}
       hideSearch
-      // With nobody saved, the empty state carries the one Add (and there's nothing to search).
-      actions={!loading && birthdays.length === 0 ? undefined : (
-        <>
-          <div className="w-64">{searchBox}</div>
-          <Button variant="gradient" onClick={openAddModal}><Plus className="h-4 w-4 mr-2" />Add Birthday</Button>
-        </>
-      )}
-      mobileToolbar={!loading && birthdays.length === 0 ? undefined : searchBox}
-      mobileActions={!loading && birthdays.length === 0 ? undefined : (
-        <Button variant="gradient" size="icon-sm" onClick={openAddModal} aria-label="Add birthday"><Plus className="h-4 w-4" /></Button>
+      // With nobody saved, the empty state carries the one Add.
+      actions={listEmpty ? undefined : <Button onClick={openAddModal}><Plus className="h-4 w-4" aria-hidden />Add birthday</Button>}
+      mobileActions={listEmpty ? undefined : (
+        <Button size="icon" onClick={openAddModal} aria-label="Add birthday"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
       <div className="space-y-6">
+        {birthdays.length > 0 && (
+          <ListToolbar search={searchQuery} onSearch={setSearchQuery} searchLabel="Search by name" />
+        )}
+
         {loading ? (
-              <div className="text-center py-12">
-                <p className="text-muted-foreground">Loading birthdays...</p>
-              </div>
-            ) : birthdays.length === 0 ? (
-              <div className="text-center py-12 zen-card">
-                <Gift className="h-16 w-16 mx-auto mb-4 text-muted-foreground/50" />
-                <h3 className="text-lg font-semibold mb-2">No birthdays yet</h3>
-                <p className="text-muted-foreground mb-4">Add your first birthday to get started!</p>
-                <Button onClick={openAddModal}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Birthday
-                </Button>
-              </div>
-            ) : searchQuery ? (
-              /* Search Results */
-              <div>
-                <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
-                  <Search className="h-5 w-5 text-muted-foreground" />
-                  Results ({filteredBirthdays.length})
-                </h2>
-                {filteredBirthdays.length === 0 ? (
-                  <p className="py-8 text-center text-muted-foreground">No birthdays found matching "{searchQuery}"</p>
-                ) : (
-                  <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredBirthdays.map(b => (
-                      <StaggerItem key={b.id} hover={false}>
-                        <BirthdayCard birthday={b} />
-                      </StaggerItem>
-                    ))}
-                  </Stagger>
-                )}
-              </div>
-            ) : (
-              <>
-                {/* Hero — whoever's up next */}
-                {groups.next && <HeroBirthday birthday={groups.next} />}
-
-                {/* This month */}
-                {groups.thisMonth.length > 0 && (
-                  <section>
-                    <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-                      <Cake className="h-5 w-5 text-primary" /> This month
-                      <span className="text-sm font-normal text-muted-foreground">({groups.thisMonth.length})</span>
-                    </h2>
-                    <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {groups.thisMonth.map(b => (
-                        <StaggerItem key={b.id} hover={false}>
-                          <BirthdayCard birthday={b} />
-                        </StaggerItem>
-                      ))}
-                    </Stagger>
-                  </section>
-                )}
-
-                {/* Everyone else — sorted by who's soonest */}
-                {groups.rest.length > 0 && (
-                <section>
-                  <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-                    <CalendarDays className="h-5 w-5 text-muted-foreground" /> Later
-                    <span className="text-sm font-normal text-muted-foreground">· soonest first</span>
-                  </h2>
-                  <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {groups.rest.map(b => (
-                      <StaggerItem key={b.id} hover={false}>
-                        <BirthdayCard birthday={b} />
-                      </StaggerItem>
-                    ))}
-                  </Stagger>
-                </section>
-                )}
-              </>
+          <ListSkeleton variant="rows" />
+        ) : isError ? (
+          <LoadError what="birthdays" onRetry={() => void refetch()} />
+        ) : birthdays.length === 0 ? (
+          <EmptyState
+            icon={Cake}
+            title="No birthdays yet"
+            description="Add the people you don't want to forget. The year is optional."
+            action={<Button onClick={openAddModal}><Plus className="h-4 w-4" aria-hidden />Add birthday</Button>}
+          />
+        ) : searchQuery.trim() ? (
+          filteredBirthdays.length === 0
+            ? <NoMatches noun="people" onClear={() => setSearchQuery('')}>Nobody matches “{searchQuery.trim()}”.</NoMatches>
+            : <ListRows label="Search results">{filteredBirthdays.map(renderRow)}</ListRows>
+        ) : (
+          <>
+            {next && (
+              <section aria-labelledby="next-birthday">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(next)}
+                  className="flex w-full items-center gap-4 rounded-md border border-border bg-card p-4 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:p-6"
+                >
+                  <Avatar name={next.name} large />
+                  <div className="min-w-0 flex-1">
+                    <span id="next-birthday" className="block text-label text-muted-foreground">Next birthday</span>
+                    <span className="block truncate text-h2 text-foreground">{next.name}</span>
+                    <span className="block truncate text-caption text-muted-foreground">
+                      {birthLine(next.date_of_birth)} · {zodiacFor(next.date.getMonth() + 1, next.date.getDate())}
+                    </span>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    {next.days === 0 ? (
+                      <span className="block text-h2 text-success">Today</span>
+                    ) : (
+                      <>
+                        <span className="block text-2xl font-bold tabular-nums text-foreground">{next.days}</span>
+                        <span className="block text-caption text-muted-foreground">{next.days === 1 ? 'day' : 'days'} away</span>
+                      </>
+                    )}
+                  </div>
+                </button>
+              </section>
             )}
+
+            {groups.thisMonth.length > 0 && (
+              <section aria-labelledby="bd-this-month" className="space-y-2">
+                <h2 id="bd-this-month" className="text-label text-muted-foreground">Later this month</h2>
+                <ListRows>{groups.thisMonth.map(renderRow)}</ListRows>
+              </section>
+            )}
+
+            {groups.rest.length > 0 && (
+              <section aria-labelledby="bd-later" className="space-y-2">
+                <h2 id="bd-later" className="text-label text-muted-foreground">Coming up</h2>
+                <ListRows>{groups.rest.map(renderRow)}</ListRows>
+              </section>
+            )}
+          </>
+        )}
       </div>
 
-      <Dialog open={showModal} onOpenChange={(open) => {
-        setShowModal(open);
-        if (!open) { setEditingId(null); setNewName(''); setSelectedYear(null); setSelectedMonth(null); setSelectedDay(null); }
-      }}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader><DialogTitle>{editingId == null ? 'Add Birthday' : 'Edit Birthday'}</DialogTitle></DialogHeader>
-          <div className="space-y-4 sm:space-y-5 pt-4">
+      <Dialog open={showModal} onOpenChange={setShowModal}>
+        <DialogContent className="sm:max-w-[480px]">
+          <form onSubmit={handleSave} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>{editingId == null ? 'Add birthday' : 'Edit birthday'}</DialogTitle>
+              <DialogDescription>Leave the year out if you don't know it.</DialogDescription>
+            </DialogHeader>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Name</label>
-              <Input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Person's name" className="h-10 sm:h-11" />
+              <Label htmlFor="bd-name">Name</Label>
+              <Input id="bd-name" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Their name" />
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Date of Birth</label>
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <div className="space-y-1">
-                  <Select
-                    value={selectedMonth?.toString()}
-                    onValueChange={(v) => selectMonth(Number(v))}
-                  >
-                    <SelectTrigger className="h-10 sm:h-11" aria-label="Month">
-                      <SelectValue placeholder="Month" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {months.map(month => (
-                        <SelectItem key={month.value} value={month.value.toString()}>
-                          {month.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <Select
-                    value={selectedDay?.toString()}
-                    onValueChange={(v) => setSelectedDay(Number(v))}
-                    disabled={!selectedMonth}
-                  >
-                    <SelectTrigger className="h-10 sm:h-11" aria-label="Day">
-                      <SelectValue placeholder="Day" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
-                      {days.map(day => (
-                        <SelectItem key={day} value={day.toString()}>
-                          {day}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  {/* Optional: a birthday without a year stores NO_BIRTH_YEAR and shows no age. */}
-                  <Select value={selectedYear?.toString() ?? 'none'} onValueChange={(v) => selectYear(v === 'none' ? null : Number(v))}>
-                    <SelectTrigger className="h-10 sm:h-11" aria-label="Year (optional)"><SelectValue placeholder="Year" /></SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
-                      <SelectItem value="none">No year</SelectItem>
-                      {years.map(year => (
-                        <SelectItem key={year} value={year.toString()}>
-                          {year}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+            <fieldset className="space-y-2">
+              <legend className="text-label">Birthday</legend>
+              <div className="grid grid-cols-[1.4fr_1fr_1.2fr] gap-2">
+                <Select value={selectedMonth?.toString()} onValueChange={(v) => selectMonth(Number(v))}>
+                  <SelectTrigger aria-label="Month"><SelectValue placeholder="Month" /></SelectTrigger>
+                  <SelectContent>
+                    {months.map((m) => <SelectItem key={m.value} value={m.value.toString()}>{m.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={selectedDay?.toString()} onValueChange={(v) => setSelectedDay(Number(v))} disabled={!selectedMonth}>
+                  <SelectTrigger aria-label="Day"><SelectValue placeholder="Day" /></SelectTrigger>
+                  <SelectContent className="max-h-[300px]">
+                    {days.map((d) => <SelectItem key={d} value={d.toString()}>{d}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {/* Optional: a birthday without a year stores NO_BIRTH_YEAR and shows no age. */}
+                <Select value={selectedYear?.toString() ?? 'none'} onValueChange={(v) => selectYear(v === 'none' ? null : Number(v))}>
+                  <SelectTrigger aria-label="Year (optional)"><SelectValue placeholder="Year" /></SelectTrigger>
+                  <SelectContent className="max-h-[300px]">
+                    <SelectItem value="none">No year</SelectItem>
+                    {years.map((y) => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
-              {selectedMonth && selectedDay && (
-                <p className="text-xs text-muted-foreground mt-2">
-                  Selected: {months.find(m => m.value === selectedMonth)?.label} {selectedDay}{selectedYear ? `, ${selectedYear}` : ' (no year)'}
-                </p>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button
-                disabled={!newName.trim() || !selectedMonth || !selectedDay}
-                onClick={handleAdd}
-              >
-                {editingId == null ? 'Add Birthday' : 'Update Birthday'}
+            </fieldset>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
+              <Button type="submit" disabled={saving || !newName.trim() || !selectedMonth || !selectedDay}>
+                {saving ? 'Saving…' : editingId == null ? 'Add birthday' : 'Save'}
               </Button>
-            </div>
-          </div>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
       <ConfirmDialog
-        open={deleteConfirm.open}
-        onOpenChange={(open) => setDeleteConfirm({ open, id: null })}
+        open={deleteId !== null}
+        onOpenChange={(open) => { if (!open) setDeleteId(null); }}
         onConfirm={handleDelete}
-        title="Delete Birthday"
-        description={(() => {
-          const name = birthdays.find((b) => b.id === deleteConfirm.id)?.name;
-          return `${name ? `Delete ${quoted(name)}'s birthday` : 'Delete this birthday'}? This action cannot be undone.`;
-        })()}
+        title={`Delete ${quoted(birthdays.find((b) => b.id === deleteId)?.name, 'this birthday')}?`}
+        description="Their birthday is removed for good."
+        confirmText="Delete birthday"
       />
     </PageShell>
   );
