@@ -13,15 +13,37 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { useReaderImport, type ReadyExtra } from '@/hooks/media/useReaderImport';
 import { SOURCE_LABEL } from '@/lib/media-sources';
-import { shelfCategories, BIG_ADD_CONFIRM, type CategoryFrom, type NewLine, type ShelfRule, type ShelfStatus, type WeeklySummary } from '@/lib/tachimanga/weekly';
+import { shelfCategories, BIG_ADD_CONFIRM, type CategoryFrom, type NewLine, type ShelfRule, type ShelfStatus, type UpdatedLine, type WeeklySummary } from '@/lib/tachimanga/weekly';
+import { undoSummary, type UndoOutcome } from '@/lib/media-bulk';
 
 const NEVER = '\u0000never';
 const LIST = '\u0000list';
 const FROM: Record<CategoryFrom, string> = { you: 'your pick', shelf: 'from its shelf', match: 'from its match', reader: 'from the reader', guess: 'a guess' };
 /** A shelf's status for its NEW titles. 'auto' (no status on the rule) = Reading if started, else Plan to Read. */
 const STATUS_CHOICES: Array<{ id: ShelfStatus | 'auto'; label: string }> = [
-  { id: 'auto', label: 'Reading' }, { id: 'Plan to Read', label: 'Planned' }, { id: 'Completed', label: 'Completed' }, { id: 'On Hold', label: 'On hold' },
+  { id: 'auto', label: 'Reading if started' }, { id: 'Plan to Read', label: 'Planned' }, { id: 'Completed', label: 'Completed' }, { id: 'On Hold', label: 'On hold' },
 ];
+/** What an Updated line changes, in his words: the chapter, else the status, the reader's latest, a cover. */
+function changeText(l: UpdatedLine): string | null {
+  const parts = [
+    l.chapter ? `Ch ${l.chapter.from ?? 0} → Ch ${l.chapter.to}` : null,
+    l.status ? `${l.status.from ?? 'No status'} → ${l.status.to}` : null,
+    !l.chapter && l.latest ? `Reader has Ch ${l.latest.to}` : null,
+    l.cover ? 'New cover' : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+function UpdatedRow({ l, boxed }: { l: UpdatedLine; boxed?: boolean }) {
+  const change = changeText(l);
+  return (
+    <div className={cn('flex items-center justify-between gap-2 text-sm', boxed && 'px-3.5 py-3')}>
+      <span className="truncate font-semibold text-foreground">{l.title}</span>
+      {change && <span className="shrink-0 text-xs text-muted-foreground">{change}</span>}
+    </div>
+  );
+}
+
 const STAGE: Record<string, string> = { unzipping: 'Opening the backup…', opening: 'Reading its library…', reading: 'Reading titles…', hashing: 'Almost there…' };
 
 export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -108,7 +130,7 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
             onPick={imp.pickTie} onNew={imp.tieIsNew} onSkip={imp.skipTie}
             onCategory={imp.setCategory} onLink={imp.toggleLink} onSameAs={imp.sameAs} />
         ) : (
-          <Done summary={p.summary} outcome={p.outcome} undone={!!p.undone} onUndo={() => void imp.undo()} onDone={close} />
+          <Done summary={p.summary} outcome={p.outcome} undone={p.undone ?? null} undoError={p.undoError ?? null} undoing={imp.undoing} onUndo={() => void imp.undo()} onDone={close} />
         )}
       </DialogContent>
     </Dialog>
@@ -187,12 +209,17 @@ function Preview({ summary, extra, busy, blocked, onApply, onRules, onPick, onNe
         { n: summary.unchanged, label: 'Unchanged', tone: 'text-faint' },
       ]} />
       <div className="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto">
-        {summary.lines.updated.slice(0, 50).map((l) => (
-          <p key={l.media_id} className="flex items-center justify-between gap-2 text-sm">
-            <span className="truncate font-semibold text-foreground">{l.title}</span>
-            {l.chapter && <span className="shrink-0 text-xs text-muted-foreground">Ch {l.chapter.from ?? 0} → <b className="text-accent-2">Ch {l.chapter.to}</b></span>}
-          </p>
+        {summary.lines.guessed.map((g) => (
+          // D2: an unsure match updates his title by default; said plainly, with "Add as new" one tap away.
+          <div key={g.origin_key} className="flex flex-col gap-1.5 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p className="min-w-0 font-semibold text-foreground">{g.reader_title}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-xs text-muted-foreground">Updates <b className="text-foreground">{g.title}</b> · not sure it’s the same</p>
+              <Button type="button" size="sm" variant="outline" className="h-9 shrink-0" onClick={() => onNew(g.origin_key)}>Add as new</Button>
+            </div>
+          </div>
         ))}
+        {summary.lines.updated.slice(0, 50).map((l) => <UpdatedRow key={l.media_id} l={l} />)}
         {summary.lines.new.map((l) => <NewTitle key={l.origin_key} l={l} onCategory={onCategory} onLink={onLink} onSkip={onSkip} onSameAs={onSameAs} />)}
         {ties.map((t) => t.reason === 'tie' && (
           <div key={t.origin_key} className="flex flex-col gap-1.5 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -224,8 +251,9 @@ function Preview({ summary, extra, busy, blocked, onApply, onRules, onPick, onNe
   );
 }
 
-function Done({ summary, outcome, undone, onUndo, onDone }: {
-  summary: WeeklySummary; outcome: { added: number; updated: number; failed: number; stoppedEarly: boolean; linked: number }; undone: boolean;
+function Done({ summary, outcome, undone, undoError, undoing, onUndo, onDone }: {
+  summary: WeeklySummary; outcome: { added: number; updated: number; failed: number; skipped?: number; stoppedEarly: boolean; linked: number };
+  undone: UndoOutcome | null; undoError: string | null; undoing: boolean;
   onUndo: () => void; onDone: () => void;
 }) {
   const lines = summary.lines.updated;
@@ -236,7 +264,7 @@ function Done({ summary, outcome, undone, onUndo, onDone }: {
         <div>
           <DialogTitle className="pr-12 text-xl font-bold text-foreground">{undone ? 'Import undone' : 'Import done'}</DialogTitle>
           <DialogDescription>
-            {[outcome.linked ? `${outcome.linked} new linked` : null,
+            {undone ? undoSummary(undone) : [outcome.linked ? `${outcome.linked} new linked` : null,
               summary.ignored.never ? `${summary.ignored.never} not synced` : null,
               // "matches" only when nothing was added or updated.
               !outcome.added && !outcome.updated ? 'Your list matches the backup' : null].filter(Boolean).join(' · ') || ' '}
@@ -249,14 +277,16 @@ function Done({ summary, outcome, undone, onUndo, onDone }: {
         { n: summary.unchanged, label: 'Unchanged', tone: 'text-faint' },
       ]} />
       {outcome.stoppedEarly && <p role="alert" className="text-sm text-warning">The import stopped early: the undo journal couldn’t be written. What’s done can be undone.</p>}
+      {(outcome.failed > 0 || (outcome.skipped ?? 0) > 0) && (
+        <p role="status" className="text-sm text-warning">
+          {[outcome.failed ? `${outcome.failed} couldn’t be saved (they’ll show again next import)` : null,
+            outcome.skipped ? `${outcome.skipped} changed in NoteHaven since, left as they are` : null].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {undoError && <p role="alert" className="text-sm text-destructive">{undoError}</p>}
       {lines.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {lines.slice(0, 3).map((l) => (
-            <li key={l.media_id} className="flex items-center justify-between gap-2 px-3.5 py-3 text-sm">
-              <span className="truncate font-semibold text-foreground">{l.title}</span>
-              {l.chapter && <span className="shrink-0 text-xs text-muted-foreground">Ch {l.chapter.from ?? 0} → <b className="text-accent-2">Ch {l.chapter.to}</b></span>}
-            </li>
-          ))}
+          {lines.slice(0, 3).map((l) => <li key={l.media_id}><UpdatedRow l={l} boxed /></li>)}
           {lines.length > 3 && <li className="px-3.5 py-3 text-sm font-semibold text-primary">and {lines.length - 3} more</li>}
         </ul>
       )}
@@ -264,7 +294,9 @@ function Done({ summary, outcome, undone, onUndo, onDone }: {
         <Lock className="h-3.5 w-3.5" aria-hidden="true" /> Backup thrown away. Nothing from it is kept.
       </p>
       <div className="flex gap-2">
-        <Button type="button" variant="outline" className="h-12 flex-1" disabled={undone} onClick={onUndo}><Undo2 className="h-4 w-4" aria-hidden="true" /> Undo import</Button>
+        <Button type="button" variant="outline" className="h-12 flex-1" disabled={!!undone || undoing} onClick={onUndo}>
+          {undoing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Undo2 className="h-4 w-4" aria-hidden="true" />} {undoing ? 'Undoing…' : 'Undo import'}
+        </Button>
         <Button type="button" variant="gradient" className="h-12 flex-1 text-base" onClick={onDone}>Done</Button>
       </div>
     </>

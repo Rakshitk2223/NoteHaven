@@ -42,7 +42,7 @@ export type ReaderImportPhase =
   | { kind: 'applying'; summary: WeeklySummary; extra: ReadyExtra }
   /** Apply refused before writing anything. */
   | { kind: 'blocked'; summary: WeeklySummary; extra: ReadyExtra; reason: 'journal-unreachable' | 'needs-confirm' }
-  | { kind: 'done'; summary: WeeklySummary; outcome: WeeklyOutcome; undone?: UndoOutcome };
+  | { kind: 'done'; summary: WeeklySummary; outcome: WeeklyOutcome; undone?: UndoOutcome; undoError?: string };
 
 export interface ReadyExtra {
   /** Shelves in this backup he has never set (synced by their default). */
@@ -264,12 +264,26 @@ export function useReaderImport() {
     }
   }, [phase.kind, refresh]);
 
+  // One Undo at a time, never cut off by an app update, and a failure says so (the Done screen stays).
+  const [undoing, setUndoing] = useState(false);
   const undo = useCallback(async () => {
-    if (phase.kind !== 'done' || phase.undone) return;
-    const u = await undoWeekly(phase.outcome);
-    refresh();
-    setPhase({ ...phase, undone: u });
-  }, [phase, refresh]);
+    if (phase.kind !== 'done' || phase.undone || undoing) return;
+    const outcome = phase.outcome;
+    setUndoing(true);
+    holdReload('media-weekly-undo', true);
+    try {
+      const u = await undoWeekly(outcome);
+      refresh();
+      setPhase((p) => (p.kind === 'done' && p.outcome === outcome ? { ...p, undone: u, undoError: undefined } : p));
+    } catch (e) {
+      setPhase((p) => (p.kind === 'done' && p.outcome === outcome
+        ? { ...p, undoError: navigator.onLine === false ? 'You’re offline. Nothing was undone; try again when you’re back.' : 'Couldn’t undo the import. Nothing was changed; try again.' } : p));
+      console.warn('Import undo failed:', e instanceof Error ? e.name : 'error');
+    } finally {
+      setUndoing(false);
+      holdReload('media-weekly-undo', false);
+    }
+  }, [phase, refresh, undoing]);
 
   const close = useCallback(() => {
     if (applying) return;
@@ -278,5 +292,5 @@ export function useReaderImport() {
     setPhase({ kind: 'idle' });
   }, [applying]);
 
-  return { phase, start, setRule, confirmRules, editRules, pickTie, tieIsNew, skipTie, setBackRow, setCategory, toggleLink, sameAs, apply, undo, close, NO_SHELF };
+  return { phase, start, setRule, confirmRules, editRules, pickTie, tieIsNew, skipTie, setBackRow, setCategory, toggleLink, sameAs, apply, undo, undoing, close, NO_SHELF };
 }

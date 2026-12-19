@@ -189,8 +189,20 @@ describe('planWeekly + summarizeWeekly', () => {
       expect(s.new).toBe(0);
       expect(s.lines.updated).toEqual([expect.objectContaining({ media_id: 7, chapter: { from: 3, to: 10 } })]);
       expect(w.pickMap).toEqual([{ origin_key: key('x'), media_id: 7, reader_cover: null }]);
-      // Unsure: stays new (the line offers "update yours instead").
-      expect(summarizeWeekly(planWeekly({ titles: [t], rows, map: [], rules: RULES, matches: new Map([[key('x'), m({ existingId: 7, sure: false })]]) })).new).toBe(1);
+    });
+
+    it('D2: an unsure match to his linked title updates it by default, listed plainly; "Add as new" makes it new', () => {
+      const rows = [row(7, '[audit] Other Name', { link_status: 'linked', source: 'anilist', source_id: '42', current_chapter: 3 })];
+      const matches = new Map([[key('x'), m({ existingId: 7, sure: false })]]);
+      const w = planWeekly({ titles: [t], rows, map: [], rules: RULES, matches });
+      const s = summarizeWeekly(w);
+      expect(s.new).toBe(0);
+      expect(s.lines.updated).toEqual([expect.objectContaining({ media_id: 7, chapter: { from: 3, to: 10 } })]);
+      expect(s.lines.guessed).toEqual([{ origin_key: key('x'), reader_title: t.title, media_id: 7, title: '[audit] Other Name' }]);
+      // "Add as new" (the tie answer 'new'): a new title again, no guess.
+      const asNew = summarizeWeekly(planWeekly({ titles: [t], rows, map: [], rules: RULES, matches, ties: { [key('x')]: 'new' } }));
+      expect(asNew.new).toBe(1);
+      expect(asNew.lines.guessed).toEqual([]);
     });
 
     it('Skip on a new line leaves it out (remembered like a tie skip)', () => {

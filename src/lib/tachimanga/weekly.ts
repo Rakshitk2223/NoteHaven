@@ -192,6 +192,12 @@ export interface WeeklyPlan {
   /** Matched rows with nothing to write. */
   unchanged: number;
   /**
+   * D2 (2026-12-19): a new title whose match is NOT sure but is a work one of his
+   * titles is linked to updates that title by default, shown plainly ("Updates
+   * <his title>") with one tap for "Add as new" before Import.
+   */
+  guessed: Array<{ origin_key: string; reader_title: string; media_id: number; title: string }>;
+  /**
    * His picks for fuzzy ties, saved as import-map keys whether or not that row
    * writes anything (apply otherwise saves keys only with a row that writes, so
    * a pick on an unchanged title would be asked again next week).
@@ -209,10 +215,14 @@ export function planWeekly(input: WeeklyInput): WeeklyPlan {
     if (ruleFor(t, input.rules).kind === 'never') never += 1;
     else kept.push(t);
   }
-  // A sure match to a work one of his titles is already linked to: that title, not a new one.
+  // A match to a work one of his titles is already linked to: that title, not a new one. A sure one
+  // silently; an unsure one too unless he said "Add as new" (D2), listed in `guessed` so he sees it.
   const allPicks = new Map(input.picks ?? []);
+  const guessedIds = new Map<string, number>();
   for (const [k, m] of input.matches ?? new Map<string, NewMatch>()) {
-    if (m.sure && m.existingId != null && !allPicks.has(k) && ties[k] !== 'skip') allPicks.set(k, m.existingId);
+    if (m.existingId == null || allPicks.has(k) || ties[k] === 'skip') continue;
+    if (m.sure) allPicks.set(k, m.existingId);
+    else if (ties[k] !== 'new') { allPicks.set(k, m.existingId); guessedIds.set(k, m.existingId); }
   }
   const picks: PlanImportMapRow[] = [...allPicks].map(([origin_key, media_id]) => ({ origin_key, media_id, reader_cover: null }));
   // No category map: shelves don't set status on the weekly path.
@@ -277,7 +287,13 @@ export function planWeekly(input: WeeklyInput): WeeklyPlan {
   const thumbOf = new Map(input.titles.map((t) => [t.origin_key, t.thumbnail_url]));
   const pickMap = [...allPicks].map(([origin_key, media_id]) => ({ origin_key, media_id, reader_cover: thumbOf.get(origin_key) ?? null }));
 
-  return { applyPlan, sel, adds, ahead, ties: openTies, ignored: { never, rememberedSkips, nsfw: plan.hidden.nsfw }, unchanged, pickMap };
+  const titleOf = new Map(input.titles.map((t) => [t.origin_key, t.title]));
+  const rowTitle = new Map(input.rows.map((r) => [r.id, r.title]));
+  const guessed = [...guessedIds].map(([origin_key, media_id]) => ({
+    origin_key, reader_title: titleOf.get(origin_key) ?? '', media_id, title: rowTitle.get(media_id) ?? '',
+  }));
+
+  return { applyPlan, sel, adds, ahead, ties: openTies, ignored: { never, rememberedSkips, nsfw: plan.hidden.nsfw }, unchanged, pickMap, guessed };
 }
 
 // ---------------------------------------------------------------------------
@@ -307,7 +323,7 @@ export interface WeeklySummary {
   updated: number;
   new: number;
   skipped: number;
-  lines: { updated: UpdatedLine[]; new: NewLine[]; skipped: SkippedLine[] };
+  lines: { updated: UpdatedLine[]; new: NewLine[]; skipped: SkippedLine[]; guessed: WeeklyPlan['guessed'] };
   /** Left out on purpose; not "skipped" (that's for things he might act on). */
   ignored: WeeklyPlan['ignored'];
   unchanged: number;
@@ -341,7 +357,7 @@ export function summarizeWeekly(w: WeeklyPlan): WeeklySummary {
     updated: updated.length,
     new: added.length,
     skipped: skipped.length,
-    lines: { updated, new: added, skipped },
+    lines: { updated, new: added, skipped, guessed: w.guessed },
     ignored: w.ignored,
     unchanged: w.unchanged,
     bigAdd: added.length > BIG_ADD_CONFIRM,
