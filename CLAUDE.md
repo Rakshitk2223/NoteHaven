@@ -182,7 +182,7 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   `lib/restore.ts`. A table from a migration that may not be pasted yet goes in `NOT_YET_MIGRATED` too.
 - **Pure modules** (`media-insights`, `media-progress`, `media-match`, `cover-medium`, `title-match`,
   `tachimanga/plan`, `tachimanga/types`, `components/media/progress-view`, `components/media/import/selection`,
-  `components/media/link/match-signals`, `components/media/wall/wall-view` and `position-edit`, `cover-thumb`, `project-items`, `notes-view`, `secret-mask`, `recipe-parse`, `pantry-match`)
+  `components/media/link/match-signals`, `components/media/wall/wall-view`, `position-edit` and `hero-pick`, `components/media/next-up`, `components/media/history-labels`, `cover-thumb`, `subscription-row`, `project-items`, `notes-view`, `secret-mask`, `recipe-parse`, `pantry-match`)
   must not import the Supabase client — it pulls in `import.meta.env` and breaks the `tsx` test.
 - **localStorage** holds UI preferences; guard every access in try/catch. Key list: `context/frontend.md`.
 - **Big pages** (MediaNext, Library, Notes) mix fetching, state and JSX: extract when making
