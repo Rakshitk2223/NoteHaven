@@ -34,7 +34,7 @@ const CommandDialog = ({
             palette looks unchanged. */}
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">
-          Search pages, commands, notes, snippets and prompts, or run a quick action.
+          Search pages, media titles, commands, notes, snippets and prompts, or run a quick action.
         </DialogDescription>
         <Command {...commandProps} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-item]]:px-3 [&_[cmdk-item]]:py-2.5 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5">
           {children}

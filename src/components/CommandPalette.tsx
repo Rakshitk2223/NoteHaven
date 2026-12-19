@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { MediaItem } from "@/components/media/types";
 import {
   LayoutDashboard, Calendar, Library, Monitor, CheckSquare, FileText,
   Cake, Wallet, CreditCard, Settings as SettingsIcon, Plus,
@@ -26,6 +27,13 @@ type Cmd = { icon: React.ElementType; label: string; perform: () => void; keywor
 type Hit = { key: string; title: string; keywords?: string; meta?: string; perform: () => void; recent?: Recent; icon?: React.ElementType };
 
 const PER_GROUP = 5;
+
+// The Media wall's cached list (hooks/media/useWallLibrary WALL_KEY, persisted on the device).
+// Spelled here, not imported, so the palette's cold load doesn't pull in the Media modules.
+const WALL_KEY = ["mediaWall"] as const;
+const loadMediaRows = () => import("@/components/CommandPaletteMedia");
+const PaletteMediaRows = React.lazy(loadMediaRows);
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 // Titles only (plus a prompt's text, which Enter copies): cheap, and fetched
 // only while the palette is open. Not full-text search (declined 2026-08-20).
 const STALE = 60_000;
@@ -104,6 +112,21 @@ export function CommandPalette() {
       return data ?? [];
     },
   });
+
+  // Media titles: read from the wall's cache only (never fetched here, so no network per
+  // keystroke). shortcut: no titles until Media has loaded once on this device; fetch here
+  // if he ever searches for a title before opening Media.
+  // A cache subscription, not a useQuery: an observer without the wall's queryFn would be
+  // the one a refetch used, and the wall would fail to load.
+  const queryClient = useQueryClient();
+  const subscribeWall = React.useCallback((onChange: () => void) => queryClient.getQueryCache().subscribe((e) => {
+    if (e.query.queryKey[0] === WALL_KEY[0]) onChange();
+  }), [queryClient]);
+  const wallRows = React.useSyncExternalStore(subscribeWall, () => queryClient.getQueryData<MediaItem[]>(WALL_KEY));
+  // The rows' ⌘↵ action, handed up by the lazy Media rows.
+  const stepMedia = React.useRef<((id: number) => boolean) | null>(null);
+  const registerStep = React.useCallback((fn: ((id: number) => boolean) | null) => { stepMedia.current = fn; }, []);
+  React.useEffect(() => { if (open) void loadMediaRows(); }, [open]);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -227,6 +250,17 @@ export function CommandPalette() {
     };
   }), PER_GROUP);
 
+  const mediaHits = !q ? [] : rankItems(q, (wallRows ?? []).map((m) => ({ ...m, title: m.title || "Untitled" })), PER_GROUP);
+
+  // ⌘↵ / Ctrl+↵ on a Media row logs +1 and keeps the palette open (several in a row add up).
+  const onPaletteKey = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+    const value = e.currentTarget.querySelector('[cmdk-item][data-selected="true"]')?.getAttribute("data-value") ?? "";
+    if (!/^m\d+$/.test(value)) return;
+    e.preventDefault();
+    stepMedia.current?.(Number(value.slice(1)));
+  }, []);
+
   // Before he types: the last few things he picked here, one keystroke away again.
   const recentHits: Hit[] = React.useMemo(() => {
     if (!open) return [];
@@ -254,7 +288,7 @@ export function CommandPalette() {
   const actionHits = rankCmds(actions);
   const themeHit = rankItems(q, [{ title: "Toggle light / dark", keywords: "theme dark light mode" }]).length > 0;
   const loadingRecords = !!q && (commandsQ.isLoading || promptsQ.isLoading || notesQ.isLoading || snippetsQ.isLoading);
-  const nothing = !navHits.length && !actionHits.length && !themeHit && !commandHits.length
+  const nothing = !navHits.length && !actionHits.length && !themeHit && !commandHits.length && !mediaHits.length
     && !promptHits.length && !noteHits.length && !snippetHits.length;
 
   const records = (heading: string, icon: React.ElementType, hits: Hit[], hint?: string) => {
@@ -293,6 +327,16 @@ export function CommandPalette() {
         </CommandGroup>
       ),
     },
+    {
+      // Mounted while the palette is open, even with no hits, so its lazy code has resolved by the
+      // time he types and the top title is the one Enter picks (not a row that arrived late).
+      key: "media", best: mediaHits.length ? best(mediaHits[0].title) : -1,
+      node: open && (
+        <React.Suspense fallback={null}>
+          <PaletteMediaRows rows={mediaHits} onOpen={(id) => go(`/media?media=${id}`)} register={registerStep} modKey={IS_MAC ? "⌘" : "Ctrl"} />
+        </React.Suspense>
+      ),
+    },
     { key: "commands", best: best(commandHits[0]?.title, commandHits[0]?.keywords), node: records("Commands", Copy, commandHits, "Copy") },
     { key: "notes", best: best(noteHits[0]?.title), node: records("Notes", FileText, noteHits) },
     { key: "snippets", best: best(snippetHits[0]?.title, snippetHits[0]?.keywords), node: records("Snippets", Code2, snippetHits) },
@@ -329,11 +373,11 @@ export function CommandPalette() {
 
   return (
     // Our own ranking (lib/palette-rank): cmdk's fuzzy filter matched scattered letters.
-    <CommandDialog open={open} onOpenChange={setOpen} commandProps={{ shouldFilter: false }}>
+    <CommandDialog open={open} onOpenChange={setOpen} commandProps={{ shouldFilter: false, onKeyDown: onPaletteKey }}>
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="Search pages, commands, notes, snippets…"
+        placeholder="Search pages, titles, commands, notes…"
       />
       <CommandList>
         {nothing && (

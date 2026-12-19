@@ -255,7 +255,10 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
   the collapse / expand toggle, "Expand sidebar" / "Collapse sidebar", with no separate chevron button;
   slide-over drawer on mobile), `PageShell` (props `title`, `subtitle`, `icon`, `actions`, `mobileActions`,
   `fullHeight`, `noPadding`, `maxWidth`, `contentClassName`, `documentTitle`), `CommandPalette` (cmdk:
-  navigate, four "create" actions, light/dark toggle), `AuroraBackdrop`, `RouteFallback`,
+  navigate, four "create" actions, light/dark toggle; once he types, his commands, notes, snippets, saved
+  text and Media titles. Titles come from the wall's cached `['mediaWall']` list via a cache subscription,
+  never a fetch or a second observer; the rows (`CommandPaletteMedia`, lazy) log +1 through `useQuickLog`
+  with the ⌘↵ key or their +1 button, and Enter opens `/media?media=<id>`), `AuroraBackdrop`, `RouteFallback`,
   `ProtectedRoute`, `ConfirmDialog` (every destructive action), `CodeEditor` (CodeMirror 6, languages
   loaded lazily, one-dark in dark mode), `TagBadge`, `CompactTagSelector` (Library, Media, Notes, Tasks,
   Work), `TagFilter` (Library, Notes, Tasks; AND semantics), `TagCloud` (TagsWidget).
