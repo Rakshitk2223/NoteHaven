@@ -126,6 +126,14 @@ export async function deleteRecipe(id: number): Promise<void> {
   if (error) throw error;
 }
 
+/** Undo a delete: the same row again (a new id; nothing else points at it). */
+export async function restoreRecipe(recipe: Recipe): Promise<Recipe> {
+  const { id: _id, ...row } = recipe;
+  const { data, error } = await supabase.from('recipes').insert([row]).select('*').single();
+  if (error) throw error;
+  return data as Recipe;
+}
+
 export async function setRecipeFields(id: number, patch: Partial<Recipe>): Promise<void> {
   const { error } = await supabase.from('recipes').update(patch).eq('id', id);
   if (error) throw error;

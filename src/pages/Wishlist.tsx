@@ -14,20 +14,19 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, SetupNeeded, ListRows, ListRow, RowMenu, type MenuAction,
 } from '@/components/ListPage';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import { formatCurrency, currencySymbol } from '@/lib/ledger';
 import {
-  listWishlistItems, createWishlistItem, updateWishlistItem, deleteWishlistItem,
+  listWishlistItems, createWishlistItem, updateWishlistItem, deleteWishlistItem, restoreWishlistItem,
   updatePrice, findFreshDeals, markDealsNotified, priceHistory, isDeal,
   isMissingTableError,
   type WishlistItem, type WishlistDraft, type WishlistStatus,
 } from '@/lib/wishlist';
-import { quoted } from '@/components/confirm-copy';
 import { withScheme } from '@/lib/url';
 
 const WISHLIST_KEY = ['wishlist', 'list'];
@@ -95,7 +94,6 @@ const Wishlist = () => {
   const [priceInput, setPriceInput] = useState('');
   const [priceSaving, setPriceSaving] = useState(false);
 
-  const [deleteId, setDeleteId] = useState<number | null>(null);
 
   // In-app deal notice: one toast per batch of fresh deals after the first fetch
   // settles, then stamp them so revisits stay quiet until a price rises again.
@@ -216,17 +214,7 @@ const Wishlist = () => {
     }
   };
 
-  const confirmDelete = async () => {
-    if (deleteId == null) return;
-    const id = deleteId;
-    setDeleteId(null);
-    try {
-      await optimistic<WishlistItem>(qc, WISHLIST_KEY, (rows) => rows.filter((i) => i.id !== id), () => deleteWishlistItem(id));
-      toast({ title: 'Deleted' });
-    } catch {
-      failed('delete the item');
-    }
-  };
+  const deleteItem = useDeleteWithUndo<WishlistItem>(WISHLIST_KEY, { remove: (i) => deleteWishlistItem(i.id), restore: restoreWishlistItem, deleted: 'Item deleted' });
 
   const listEmpty = !loading && !isError && items.length === 0;
   const sym = currencySymbol();
@@ -241,7 +229,7 @@ const Wishlist = () => {
     actions.push(item.status === 'archived'
       ? { label: 'Unarchive', icon: ArchiveRestore, onSelect: () => setStatus(item, 'active') }
       : { label: 'Archive', icon: Archive, onSelect: () => setStatus(item, 'archived') });
-    actions.push({ label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(item.id), destructive: true });
+    actions.push({ label: 'Delete', icon: Trash2, onSelect: () => void deleteItem(item), destructive: true });
     return actions;
   };
 
@@ -439,14 +427,6 @@ const Wishlist = () => {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title={`Delete ${quoted(items.find((i) => i.id === deleteId)?.name, 'this item')}?`}
-        description="The item and its price history are removed for good."
-        confirmText="Delete item"
-        onConfirm={confirmDelete}
-      />
     </PageShell>
   );
 };

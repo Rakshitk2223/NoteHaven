@@ -25,9 +25,10 @@ import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
 } from '@/components/ListPage';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import {
-  fetchRecipes, createRecipe, updateRecipe, deleteRecipe, setRecipeFields,
+  fetchRecipes, createRecipe, updateRecipe, deleteRecipe, restoreRecipe, setRecipeFields,
   fetchRecipeFolders, createRecipeFolder, deleteRecipeFolder,
   searchMeals, mealsByArea, MEALDB_AREAS, importMeal, suggestRecipeImage,
   emptyDraft, recipeToDraft, totalMinutes, toSteps,
@@ -130,7 +131,6 @@ const Recipes = () => {
   const [detailId, setDetailId] = useState<number | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [cookMode, setCookMode] = useState(false);
-  const [deleteId, setDeleteId] = useState<number | null>(null);
   const [newFolder, setNewFolder] = useState('');
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<number | null>(null);
@@ -304,16 +304,7 @@ const Recipes = () => {
     } catch { failed('move the recipe'); }
   };
 
-  const confirmDelete = async () => {
-    if (deleteId == null) return;
-    const id = deleteId;
-    setDeleteId(null);
-    if (detailId === id) setDetailId(null);
-    try {
-      await optimistic<Recipe>(qc, RECIPES_KEY, (rows) => rows.filter((r) => r.id !== id), () => deleteRecipe(id));
-      toast({ title: 'Deleted' });
-    } catch { failed('delete the recipe'); }
-  };
+  const deleteRecipeWithUndo = useDeleteWithUndo<Recipe>(RECIPES_KEY, { remove: (r) => deleteRecipe(r.id), restore: restoreRecipe, deleted: 'Recipe deleted' });
 
   const addFolder = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -456,7 +447,7 @@ const Recipes = () => {
                       name={r.title}
                       actions={[
                         { label: 'Edit', icon: Pencil, onSelect: () => openEdit(r) },
-                        { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(r.id), destructive: true },
+                        { label: 'Delete', icon: Trash2, onSelect: () => void deleteRecipeWithUndo(r), destructive: true },
                       ]}
                     />
                   )}
@@ -543,7 +534,7 @@ const Recipes = () => {
                     <Button onClick={() => setCookMode(true)}><Utensils className="h-4 w-4" aria-hidden />Cook mode</Button>
                   )}
                   <Button variant="outline" onClick={() => openEdit(detail)}><Pencil className="h-4 w-4" aria-hidden />Edit</Button>
-                  <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(detail.id)}>
+                  <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setDetailId(null); void deleteRecipeWithUndo(detail); }}>
                     <Trash2 className="h-4 w-4" aria-hidden />Delete
                   </Button>
                 </div>
@@ -738,14 +729,6 @@ const Recipes = () => {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title={`Delete ${quoted(recipes.find((r) => r.id === deleteId)?.title, 'this recipe')}?`}
-        description="The recipe is removed for good."
-        confirmText="Delete recipe"
-        onConfirm={confirmDelete}
-      />
 
       <ConfirmDialog
         open={folderToDelete !== null}

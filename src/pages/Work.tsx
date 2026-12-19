@@ -17,7 +17,6 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { CompactTagSelector } from '@/components/CompactTagSelector';
 import { TagBadge } from '@/components/TagBadge';
 import { PeopleInput } from '@/components/work/PeopleInput';
@@ -26,9 +25,10 @@ import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, SetupNeeded, ListRows, ListRow, RowMenu, type MenuAction,
 } from '@/components/ListPage';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import {
-  listWorkProjects, createWorkProject, updateWorkProject, deleteWorkProject,
+  listWorkProjects, createWorkProject, updateWorkProject, deleteWorkProject, restoreWorkProject,
   computeStats, knownPeople, knownTeams, availableMonths, formatMonth, formatDuration,
   durationInDays, currentMonth, monthStart, toMonthInput,
   isMissingTableError, STATUS_META, STATUS_ORDER, DURATION_UNITS,
@@ -37,7 +37,6 @@ import {
 import {
   fetchUserTags, fetchTagsForWorkProjects, setWorkProjectTags, createTag, type Tag,
 } from '@/lib/tags';
-import { quoted } from '@/components/confirm-copy';
 import { withScheme } from '@/lib/url';
 
 type StatusFilter = 'all' | WorkStatus;
@@ -51,6 +50,14 @@ async function loadProjects(): Promise<Project[]> {
   const projects = await listWorkProjects();
   const tags = await fetchTagsForWorkProjects(projects.map((p) => p.id)).catch(() => ({} as Record<number, Tag[]>));
   return projects.map((p) => ({ ...p, tags: tags[p.id] ?? [] }));
+}
+
+/** Undo a delete: the project row again, then its tag links (best-effort: the project itself is what matters). */
+async function restoreProject(p: Project): Promise<Project> {
+  const { tags, ...row } = p;
+  const saved = await restoreWorkProject(row);
+  if (tags.length > 0) await setWorkProjectTags(saved.id, tags.map((t) => t.id)).catch(() => { /* tags can be re-added from Edit */ });
+  return { ...saved, tags };
 }
 
 /** "for Priya Menon, Arjun Rao +2 · Field Ops" — the line that makes this a help log. */
@@ -149,7 +156,6 @@ const Work = () => {
   const [formTags, setFormTags] = useState<Tag[]>([]);
   const [saving, setSaving] = useState(false);
   const [peopleError, setPeopleError] = useState<string | null>(null);
-  const [deleteId, setDeleteId] = useState<number | null>(null);
 
   // ?new=1 (from the command palette) opens the editor once the fetch settles, so it
   // can't open over the setup panel and the name/team suggestions are there.
@@ -254,17 +260,7 @@ const Work = () => {
     }
   };
 
-  const confirmDelete = async () => {
-    if (deleteId == null) return;
-    const id = deleteId;
-    setDeleteId(null);
-    try {
-      await optimistic<Project>(qc, WORK_KEY, (rows) => rows.filter((p) => p.id !== id), () => deleteWorkProject(id));
-      toast({ title: 'Deleted' });
-    } catch {
-      toast({ title: "Couldn't delete", description: 'Check your connection and try again.', variant: 'destructive' });
-    }
-  };
+  const deleteProject = useDeleteWithUndo<Project>(WORK_KEY, { remove: (p) => deleteWorkProject(p.id), restore: restoreProject, deleted: 'Project deleted' });
 
   const statusFilters: { key: StatusFilter; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: stats.count },
@@ -285,7 +281,7 @@ const Work = () => {
     return [
       { label: 'Edit', icon: Pencil, onSelect: () => openEdit(p) },
       ...(href ? [{ label: 'Open link', icon: ExternalLink, onSelect: () => window.open(href, '_blank', 'noopener,noreferrer') }] : []),
-      { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(p.id), destructive: true },
+      { label: 'Delete', icon: Trash2, onSelect: () => void deleteProject(p), destructive: true },
     ];
   };
 
@@ -546,14 +542,6 @@ const Work = () => {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title={`Delete ${quoted(projects.find((p) => p.id === deleteId)?.name, 'this project')}?`}
-        description="The project and its tag links are removed for good."
-        confirmText="Delete project"
-        onConfirm={confirmDelete}
-      />
     </PageShell>
   );
 };

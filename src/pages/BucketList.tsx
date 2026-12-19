@@ -19,21 +19,20 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Segmented } from '@/components/settings/primitives';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
 } from '@/components/ListPage';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import { formatDateForDisplay, dateToYMD, parseYMD } from '@/lib/date-utils';
 import {
-  fetchBucketItems, createBucketItem, updateBucketItem, deleteBucketItem,
+  fetchBucketItems, createBucketItem, updateBucketItem, deleteBucketItem, restoreBucketItem,
   setBucketStatus, suggestImage,
   BUCKET_CATEGORIES, CATEGORY_ORDER, STATUS_META, STATUS_ORDER,
   type BucketItem, type BucketDraft, type BucketStatus,
 } from '@/lib/bucket-list';
-import { quoted } from '@/components/confirm-copy';
 
 const BUCKET_KEY = ['bucket', 'list'];
 
@@ -71,7 +70,6 @@ const BucketList = () => {
   const [draft, setDraft] = useState<BucketDraft>(emptyDraft());
   const [saving, setSaving] = useState(false);
   const [fetchingImg, setFetchingImg] = useState(false);
-  const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const total = items.length;
   const statusCount = (s: BucketStatus) => items.filter((i) => i.status === s).length;
@@ -151,17 +149,7 @@ const BucketList = () => {
     }
   };
 
-  const confirmDelete = async () => {
-    if (deleteId == null) return;
-    const id = deleteId;
-    setDeleteId(null);
-    try {
-      await optimistic<BucketItem>(qc, BUCKET_KEY, (rows) => rows.filter((i) => i.id !== id), () => deleteBucketItem(id));
-      toast({ title: 'Deleted' });
-    } catch {
-      toast({ title: "Couldn't delete", description: 'Check your connection and try again.', variant: 'destructive' });
-    }
-  };
+  const deleteDream = useDeleteWithUndo<BucketItem>(BUCKET_KEY, { remove: (i) => deleteBucketItem(i.id), restore: restoreBucketItem, deleted: 'Dream deleted' });
 
   const listEmpty = !loading && !isError && total === 0;
   const DraftIcon = categoryIcon(draft.category);
@@ -250,7 +238,7 @@ const BucketList = () => {
                       name={item.title}
                       actions={[
                         { label: 'Edit', icon: Pencil, onSelect: () => openEdit(item) },
-                        { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(item.id), destructive: true },
+                        { label: 'Delete', icon: Trash2, onSelect: () => void deleteDream(item), destructive: true },
                       ]}
                     />
                   )}
@@ -350,14 +338,6 @@ const BucketList = () => {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(o) => { if (!o) setDeleteId(null); }}
-        title={`Delete ${quoted(items.find((i) => i.id === deleteId)?.title, 'this dream')}?`}
-        description="It's removed from your bucket list for good."
-        confirmText="Delete dream"
-        onConfirm={confirmDelete}
-      />
     </PageShell>
   );
 };

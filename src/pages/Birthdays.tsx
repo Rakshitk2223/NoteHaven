@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Cake, Pencil } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { supabase } from '@/integrations/supabase/client';
@@ -10,15 +9,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   ListToolbar, ListSkeleton, NoMatches, LoadError, ListRows, ListRow, RowMenu,
 } from '@/components/ListPage';
-import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { useListQuery } from '@/hooks/use-list-query';
+import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import { parseYMD, formatDateForDisplay } from '@/lib/date-utils';
 import { birthdayYMD, hasBirthYear, NO_BIRTH_YEAR } from '@/lib/birthday-year';
-import { quoted } from '@/components/confirm-copy';
 
 interface Birthday { id: number; name: string; date_of_birth: string; }
 
@@ -35,6 +33,25 @@ async function fetchBirthdays(): Promise<Birthday[]> {
     .order('date_of_birth', { ascending: true });
   if (error) throw error;
   return data ?? [];
+}
+
+async function removeBirthday(b: Birthday): Promise<void> {
+  const { error } = await supabase.from('birthdays').delete().eq('id', b.id);
+  if (error) throw error;
+}
+
+/** Undo a delete: the same person and date again (a new id; nothing else points at it). */
+async function restoreBirthday(b: Birthday): Promise<Birthday> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user;
+  if (!user) throw new Error('Not signed in');
+  const { data, error } = await supabase
+    .from('birthdays')
+    .insert([{ user_id: user.id, name: b.name, date_of_birth: b.date_of_birth }])
+    .select('id, name, date_of_birth')
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 // Western zodiac from month (1-12) + day, as a word (no zodiac emoji: UI-RULES §11).
@@ -89,7 +106,6 @@ function Avatar({ name, large }: { name: string; large?: boolean }) {
 
 const Birthdays = () => {
   const { toast } = useToast();
-  const qc = useQueryClient();
   const { data: birthdays, setData: setBirthdays, isPending: loading, isError, refetch } = useListQuery<Birthday>(BIRTHDAYS_KEY, fetchBirthdays);
 
   const [showModal, setShowModal] = useState(false);
@@ -100,7 +116,6 @@ const Birthdays = () => {
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
-  const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -143,20 +158,7 @@ const Birthdays = () => {
     }
   };
 
-  const handleDelete = async () => {
-    const id = deleteId;
-    setDeleteId(null);
-    if (id == null) return;
-    try {
-      await optimistic<Birthday>(qc, BIRTHDAYS_KEY, (rows) => rows.filter((b) => b.id !== id), async () => {
-        const { error } = await supabase.from('birthdays').delete().eq('id', id);
-        if (error) throw error;
-      });
-      toast({ title: 'Deleted' });
-    } catch {
-      toast({ title: "Couldn't delete", description: 'Check your connection and try again.', variant: 'destructive' });
-    }
-  };
+  const deleteBirthday = useDeleteWithUndo<Birthday>(BIRTHDAYS_KEY, { remove: removeBirthday, restore: restoreBirthday, deleted: 'Birthday deleted' });
 
   // The nearest birthday (the hero), still-to-come this month, then everyone else by
   // who's soonest; each person appears once.
@@ -249,7 +251,7 @@ const Birthdays = () => {
             name={b.name}
             actions={[
               { label: 'Edit', icon: Pencil, onSelect: () => openEditModal(b) },
-              { label: 'Delete', icon: Trash2, onSelect: () => setDeleteId(b.id), destructive: true },
+              { label: 'Delete', icon: Trash2, onSelect: () => void deleteBirthday(b), destructive: true },
             ]}
           />
         )}
@@ -387,14 +389,6 @@ const Birthdays = () => {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
-        open={deleteId !== null}
-        onOpenChange={(open) => { if (!open) setDeleteId(null); }}
-        onConfirm={handleDelete}
-        title={`Delete ${quoted(birthdays.find((b) => b.id === deleteId)?.name, 'this birthday')}?`}
-        description="Their birthday is removed for good."
-        confirmText="Delete birthday"
-      />
     </PageShell>
   );
 };

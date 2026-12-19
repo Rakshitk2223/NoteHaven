@@ -139,6 +139,14 @@ export async function deleteWishlistItem(id: number): Promise<void> {
   if (error) throw error;
 }
 
+/** Undo a delete: the same row again, price history included (a new id). */
+export async function restoreWishlistItem(item: WishlistItem): Promise<WishlistItem> {
+  const { id: _id, ...row } = item;
+  const { data, error } = await supabase.from('wishlist_items').insert([row]).select('*').single();
+  if (error) throw error;
+  return data as WishlistItem;
+}
+
 /**
  * Record a price check: appends {price, at} to price_history and sets
  * current_price. When the new price is back ABOVE target, the previous
