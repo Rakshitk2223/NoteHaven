@@ -294,6 +294,13 @@ export default function MediaNext() {
     else toast({ title: 'That title isn’t in your library any more' });
     setParams((p) => { p.delete('media'); return p; }, { replace: true });
   }, [deepId, items, hasLoaded, fetching, setParams, toast]);
+  // /media?new=1 (⌘K "Add Media"): the Add box opens, empty.
+  const wantsNew = params.get('new') === '1';
+  useEffect(() => {
+    if (!wantsNew) return;
+    setAddSeed(''); setAddOpen(true);
+    setParams((p) => { p.delete('new'); return p; }, { replace: true });
+  }, [wantsNew, setParams]);
 
   // Grow the wall as he scrolls near its end.
   const sentinel = useRef<HTMLDivElement | null>(null);
