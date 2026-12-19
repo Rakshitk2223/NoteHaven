@@ -181,7 +181,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
   const linked = item.link_status === 'linked' && !!item.source && !!item.source_id;
   const linkedName = about.data?.title?.trim() || null;
-  const refreshLists = () => { for (const k of [WALL_KEY[0], 'dashboardMediaDoor', 'showParts', 'sourceMetaOne']) void qc.invalidateQueries({ queryKey: [k] }); };
+  // mediaBulkLatest too: a cover pick or restore here changes what ⋯ → Undo last bulk change offers.
+  const refreshLists = () => { for (const k of [WALL_KEY[0], 'dashboardMediaDoor', 'showParts', 'sourceMetaOne', 'mediaBulkLatest']) void qc.invalidateQueries({ queryKey: [k] }); };
 
   /** Remove link: the title stays as he named it, with his progress and cover; the wrong work's latest goes. Undo. */
   const removeLink = async () => {
@@ -267,11 +268,12 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     try {
       const r = await pickCover(item as never, url, 'source', { copy: copyCover, setCover, setCoverPinned, undoBatch });
       void qc.invalidateQueries({ queryKey: WALL_KEY });
+      void qc.invalidateQueries({ queryKey: ['mediaBulkLatest'] });
       if (r.ok === false) {
         toast({ title: 'Poster not changed', description: pickRefusalText(r.reason), variant: 'destructive' });
         return;
       }
-      toast({ title: 'Poster changed', description: item.title, action: <ToastAction altText="Undo" onClick={() => { void r.undo().then(() => qc.invalidateQueries({ queryKey: WALL_KEY })); }}>Undo</ToastAction> });
+      toast({ title: 'Poster changed', description: item.title, action: <ToastAction altText="Undo" onClick={() => { void r.undo().then(() => { for (const k of [WALL_KEY, ['mediaBulkLatest']]) void qc.invalidateQueries({ queryKey: k }); }); }}>Undo</ToastAction> });
     } catch (e) {
       toast({ title: 'Poster not changed', description: navigator.onLine === false ? 'You’re offline. Try again when you’re back.' : 'The cover couldn’t be changed. Try again.', variant: 'destructive' });
       console.warn('Cover pick failed:', e instanceof Error ? e.message : e);

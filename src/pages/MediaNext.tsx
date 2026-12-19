@@ -175,8 +175,15 @@ export default function MediaNext() {
 
   const { apply, applyPatch, undo } = useProgressMutation({ setUpdatingIds });
 
-  // Read when the ⋯ menu opens (it walks recent batches and their titles), never on load.
-  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, enabled: menuOpen || confirmUndo });
+  // Read a few seconds after the page settles (it walks recent batches and their titles), so the
+  // ⋯ menu has its answer when he opens it; and again when the menu opens on a stale answer.
+  const [bulkWanted, setBulkWanted] = useState(false);
+  useEffect(() => {
+    if (!loaded || bulkWanted) return;
+    const t = window.setTimeout(() => setBulkWanted(true), 3000);
+    return () => window.clearTimeout(t);
+  }, [loaded, bulkWanted]);
+  const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, enabled: bulkWanted || menuOpen || confirmUndo });
   // "Wrong covers · N": counted when the ⋯ menu opens (it reads the whole library), never on load.
   const wrongCount = useQuery({
     queryKey: ['mediaWrongCovers', 'count'], enabled: menuOpen, staleTime: 5 * 60_000,
@@ -420,10 +427,10 @@ export default function MediaNext() {
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input type="search" value={filter.query} onChange={(e) => set('query', e.target.value)}
         placeholder={loaded ? `Search your ${total.toLocaleString()} titles` : 'Search your library'} aria-label="Search your library"
-        className="h-12 rounded-xl border-border-strong bg-card pl-10 pr-10 text-sm lg:h-11 [&::-webkit-search-cancel-button]:appearance-none" />
+        className="h-[48px] rounded-xl border-border-strong bg-card pl-10 pr-10 text-sm lg:h-[44px] [&::-webkit-search-cancel-button]:appearance-none" />
       {filter.query && (
         <button type="button" onClick={() => set('query', '')} aria-label="Clear search"
-          className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground">
+          className="absolute right-1 top-1/2 grid h-[44px] w-[44px] -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:text-foreground">
           <X className="h-4 w-4" />
         </button>
       )}
@@ -431,12 +438,12 @@ export default function MediaNext() {
   );
   const importBtn = (compact: boolean) => (
     <Button type="button" variant="outline" onClick={() => setImportOpen(true)}
-      className={cn('h-11 rounded-xl border-border-strong bg-secondary', compact && 'w-11 px-0')} aria-label="Reader import">
+      className={cn('h-[44px] rounded-xl border-border-strong bg-secondary', compact && 'w-[44px] px-0')} aria-label="Reader import">
       <Upload className="h-4 w-4" aria-hidden="true" />{!compact && <span>Reader import</span>}
     </Button>
   );
   const addBtn = (
-    <Button type="button" className="h-11 rounded-xl px-3.5" onClick={() => setAddOpen(true)}>
+    <Button type="button" className="h-[44px] rounded-xl px-4" onClick={() => setAddOpen(true)}>
       <Plus className="h-4 w-4" aria-hidden="true" /> Add
     </Button>
   );
@@ -449,19 +456,19 @@ export default function MediaNext() {
   const toolsInline = !tabletUp;
   const tools = (
     <>
-      <DropdownMenuItem className="min-h-11" onSelect={() => setStatsOpen(true)}><BarChart3 className="h-4 w-4" /> Library stats</DropdownMenuItem>
-      <DropdownMenuItem className="min-h-11" onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
-      <DropdownMenuItem className="min-h-11" onSelect={() => setWrongOpen(true)}>
+      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setStatsOpen(true)}><BarChart3 className="h-4 w-4" /> Library stats</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setWrongOpen(true)}>
         <ImageOff className="h-4 w-4" /> Wrong covers{wrongCount.data != null ? ` · ${wrongCount.data.toLocaleString()}` : ''}
       </DropdownMenuItem>
-      <DropdownMenuItem className="min-h-11" onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
-      <DropdownMenuItem className="min-h-11" onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
+      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
     </>
   );
   const menu = (where: 'desk' | 'phone') => (
     <DropdownMenu open={menuAt === where} onOpenChange={(o) => setMenuAt(o ? where : null)}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="h-11 w-11 rounded-xl border-border-strong bg-secondary px-0" aria-label="More">
+        <Button type="button" variant="outline" className="h-[44px] w-[44px] rounded-xl border-border-strong bg-secondary px-0" aria-label="More">
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -469,28 +476,29 @@ export default function MediaNext() {
       <DropdownMenuContent align="end" className="max-h-[80dvh] w-72 overflow-y-auto bg-popover">
         {/* Daily first; linking as one group; the once-in-a-while tools behind "Library tools". Reader import
             and New category live on the page (the toolbar button, the "+ Category" chip). */}
-        <DropdownMenuItem className="min-h-11" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
-          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : 'No bulk change to undo'}
+        <DropdownMenuItem className="min-h-[44px]" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-[44px]" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
+          {/* While it's being read: a neutral row, never the dead-end "nothing to undo". */}
+          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : bulk.isFetching ? 'Checking for a change to undo…' : 'No bulk change to undo'}
         </DropdownMenuItem>
         {ownSelected && (
-          <DropdownMenuItem className="min-h-11" onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Linking</DropdownMenuLabel>
         {linkRun.queue.length > 0 && (
-          <DropdownMenuItem className="min-h-11" onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
         )}
         {linkRun.autoMatched.length > 0 && (
-          <DropdownMenuItem className="min-h-11" onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
         )}
         {linking && (
-          <DropdownMenuItem className="min-h-11" onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-[44px]" onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause</DropdownMenuItem>
         )}
-        <DropdownMenuItem className="min-h-11" disabled={!unlinked || linking} onSelect={startLinking}>
+        <DropdownMenuItem className="min-h-[44px]" disabled={!unlinked || linking} onSelect={startLinking}>
           <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
         </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
         <DropdownMenuSeparator />
         {toolsInline ? (
           // Too narrow for a side menu (a phone): the same five tools as a group at the bottom.
@@ -500,7 +508,7 @@ export default function MediaNext() {
           </>
         ) : (
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="min-h-11"><Wrench className="h-4 w-4" /> Library tools</DropdownMenuSubTrigger>
+            <DropdownMenuSubTrigger className="min-h-[44px]"><Wrench className="h-4 w-4" /> Library tools</DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-64 bg-popover">{tools}</DropdownMenuSubContent>
           </DropdownMenuSub>
         )}
@@ -527,7 +535,7 @@ export default function MediaNext() {
         {(status === 'error' || status === 'offline') && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
             <span>{wallLoadError(error, status !== 'offline')}</span>
-            <Button type="button" variant="outline" className="h-11 border-destructive/50 text-destructive" onClick={() => void refetch()}>Retry</Button>
+            <Button type="button" variant="outline" className="h-[44px] border-destructive/50 text-destructive" onClick={() => void refetch()}>Retry</Button>
           </div>
         )}
 
@@ -637,11 +645,11 @@ export default function MediaNext() {
                   ? <p>Nothing matches “{filter.query}” exactly.</p>
                   : <>
                     <p>Nothing in your library matches “{filter.query}”.</p>
-                    <Button type="button" variant="outline" className="h-11" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
+                    <Button type="button" variant="outline" className="h-[44px]" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query}”</Button>
                   </>)}
               {emptyWhy === 'filter' && <>
                 <p>No titles match this filter</p>
-                <Button type="button" variant="outline" className="h-11" onClick={() => setFilter((f) => ({ ...f, category: 'all', status: 'all' }))}>Show all</Button>
+                <Button type="button" variant="outline" className="h-[44px]" onClick={() => setFilter((f) => ({ ...f, category: 'all', status: 'all' }))}>Show all</Button>
               </>}
             </div>
           ) : (
@@ -669,7 +677,7 @@ export default function MediaNext() {
                 ))}
               </div>
               {!othersAll && search.others.length > OTHERS_SHOWN && (
-                <Button type="button" variant="ghost" className="h-11 self-center" onClick={() => setOthersAll(true)}>Show {Math.min(search.others.length, PAGE) - OTHERS_SHOWN} more</Button>
+                <Button type="button" variant="ghost" className="h-[44px] self-center" onClick={() => setOthersAll(true)}>Show {Math.min(search.others.length, PAGE) - OTHERS_SHOWN} more</Button>
               )}
             </div>
           )}
@@ -687,10 +695,10 @@ export default function MediaNext() {
                 ))}
               </div>
               {!closeAll && search.close.length > CLOSE_SHOWN && (
-                <Button type="button" variant="ghost" className="h-11 self-center" onClick={() => setCloseAll(true)}>Show {search.close.length - CLOSE_SHOWN} more</Button>
+                <Button type="button" variant="ghost" className="h-[44px] self-center" onClick={() => setCloseAll(true)}>Show {search.close.length - CLOSE_SHOWN} more</Button>
               )}
               {exactHits === 0 && (
-                <Button type="button" variant="outline" className="h-11 self-center" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query.trim()}”</Button>
+                <Button type="button" variant="outline" className="h-[44px] self-center" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add “{filter.query.trim()}”</Button>
               )}
             </div>
           )}
