@@ -2,22 +2,11 @@ import { useMemo } from 'react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, getDay } from 'date-fns';
 import { cn } from '@/lib/utils';
 import type { CalendarEvent } from '@/types/calendar';
-import { groupEventsByDate, EVENT_ICONS } from '@/lib/calendar';
+import { groupEventsByDate } from '@/lib/calendar';
 import { dateToYMD } from '@/lib/date-utils';
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card";
-import { 
-  CheckSquare, 
-  Cake, 
-  CreditCard, 
-  Timer, 
-  Monitor, 
-  FileText,
-  AlertCircle
-} from "lucide-react";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { EventDot } from './event-style';
+import { EVENT_ICON } from './event-icons';
 
 interface MonthViewProps {
   currentDate: Date;
@@ -26,183 +15,99 @@ interface MonthViewProps {
   selectedDate: Date | null;
 }
 
-const iconComponents = {
-  CheckSquare,
-  Cake,
-  CreditCard,
-  Timer,
-  Monitor,
-  FileText,
-};
+const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MAX_CHIPS = 3;
 
-const getEventIcon = (type: string) => {
-  const iconName = EVENT_ICONS[type as keyof typeof EVENT_ICONS];
-  const IconComponent = iconComponents[iconName as keyof typeof iconComponents];
-  return IconComponent || AlertCircle;
-};
-
-export const MonthView = ({ 
-  currentDate, 
-  events, 
-  onDateClick, 
-  selectedDate 
-}: MonthViewProps) => {
+export const MonthView = ({ currentDate, events, onDateClick, selectedDate }: MonthViewProps) => {
   const days = useMemo(() => {
     const start = startOfWeek(startOfMonth(currentDate));
     const end = endOfWeek(endOfMonth(currentDate));
     return eachDayOfInterval({ start, end });
   }, [currentDate]);
 
-  const eventsByDay = useMemo(() => {
-    return groupEventsByDate(events);
-  }, [events]);
-
-  const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-  const getEventLabel = (event: CalendarEvent) => {
-    // Get the first word or first 8 characters
-    const words = event.title.split(' ');
-    if (words[0].length > 10) {
-      return words[0].substring(0, 8) + '...';
-    }
-    // If first word is short, include second word
-    if (words.length > 1 && (words[0] + ' ' + words[1]).length <= 12) {
-      return words[0] + ' ' + words[1];
-    }
-    return words[0];
-  };
-
-  const isWeekend = (day: Date) => {
-    const dayOfWeek = getDay(day);
-    return dayOfWeek === 0 || dayOfWeek === 6; // Sunday = 0, Saturday = 6
-  };
+  const eventsByDay = useMemo(() => groupEventsByDate(events), [events]);
+  const isWeekend = (day: Date) => getDay(day) === 0 || getDay(day) === 6;
 
   return (
-    <div className="bg-card rounded-lg border shadow-sm overflow-hidden">
-      {/* Weekday Headers */}
-      <div className="grid grid-cols-7 border-b">
-        {weekDays.map((day, index) => {
-          const isWeekendDay = index === 0 || index === 6;
-          return (
-            <div 
-              key={day} 
-              className={cn(
-                "p-2 text-center text-sm font-medium text-muted-foreground",
-                isWeekendDay && "bg-muted"
-              )}
-            >
-              {day}
-            </div>
-          );
-        })}
+    <div className="overflow-hidden rounded-md border border-border bg-card">
+      <div className="grid grid-cols-7 border-b border-border">
+        {WEEK_DAYS.map((d, i) => (
+          <div key={d} className={cn('p-2 text-center text-caption text-muted-foreground', (i === 0 || i === 6) && 'bg-secondary/40')}>
+            <span className="sm:hidden">{d.charAt(0)}</span>
+            <span className="hidden sm:inline">{d}</span>
+          </div>
+        ))}
       </div>
 
-      {/* Calendar Grid */}
-      <div className="grid grid-cols-7 auto-rows-fr">
-        {days.map(day => {
+      <div className="grid auto-rows-fr grid-cols-7">
+        {days.map((day) => {
           const dayEvents = eventsByDay.get(dateToYMD(day)) || [];
-          const isCurrentMonth = isSameMonth(day, currentDate);
-          const isSelected = selectedDate && isSameDay(day, selectedDate);
-          const isTodayDate = isToday(day);
-          const isWeekendDay = isWeekend(day);
+          const inMonth = isSameMonth(day, currentDate);
+          const selected = !!selectedDate && isSameDay(day, selectedDate);
+          const today = isToday(day);
 
-          const dayCellContent = (
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label={`${format(day, 'EEEE, MMMM d')}${dayEvents.length ? ` — ${dayEvents.length} event${dayEvents.length > 1 ? 's' : ''}` : ''}`}
+          const cell = (
+            <button
+              type="button"
+              aria-label={`${format(day, 'EEEE, d MMMM')}${dayEvents.length ? `, ${dayEvents.length} event${dayEvents.length > 1 ? 's' : ''}` : ''}`}
+              aria-pressed={selected}
               onClick={() => onDateClick(day)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onDateClick(day);
-                }
-              }}
               className={cn(
-                "min-h-[78px] sm:min-h-[110px] lg:min-h-[140px] p-1 sm:p-1.5 lg:p-2 border-r border-b cursor-pointer transition-all flex flex-col",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
-                !isCurrentMonth && "bg-muted/30 text-muted-foreground",
-                isSelected && "bg-secondary ring-1 ring-primary",
-                isTodayDate && !isSelected && "bg-accent/30",
-                isWeekendDay && isCurrentMonth && !isSelected && "bg-muted/40",
-                "hover:bg-muted/50"
+                'flex min-h-[64px] w-full flex-col items-stretch border-b border-r border-border p-1 text-left transition-colors sm:min-h-[104px] sm:p-2 lg:min-h-[128px]',
+                'hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                isWeekend(day) && 'bg-secondary/40',
+                !inMonth && 'text-muted-foreground opacity-60',
+                selected && 'ring-1 ring-inset ring-primary',
               )}
             >
-              {/* Date Number */}
-              <div className={cn(
-                "text-xs lg:text-sm font-medium mb-1 w-6 h-6 lg:w-7 lg:h-7 flex items-center justify-center rounded-full shrink-0",
-                isTodayDate && "bg-primary text-primary-foreground",
-                isWeekendDay && !isTodayDate && "text-muted-foreground"
-              )}>
+              <span className={cn('mx-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-caption font-medium tabular-nums sm:mx-0',
+                today && 'bg-primary text-primary-foreground')}>
                 {format(day, 'd')}
-              </div>
+              </span>
 
-              {/* Event Labels with Icons */}
-              <div className="flex-1 flex flex-col gap-0.5 lg:gap-1 overflow-hidden">
-                {dayEvents.slice(0, 4).map(event => {
-                  const Icon = getEventIcon(event.type);
-                  return (
-                    <div
-                      key={event.id}
-                      className="px-1.5 py-0.5 rounded text-[10px] lg:text-xs truncate text-white font-medium shadow-sm flex items-center gap-1"
-                      style={{ backgroundColor: event.color }}
-                    >
-                      <Icon className="h-3 w-3 flex-shrink-0" />
-                      <span className="truncate">{getEventLabel(event)}</span>
-                    </div>
-                  );
-                })}
-                {dayEvents.length > 4 && (
-                  <div className="text-[10px] lg:text-xs text-muted-foreground text-center">
-                    +{dayEvents.length - 4} more
-                  </div>
+              {/* Phone: dots only (a 55 px cell can't hold a readable label). */}
+              {dayEvents.length > 0 && (
+                <span className="mt-1 flex flex-wrap justify-center gap-1 sm:hidden" aria-hidden="true">
+                  {dayEvents.slice(0, 4).map((e) => <EventDot key={e.id} type={e.type} />)}
+                </span>
+              )}
+
+              {/* Tablet and up: short labelled chips. */}
+              <span className="mt-1 hidden min-w-0 flex-col gap-1 sm:flex">
+                {dayEvents.slice(0, MAX_CHIPS).map((event) => (
+                  <span key={event.id} className="flex min-w-0 items-center gap-1 rounded-sm bg-secondary px-1 py-0.5 text-caption text-foreground">
+                    <EventDot type={event.type} />
+                    <span className="truncate">{event.title}</span>
+                  </span>
+                ))}
+                {dayEvents.length > MAX_CHIPS && (
+                  <span className="px-1 text-caption text-muted-foreground">+{dayEvents.length - MAX_CHIPS} more</span>
                 )}
-              </div>
-            </div>
+              </span>
+            </button>
           );
 
-          // Wrap with HoverCard if there are events
-          if (dayEvents.length > 0) {
-            return (
-              <HoverCard key={day.toISOString()} openDelay={200} closeDelay={100}>
-                <HoverCardTrigger asChild>
-                  {dayCellContent}
-                </HoverCardTrigger>
-                <HoverCardContent 
-                  className="w-64 p-3" 
-                  side="top" 
-                  align="center"
-                  sideOffset={5}
-                >
-                  <div className="space-y-2">
-                    <p className="font-semibold text-sm border-b pb-1">
-                      {format(day, 'EEEE, MMMM d')}
-                    </p>
-                    <div className="space-y-1.5">
-                      {dayEvents.map(event => {
-                        const Icon = getEventIcon(event.type);
-                        return (
-                          <div key={event.id} className="flex items-center gap-2 text-sm">
-                            <div 
-                              className="w-2 h-2 rounded-full flex-shrink-0" 
-                              style={{ backgroundColor: event.color }}
-                            />
-                            <Icon className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
-                            <span className="truncate">{event.title}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <p className="text-xs text-muted-foreground pt-1 border-t">
-                      Click to view details
-                    </p>
-                  </div>
-                </HoverCardContent>
-              </HoverCard>
-            );
-          }
-
-          return <div key={`day-${day.toISOString()}`}>{dayCellContent}</div>;
+          if (dayEvents.length === 0) return <div key={day.toISOString()}>{cell}</div>;
+          return (
+            <HoverCard key={day.toISOString()} openDelay={300} closeDelay={100}>
+              <HoverCardTrigger asChild>{cell}</HoverCardTrigger>
+              <HoverCardContent className="w-64 p-3" side="top" align="center" sideOffset={4}>
+                <p className="border-b border-border pb-2 text-sm font-medium text-foreground">{format(day, 'EEEE, d MMMM')}</p>
+                <ul className="mt-2 space-y-2">
+                  {dayEvents.map((event) => {
+                    const Icon = EVENT_ICON[event.type];
+                    return (
+                      <li key={event.id} className="flex items-center gap-2 text-sm text-foreground">
+                        <EventDot type={event.type} />
+                        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="truncate">{event.title}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </HoverCardContent>
+            </HoverCard>
+          );
         })}
       </div>
     </div>

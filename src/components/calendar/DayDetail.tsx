@@ -1,10 +1,12 @@
-import { CheckCircle2, Circle, XCircle, Clock, ExternalLink, Plus } from 'lucide-react';
+import { CheckCircle2, Circle, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { CalendarEvent } from '@/types/calendar';
 import { EVENT_LABELS } from '@/lib/calendar';
 import { formatCurrency } from '@/lib/ledger';
 import { useNavigate } from 'react-router-dom';
 import { plausibleAge } from '@/lib/birthday-year';
+import { cn } from '@/lib/utils';
+import { EventDot } from './event-style';
 
 interface DayDetailProps {
   date: Date;
@@ -23,166 +25,78 @@ export const DayDetail = ({ events, onAddEvent, onToggleTask }: DayDetailProps) 
   const handleEventClick = (event: CalendarEvent) => {
     const id = event.data?.id;
     switch (event.type) {
-      case 'task':
-        navigate(id ? `/tasks?task=${id}` : '/tasks');
-        break;
-      case 'note':
-        navigate(id ? `/notes?note=${id}` : '/notes');
-        break;
-      case 'subscription':
-        navigate('/subscriptions');
-        break;
-      case 'birthday':
-        navigate('/birthdays');
-        break;
-      case 'media':
-        navigate(id ? `/media?media=${id}` : '/media');
-        break;
-      case 'countdown':
-        // Opens "More" on the Dashboard and scrolls to the Countdowns widget.
-        navigate('/dashboard?show=countdowns');
-        break;
+      case 'task': navigate(id ? `/tasks?task=${id}` : '/tasks'); break;
+      case 'note': navigate(id ? `/notes?note=${id}` : '/notes'); break;
+      case 'subscription': navigate('/subscriptions'); break;
+      case 'birthday': navigate('/birthdays'); break;
+      case 'media': navigate(id ? `/media?media=${id}` : '/media'); break;
+      case 'countdown': navigate('/dashboard?show=countdowns'); break;
     }
   };
 
-  const getEventIcon = (type: CalendarEvent['type']) => {
-    switch (type) {
-      case 'task':
-        return (
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'hsl(var(--primary))' }} />
-        );
-      case 'birthday':
-        return (
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'hsl(var(--success))' }} />
-        );
-      case 'subscription':
-        return (
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'hsl(var(--destructive))' }} />
-        );
-      case 'countdown':
-        return (
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'hsl(var(--warning))' }} />
-        );
-      case 'media':
-        return (
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'hsl(var(--muted-foreground))' }} />
-        );
-      case 'note':
-        return (
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: 'hsl(var(--muted-foreground))' }} />
-        );
-      default:
-        return null;
+  const detail = (event: CalendarEvent): string | null => {
+    if (event.type === 'subscription') {
+      const d = event.data as { amount?: number; billing_cycle?: string };
+      return `${formatCurrency(Number(d.amount) || 0)} / ${d.billing_cycle ?? 'cycle'}`;
     }
+    // No age for a birthday saved without a year (sentinel year → ~420).
+    if (event.type === 'birthday' && plausibleAge(Number(event.data.age))) return `Turning ${Number(event.data.age)}`;
+    return null;
   };
 
-  // No card chrome or date heading here — this only ever renders inside
-  // DayDetailModal, which supplies both.
+  // No card chrome or date heading here: DayDetailModal supplies both.
   return (
-    <div>
-      {events.length > 0 && onAddEvent && (
-        <div className="flex justify-end mb-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onAddEvent}
-            className="flex items-center gap-1"
-          >
-            <Plus className="h-4 w-4" />
-            Add
-          </Button>
-        </div>
+    <div className="space-y-4">
+      {events.length === 0 ? (
+        <p className="py-4 text-center text-sm text-muted-foreground">Nothing on this day.</p>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+          {events.map((event) => {
+            const isTask = event.type === 'task' && !!onToggleTask;
+            const done = !!event.data.completed;
+            const extra = detail(event);
+            return (
+              <li key={event.id} className="flex items-stretch">
+                {isTask && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleTask!(event)}
+                    aria-pressed={done}
+                    aria-label={done ? `Mark “${event.title}” not done` : `Mark “${event.title}” done`}
+                    className="flex w-[44px] shrink-0 items-center justify-center transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    {done
+                      ? <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />
+                      : <Circle className="h-5 w-5 text-muted-foreground" aria-hidden />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleEventClick(event)}
+                  className={cn(
+                    'flex min-h-[44px] min-w-0 flex-1 items-center gap-3 py-2 pr-3 text-left transition-colors hover:bg-secondary/60',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    !isTask && 'pl-4',
+                  )}
+                >
+                  {!isTask && <EventDot type={event.type} />}
+                  <span className="min-w-0 flex-1">
+                    <span className={cn('block truncate text-sm', done ? 'text-muted-foreground line-through' : 'text-foreground')}>{event.title}</span>
+                    <span className="block text-caption text-muted-foreground">
+                      {EVENT_LABELS[event.type]}{extra ? ` · ${extra}` : ''}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
-      {events.length === 0 ? (
-        <div className="text-center py-8">
-          <p className="text-muted-foreground text-sm mb-4">
-            No events for this day
-          </p>
-          {onAddEvent && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={onAddEvent}
-              className="flex items-center gap-1 mx-auto"
-            >
-              <Plus className="h-4 w-4" />
-              Add Event
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {events.map(event => (
-            <div key={event.id} className="flex items-stretch gap-2">
-            {event.type === 'task' && onToggleTask && (
-              <button
-                type="button"
-                onClick={() => onToggleTask(event)}
-                aria-pressed={!!event.data.completed}
-                aria-label={event.data.completed ? `Mark “${event.title}” not done` : `Mark “${event.title}” done`}
-                className="flex w-11 flex-shrink-0 items-center justify-center rounded-lg border hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {event.data.completed
-                  ? <CheckCircle2 className="h-5 w-5 text-success" />
-                  : <Circle className="h-5 w-5 text-muted-foreground" />}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => handleEventClick(event)}
-              className="min-w-0 flex-1 text-left p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer group"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  {getEventIcon(event.type)}
-                  <span className="text-xs font-medium text-muted-foreground uppercase">
-                    {EVENT_LABELS[event.type]}
-                  </span>
-                </div>
-                <ExternalLink className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-              </div>
-
-              <p className="font-medium text-sm">{event.title}</p>
-
-              {event.type === 'task' && (
-                <div className="flex items-center gap-2 mt-2">
-                  {event.data.completed ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-success" />
-                      <span className="text-sm text-success">Completed</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="h-4 w-4 text-warning" />
-                      <span className="text-sm text-warning">Pending</span>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {event.type === 'subscription' && (
-                <div className="flex items-center gap-2 mt-2 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4" />
-                  {/* formatCurrency honours the currency set in Settings; this
-                      was hardcoded to ₹ regardless. */}
-                  <span>
-                    {formatCurrency(Number((event.data as { amount?: number }).amount) || 0)}
-                    {' / '}
-                    {(event.data as { billing_cycle?: string }).billing_cycle ?? 'cycle'}
-                  </span>
-                </div>
-              )}
-
-              {/* No age for a birthday saved without a year (sentinel year → ~420). */}
-              {event.type === 'birthday' && plausibleAge(Number(event.data.age)) && (
-                <div className="mt-2 text-sm text-muted-foreground">
-                  Turning {Number(event.data.age)}
-                </div>
-              )}
-            </button>
-            </div>
-          ))}
+      {onAddEvent && (
+        <div className="flex justify-end">
+          <Button onClick={onAddEvent}><Plus className="h-4 w-4" aria-hidden /> Add to this day</Button>
         </div>
       )}
     </div>

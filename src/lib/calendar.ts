@@ -1,14 +1,5 @@
 import type { CalendarEventType } from '@/types/calendar';
 
-export const EVENT_COLORS: Record<CalendarEventType, string> = {
-  task: '#3B82F6',
-  birthday: '#10B981',
-  subscription: '#EF4444',
-  countdown: '#8B5CF6',
-  media: '#F97316',
-  note: '#6B7280',
-};
-
 /**
  * Event dots drawn with Tailwind (the Dashboard's Today and mini calendar). Fixed
  * semantic tokens, never --primary or --accent-2: those change with the theme, and
@@ -30,15 +21,6 @@ export const EVENT_LABELS: Record<CalendarEventType, string> = {
   countdown: 'Countdowns',
   media: 'Media Releases',
   note: 'Notes',
-};
-
-export const EVENT_ICONS: Record<CalendarEventType, string> = {
-  task: 'CheckSquare',
-  birthday: 'Cake',
-  subscription: 'CreditCard',
-  countdown: 'Timer',
-  media: 'Monitor',
-  note: 'FileText',
 };
 
 /**

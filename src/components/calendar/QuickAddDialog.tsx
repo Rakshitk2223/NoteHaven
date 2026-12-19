@@ -2,18 +2,27 @@ import { useState } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Segmented } from "@/components/settings/primitives";
+import { format } from "date-fns";
 import { useToast } from "@/components/ui/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { dateToYMD } from "@/lib/date-utils";
-import { CheckSquare, Cake, Clock, Loader2 } from "lucide-react";
+import { CheckSquare, Cake, Clock } from "lucide-react";
 import { birthdayYMD } from '@/lib/birthday-year';
+
+type Kind = 'task' | 'birthday' | 'countdown';
+const KINDS: { value: Kind; label: string; icon: typeof CheckSquare }[] = [
+  { value: 'task', label: 'Task', icon: CheckSquare },
+  { value: 'birthday', label: 'Birthday', icon: Cake },
+  { value: 'countdown', label: 'Countdown', icon: Clock },
+];
 
 interface QuickAddDialogProps {
   date: Date | null;
@@ -29,7 +38,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
   const [birthdayYear, setBirthdayYear] = useState('');
   const [countdownName, setCountdownName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('task');
+  const [activeTab, setActiveTab] = useState<Kind>('task');
 
   const handleAddTask = async () => {
     if (!taskText.trim() || !date) return;
@@ -51,7 +60,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
 
       toast({
         title: 'Task added',
-        description: `Task added for ${date.toLocaleDateString()}`,
+        description: format(date, 'EEEE, d MMMM'),
       });
 
       setTaskText('');
@@ -84,7 +93,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
       }]);
       if (error) throw error;
 
-      toast({ title: 'Countdown added', description: `Counting down to ${date.toLocaleDateString()}` });
+      toast({ title: 'Countdown added', description: format(date, 'EEEE, d MMMM') });
       setCountdownName('');
       onOpenChange(false);
       onSuccess();
@@ -166,12 +175,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
     }
   };
 
-  const formattedDate = date?.toLocaleDateString('en-IN', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const formattedDate = date ? format(date, 'EEEE, d MMMM') : '';
 
   // Clear the form on close — reopening for a different day used to show the
   // text you'd abandoned on the previous one.
@@ -185,143 +189,99 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
     onOpenChange(next);
   };
 
+  const ready = activeTab === 'task' ? !!taskText.trim()
+    : activeTab === 'birthday' ? !!birthdayName.trim()
+    : !!countdownName.trim();
+
+  // One form, one primary: Enter or the footer button adds whichever kind is picked.
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready || isLoading) return;
+    if (activeTab === 'task') void handleAddTask();
+    else if (activeTab === 'birthday') void handleAddBirthday();
+    else void handleAddCountdown();
+  };
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[425px]">
-        <DialogHeader>
-          <DialogTitle>Add Event for {formattedDate}</DialogTitle>
-        </DialogHeader>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Add to {formattedDate}</DialogTitle>
+          </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="task" className="flex items-center gap-2">
-              <CheckSquare className="h-4 w-4" />
-              Task
-            </TabsTrigger>
-            <TabsTrigger value="birthday" className="flex items-center gap-2">
-              <Cake className="h-4 w-4" />
-              Birthday
-            </TabsTrigger>
-            <TabsTrigger value="countdown" className="flex items-center gap-2">
-              <Clock className="h-4 w-4" />
-              Countdown
-            </TabsTrigger>
-          </TabsList>
+          <span id="quick-add-kind" className="sr-only">What to add</span>
+          <Segmented
+            value={activeTab}
+            onChange={(v) => setActiveTab(v)}
+            options={KINDS}
+            aria-labelledby="quick-add-kind"
+            className="w-full"
+          />
 
-          <TabsContent value="countdown" className="space-y-4">
+          {activeTab === 'task' && (
             <div className="space-y-2">
-              <Label htmlFor="countdown-name">Event Name</Label>
-              <Input
-                id="countdown-name"
-                placeholder="e.g., Launch Day"
-                value={countdownName}
-                maxLength={100}
-                onChange={(e) => setCountdownName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !isLoading && countdownName.trim()) {
-                    handleAddCountdown();
-                  }
-                }}
-              />
-            </div>
-            <Button
-              onClick={handleAddCountdown}
-              disabled={!countdownName.trim() || isLoading}
-              className="w-full"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                'Add Countdown'
-              )}
-            </Button>
-          </TabsContent>
-
-          <TabsContent value="task" className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="task-text">Task Description</Label>
+              <Label htmlFor="task-text">Task</Label>
               <Input
                 id="task-text"
-                placeholder="What needs to be done?"
+                placeholder="What needs doing?"
                 value={taskText}
                 maxLength={500}
+                autoFocus
                 onChange={(e) => setTaskText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !isLoading && taskText.trim()) {
-                    handleAddTask();
-                  }
-                }}
               />
-              <p className="text-xs text-muted-foreground text-right">
-                {taskText.length}/500
-              </p>
             </div>
-            <Button
-              onClick={handleAddTask}
-              disabled={!taskText.trim() || isLoading}
-              className="w-full"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                'Add Task'
-              )}
-            </Button>
-          </TabsContent>
+          )}
 
-          <TabsContent value="birthday" className="space-y-4">
+          {activeTab === 'birthday' && (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="birthday-name">Name</Label>
+                <Input
+                  id="birthday-name"
+                  placeholder="Whose birthday is it?"
+                  value={birthdayName}
+                  maxLength={100}
+                  autoFocus
+                  onChange={(e) => setBirthdayName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="birthday-year">Birth year <span className="text-muted-foreground">(optional)</span></Label>
+                <Input
+                  id="birthday-year"
+                  inputMode="numeric"
+                  placeholder="e.g. 1990"
+                  value={birthdayYear}
+                  maxLength={4}
+                  onChange={(e) => setBirthdayYear(e.target.value.replace(/\D/g, ''))}
+                />
+                <p className="text-caption text-muted-foreground">Leave it blank if you don’t know it.</p>
+              </div>
+            </>
+          )}
+
+          {activeTab === 'countdown' && (
             <div className="space-y-2">
-              <Label htmlFor="birthday-name">Person's Name</Label>
+              <Label htmlFor="countdown-name">Event</Label>
               <Input
-                id="birthday-name"
-                placeholder="Whose birthday is it?"
-                value={birthdayName}
+                id="countdown-name"
+                placeholder="e.g. Launch day"
+                value={countdownName}
                 maxLength={100}
-                onChange={(e) => setBirthdayName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !isLoading && birthdayName.trim()) {
-                    handleAddBirthday();
-                  }
-                }}
+                autoFocus
+                onChange={(e) => setCountdownName(e.target.value)}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="birthday-year">Birth year (optional)</Label>
-              <Input
-                id="birthday-year"
-                type="number"
-                placeholder="e.g., 1990"
-                value={birthdayYear}
-                onChange={(e) => setBirthdayYear(e.target.value)}
-                min="1900"
-                max={new Date().getFullYear()}
-              />
-              <p className="text-xs text-muted-foreground">
-                Leave blank if you don't know the year
-              </p>
-            </div>
-            <Button
-              onClick={handleAddBirthday}
-              disabled={!birthdayName.trim() || isLoading}
-              className="w-full"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                'Add Birthday'
-              )}
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={!ready || isLoading}>
+              {isLoading ? 'Adding…' : activeTab === 'task' ? 'Add task' : activeTab === 'birthday' ? 'Add birthday' : 'Add countdown'}
             </Button>
-          </TabsContent>
-        </Tabs>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -29,7 +29,7 @@ export const DayDetailModal = ({ date, events, onClose, onAddEvent, onToggleTask
     <Dialog open={!!date} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{format(date, 'EEEE, MMMM d, yyyy')}</DialogTitle>
+          <DialogTitle>{format(date, 'EEEE, d MMMM yyyy')}</DialogTitle>
         </DialogHeader>
         <DayDetail date={date} events={dayEvents} onAddEvent={onAddEvent} onToggleTask={onToggleTask} />
       </DialogContent>

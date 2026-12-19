@@ -15,7 +15,8 @@ import { useToast } from '@/components/ui/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { Button } from '@/components/ui/button';
-import { Loader2, CalendarX, Menu } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Loader2, CalendarX, Menu, Plus } from 'lucide-react';
 import { parseYMD } from '@/lib/date-utils';
 
 /** `?date=YYYY-MM-DD`, ignoring anything that isn't a real date. */
@@ -144,8 +145,11 @@ const Calendar = () => {
             <Button variant="ghost" size="icon" onClick={toggleSidebar} className="touch-manipulation" aria-label="Open menu">
               <Menu className="h-5 w-5" />
             </Button>
-            <h1 className="font-heading font-bold text-base sm:text-lg gradient-text-soft">Calendar</h1>
-            <div className="w-10" />
+            <h1 className="text-base font-semibold text-foreground">Calendar</h1>
+            {/* Below lg the one Add lives here, in thumb reach; CalendarHeader's is desktop-only. */}
+            <Button size="icon" className="h-11 w-11" onClick={() => openQuickAddFor(selectedDate ?? new Date())} aria-label="Add to the calendar">
+              <Plus className="h-5 w-5" aria-hidden />
+            </Button>
           </div>
 
           <div className="p-4 lg:p-6">
@@ -168,28 +172,20 @@ const Calendar = () => {
             ) : error ? (
               /* A failed fetch used to render as "no events match your
                  filters", which sent you hunting through the checkboxes. */
-              <div className="flex flex-col items-center justify-center h-[400px] text-muted-foreground">
-                <CalendarX className="h-16 w-16 mb-4 opacity-50 text-destructive" />
-                <p className="text-lg font-medium text-foreground">Couldn't load your calendar</p>
-                <p className="text-sm max-w-sm text-center mt-1">{error}</p>
-                <Button variant="outline" size="sm" className="mt-4" onClick={() => refetch()}>
-                  Try again
-                </Button>
+              <div className="flex flex-col items-start gap-3 rounded-md border border-border bg-card p-4 md:p-6">
+                <p className="text-sm text-foreground">The calendar didn’t load.</p>
+                <Button variant="outline" onClick={() => refetch()}>Retry</Button>
               </div>
             ) : !hasActiveFilters ? (
-              <div className="flex flex-col items-center justify-center h-[400px] text-muted-foreground">
-                <CalendarX className="h-16 w-16 mb-4 opacity-50" />
-                <p className="text-lg font-medium">No event types selected</p>
-                <p className="text-sm">Check at least one filter above to see events</p>
+              <div className="rounded-md border border-border bg-card">
+                <EmptyState icon={CalendarX} title="Nothing selected to show" description="Turn on at least one type above." />
               </div>
             ) : (
               <>
                 {!hasMatchingEvents && (
-                  <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
-                    <CalendarX className="h-4 w-4 opacity-70" />
-                    <span>Nothing on the calendar for this period.</span>
-                    <span className="hidden sm:inline">Click a date, or use Add above.</span>
-                  </div>
+                  <p className="mb-4 rounded-md bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">
+                    Nothing on the calendar for this period. Tap a day to add to it.
+                  </p>
                 )}
                 {view === 'month' ? (
                   <MonthView

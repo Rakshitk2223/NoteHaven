@@ -1,17 +1,10 @@
 import { format, startOfWeek, addDays, isToday, getDay } from 'date-fns';
 import { cn } from '@/lib/utils';
 import type { CalendarEvent } from '@/types/calendar';
-import { EVENT_ICONS } from '@/lib/calendar';
+import { EVENT_LABELS } from '@/lib/calendar';
 import { dateToYMD } from '@/lib/date-utils';
-import { 
-  CheckSquare, 
-  Cake, 
-  CreditCard, 
-  Timer, 
-  Monitor, 
-  FileText,
-  AlertCircle
-} from "lucide-react";
+import { EventDot } from './event-style';
+import { EVENT_ICON } from './event-icons';
 
 interface WeekViewProps {
   currentDate: Date;
@@ -19,20 +12,8 @@ interface WeekViewProps {
   onDateClick: (date: Date) => void;
 }
 
-const iconComponents = {
-  CheckSquare,
-  Cake,
-  CreditCard,
-  Timer,
-  Monitor,
-  FileText,
-};
-
-const getEventIcon = (type: string) => {
-  const iconName = EVENT_ICONS[type as keyof typeof EVENT_ICONS];
-  const IconComponent = iconComponents[iconName as keyof typeof iconComponents];
-  return IconComponent || AlertCircle;
-};
+const dayAria = (day: Date, n: number) =>
+  `${format(day, 'EEEE, d MMMM')}${n ? `, ${n} event${n > 1 ? 's' : ''}` : ''}`;
 
 export const WeekView = ({ currentDate, events, onDateClick }: WeekViewProps) => {
   const weekStart = startOfWeek(currentDate);
@@ -40,95 +21,98 @@ export const WeekView = ({ currentDate, events, onDateClick }: WeekViewProps) =>
 
   // Compare date strings, not Dates: `new Date('2026-08-14')` is UTC midnight,
   // which lands on the previous day for any viewer west of UTC.
-  const eventsByDay = days.map(day => {
+  const eventsByDay = days.map((day) => {
     const key = dateToYMD(day);
-    return { day, events: events.filter(e => e.date.slice(0, 10) === key) };
+    return { day, events: events.filter((e) => e.date.slice(0, 10) === key) };
   });
-
-  const isWeekend = (day: Date) => {
-    const dayOfWeek = getDay(day);
-    return dayOfWeek === 0 || dayOfWeek === 6;
-  };
+  const isWeekend = (day: Date) => getDay(day) === 0 || getDay(day) === 6;
 
   return (
-    <div className="bg-card rounded-lg border shadow-sm overflow-x-auto">
-      <div className="min-w-[640px]">
-      {/* Header */}
-      <div className="grid grid-cols-7 border-b">
-        {eventsByDay.map(({ day }, index) => {
-          const isTodayDate = isToday(day);
-          const isWeekendDay = isWeekend(day);
+    <>
+      {/* Phone: seven rows, top to bottom. A 7-column grid needed 640 px and scrolled sideways. */}
+      <ol className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card sm:hidden">
+        {eventsByDay.map(({ day, events: dayEvents }) => {
+          const today = isToday(day);
           return (
-            <div 
-              key={day.toISOString()} 
-              className={cn(
-                "p-3 text-center border-r last:border-r-0",
-                isTodayDate && "bg-accent/30",
-                isWeekendDay && !isTodayDate && "bg-muted"
-              )}
-            >
-              <div className={cn(
-                "text-sm font-medium text-muted-foreground"
-              )}>
-                {format(day, 'EEE')}
-              </div>
-              <div className={cn(
-                "text-lg font-semibold w-8 h-8 mx-auto flex items-center justify-center rounded-full",
-                isTodayDate && "bg-primary text-primary-foreground",
-                isWeekendDay && !isTodayDate && "text-muted-foreground"
-              )}>
-                {format(day, 'd')}
-              </div>
-            </div>
+            <li key={day.toISOString()}>
+              <button
+                type="button"
+                onClick={() => onDateClick(day)}
+                aria-label={dayAria(day, dayEvents.length)}
+                className="flex min-h-[56px] w-full items-start gap-4 px-4 py-3 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <span className="w-10 shrink-0 text-center">
+                  <span className="block text-caption text-muted-foreground">{format(day, 'EEE')}</span>
+                  <span className={cn('mx-auto mt-1 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums',
+                    today ? 'bg-primary text-primary-foreground' : 'text-foreground')}>
+                    {format(day, 'd')}
+                  </span>
+                </span>
+                {dayEvents.length === 0 ? (
+                  <span className="self-center text-sm text-muted-foreground">Nothing</span>
+                ) : (
+                  <ul className="min-w-0 flex-1 space-y-2 pt-1">
+                    {dayEvents.map((event) => (
+                      <li key={event.id} className="flex items-center gap-2 text-sm text-foreground">
+                        <EventDot type={event.type} />
+                        <span className="min-w-0 flex-1 truncate">{event.title}</span>
+                        <span className="shrink-0 text-caption text-muted-foreground">{EVENT_LABELS[event.type]}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ol>
 
-      {/* Events Grid */}
-      <div className="grid grid-cols-7 min-h-[400px]">
-        {eventsByDay.map(({ day, events: dayEvents }) => {
-          const isWeekendDay = isWeekend(day);
-          return (
-            <div
+      {/* Tablet and up: the 7-column week. */}
+      <div className="hidden overflow-hidden rounded-md border border-border bg-card sm:block">
+        <div className="grid grid-cols-7 border-b border-border">
+          {days.map((day) => {
+            const today = isToday(day);
+            return (
+              <div key={day.toISOString()} className={cn('border-r border-border p-2 text-center last:border-r-0', isWeekend(day) && 'bg-secondary/40')}>
+                <div className="text-caption text-muted-foreground">{format(day, 'EEE')}</div>
+                <div className={cn('mx-auto mt-1 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums',
+                  today ? 'bg-primary text-primary-foreground' : 'text-foreground')}>
+                  {format(day, 'd')}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="grid min-h-[400px] grid-cols-7">
+          {eventsByDay.map(({ day, events: dayEvents }) => (
+            <button
               key={day.toISOString()}
-              role="button"
-              tabIndex={0}
-              aria-label={`${format(day, 'EEEE, MMMM d')}${dayEvents.length ? ` — ${dayEvents.length} event${dayEvents.length > 1 ? 's' : ''}` : ''}`}
+              type="button"
+              aria-label={dayAria(day, dayEvents.length)}
               onClick={() => onDateClick(day)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onDateClick(day);
-                }
-              }}
               className={cn(
-                "border-r last:border-r-0 p-2 cursor-pointer hover:bg-muted/30 transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
-                isToday(day) && "bg-accent/10",
-                isWeekendDay && "bg-muted/40"
+                'min-w-0 border-r border-border p-2 text-left align-top transition-colors last:border-r-0 hover:bg-secondary/60',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                isWeekend(day) && 'bg-secondary/40',
               )}
             >
-              <div className="space-y-2">
-                {dayEvents.map(event => {
-                  const Icon = getEventIcon(event.type);
+              <span className="flex h-full flex-col gap-2">
+                {dayEvents.map((event) => {
+                  const Icon = EVENT_ICON[event.type];
                   return (
-                    <div
-                      key={event.id}
-                      className="p-2 rounded text-sm text-white truncate shadow-sm flex items-center gap-1.5"
-                      style={{ backgroundColor: event.color }}
-                      title={event.title}
-                    >
-                      <Icon className="h-3.5 w-3.5 flex-shrink-0" />
+                    <span key={event.id} title={event.title}
+                      className="flex min-w-0 items-center gap-2 rounded-sm bg-secondary px-2 py-1 text-caption text-foreground">
+                      <EventDot type={event.type} />
+                      <Icon className="hidden h-3 w-3 shrink-0 text-muted-foreground lg:block" aria-hidden />
                       <span className="truncate">{event.title}</span>
-                    </div>
+                    </span>
                   );
                 })}
-              </div>
-            </div>
-          );
-        })}
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
-      </div>
-    </div>
+    </>
   );
 };
