@@ -13,7 +13,7 @@ export function StatusPill({ status }: { status: WorkStatus }) {
   const meta = STATUS_META[status];
   return (
     <span className={cn(
-      'inline-flex flex-shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+      'inline-flex flex-shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-semibold',
       meta.cls,
     )}>
       <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
@@ -33,7 +33,7 @@ export function Avatars({ people, max = 3 }: { people: string[]; max?: number })
           key={`${person}-${i}`}
           title={person}
           className={cn(
-            'grid h-6 w-6 place-items-center rounded-full border-[1.5px] border-card text-[10px] font-semibold',
+            'grid h-7 w-7 place-items-center rounded-full border-[1.5px] border-card text-xs font-semibold',
             AVATAR_TINTS[avatarIndex(person)],
             i > 0 && '-ml-1.5',
           )}
@@ -42,7 +42,7 @@ export function Avatars({ people, max = 3 }: { people: string[]; max?: number })
         </span>
       ))}
       {extra > 0 && (
-        <span className="-ml-1.5 grid h-6 w-6 place-items-center rounded-full border-[1.5px] border-card bg-muted text-[10px] font-semibold text-muted-foreground">
+        <span className="-ml-1.5 grid h-7 w-7 place-items-center rounded-full border-[1.5px] border-card bg-muted text-xs font-semibold text-muted-foreground">
           +{extra}
         </span>
       )}
@@ -114,7 +114,7 @@ export function ProjectCard({ project, tags, onEdit, onDelete }: {
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
               title="Open link"
-              className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-accent-2"
+              className="grid h-7 w-7 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-accent-2"
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
@@ -125,7 +125,7 @@ export function ProjectCard({ project, tags, onEdit, onDelete }: {
             <button
               onClick={(e) => { e.stopPropagation(); onDelete(); }}
               title="Delete"
-              className="grid h-7 w-7 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground"
+              className="grid h-7 w-7 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

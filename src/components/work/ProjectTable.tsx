@@ -24,7 +24,7 @@ export function ProjectTable({ projects, onEdit, onDelete }: {
               <th
                 key={h || `actions-${i}`}
                 className={cn(
-                  'whitespace-nowrap border-b border-border px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
+                  'whitespace-nowrap border-b border-border px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground',
                   h === '' && 'w-12',
                 )}
               >

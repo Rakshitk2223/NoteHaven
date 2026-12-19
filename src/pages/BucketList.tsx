@@ -105,7 +105,7 @@ function BucketCard({
 
         {/* Status chip */}
         <span className={cn(
-          'absolute left-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium backdrop-blur-sm',
+          'absolute left-3 top-3 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-medium backdrop-blur-sm',
           st.cls,
         )}>
           <span>{st.emoji}</span>{st.label}
@@ -123,13 +123,13 @@ function BucketCard({
           <button
             onClick={(e) => { e.stopPropagation(); onToggleAchieved(); }}
             title={achieved ? 'Mark as not done' : 'Mark achieved'}
-            className="grid h-8 w-8 place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-success hover:text-success-foreground"
+            className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-success hover:text-success-foreground"
           >
             {achieved ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            title="Delete" className="grid h-8 w-8 place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-destructive"
+            title="Delete" className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-destructive"
           >
             <Trash2 className="h-4 w-4" />
           </button>

@@ -388,7 +388,7 @@ const Tasks = () => {
               placeholder="Add a task"
               aria-label="New task"
               enterKeyHint="done"
-              className="h-11 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              className="h-[44px] border-0 bg-transparent px-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
             />
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">

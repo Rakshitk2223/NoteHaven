@@ -53,9 +53,9 @@ export function BehaviorSection() {
       description="What opens first, and the default view for each section."
       icon={SlidersHorizontal}
     >
-      <SettingRow label="Start page" description="Where you land after signing in.">
+      <SettingRow label="Start page" description="Where you land after signing in." htmlFor="pref-landing">
         <Select value={prefs.defaultLanding} onValueChange={(v) => update({ defaultLanding: v })}>
-          <SelectTrigger className="w-[200px]"><SelectValue /></SelectTrigger>
+          <SelectTrigger id="pref-landing" className="w-full sm:w-52"><SelectValue /></SelectTrigger>
           <SelectContent>
             {LANDING_PAGES.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
           </SelectContent>

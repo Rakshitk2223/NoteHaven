@@ -24,6 +24,7 @@ import { AboutSection } from '@/pages/settings/AboutSection';
 
 interface SectionDef {
   id: string;
+  group: string;
   label: string;
   icon: React.ElementType;
   keywords: string;
@@ -31,17 +32,17 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: 'account', label: 'Account', icon: User, keywords: 'profile avatar name email sign out delete danger stats', Component: AccountSection },
-  { id: 'appearance', label: 'Appearance', icon: Palette, keywords: 'theme dark light mode accent color font size radius motion background glow', Component: AppearanceSection },
-  { id: 'accessibility', label: 'Accessibility', icon: Accessibility, keywords: 'contrast underline focus dyslexia readable motion', Component: AccessibilitySection },
-  { id: 'behavior', label: 'Behavior', icon: SlidersHorizontal, keywords: 'defaults start page landing view sort media vault library', Component: BehaviorSection },
-  { id: 'region', label: 'Language & region', icon: Globe, keywords: 'currency locale number date format money', Component: RegionSection },
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, keywords: 'widgets layout customize', Component: DashboardSection },
-  { id: 'sidebar', label: 'Sidebar', icon: PanelLeft, keywords: 'navigation order reorder collapse rail', Component: SidebarSection },
-  { id: 'keyboard', label: 'Keyboard', icon: Keyboard, keywords: 'shortcuts command palette keys', Component: KeyboardSection },
-  { id: 'security', label: 'Security', icon: Lock, keywords: 'password change', Component: SecuritySection },
-  { id: 'data', label: 'Data', icon: Database, keywords: 'export import backup cache storage vault restore', Component: DataSection },
-  { id: 'about', label: 'About', icon: Info, keywords: 'version environment links weebslist', Component: AboutSection },
+  { id: 'account', group: 'You', label: 'Account', icon: User, keywords: 'profile avatar name email sign out delete danger stats', Component: AccountSection },
+  { id: 'security', group: 'You', label: 'Security', icon: Lock, keywords: 'password change', Component: SecuritySection },
+  { id: 'appearance', group: 'Look and feel', label: 'Appearance', icon: Palette, keywords: 'theme dark light mode accent color font size radius motion background glow', Component: AppearanceSection },
+  { id: 'accessibility', group: 'Look and feel', label: 'Accessibility', icon: Accessibility, keywords: 'contrast underline focus dyslexia readable motion', Component: AccessibilitySection },
+  { id: 'behavior', group: 'How it works', label: 'Behavior', icon: SlidersHorizontal, keywords: 'defaults start page landing view sort media vault library', Component: BehaviorSection },
+  { id: 'region', group: 'How it works', label: 'Language & region', icon: Globe, keywords: 'currency locale number date format money', Component: RegionSection },
+  { id: 'dashboard', group: 'How it works', label: 'Dashboard', icon: LayoutDashboard, keywords: 'widgets layout customize', Component: DashboardSection },
+  { id: 'sidebar', group: 'How it works', label: 'Sidebar', icon: PanelLeft, keywords: 'navigation order reorder collapse rail', Component: SidebarSection },
+  { id: 'keyboard', group: 'How it works', label: 'Keyboard', icon: Keyboard, keywords: 'shortcuts command palette keys', Component: KeyboardSection },
+  { id: 'data', group: 'Your data', label: 'Data', icon: Database, keywords: 'export import backup cache storage vault restore', Component: DataSection },
+  { id: 'about', group: 'Your data', label: 'About', icon: Info, keywords: 'version environment links weebslist', Component: AboutSection },
 ];
 
 const Settings = () => {
@@ -67,8 +68,8 @@ const Settings = () => {
         {/* Nav rail */}
         <nav className="lg:w-60 flex-shrink-0 lg:sticky lg:top-6 lg:self-start space-y-4">
           {/* Identity (desktop) */}
-          <div className="hidden lg:flex items-center gap-3 rounded-2xl zen-card p-3">
-            <div className="h-10 w-10 flex-shrink-0 rounded-xl overflow-hidden ring-1 ring-border bg-gradient-brand-soft">
+          <div className="hidden items-center gap-3 rounded-md border border-border bg-card p-3 lg:flex">
+            <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-md bg-secondary ring-1 ring-border">
               {profile.avatarUrl ? (
                 <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
               ) : (
@@ -90,30 +91,39 @@ const Settings = () => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search settings"
+              aria-label="Search settings"
               className="pl-9"
             />
           </div>
 
           {/* Items — horizontal scroll on mobile, vertical list on desktop */}
-          <div className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 -mx-1 px-1">
-            {filtered.map((s) => {
+          <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:flex-col lg:overflow-visible">
+            {filtered.map((s, i) => {
               const Icon = s.icon;
               const isActive = s.id === activeId;
+              // Grouped on desktop (You · Look and feel · How it works · Your data); one scrolling row on a phone.
+              const firstOfGroup = i === 0 || filtered[i - 1].group !== s.group;
               return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => select(s.id)}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 lg:w-full',
-                    isActive
-                      ? 'bg-gradient-brand-soft text-primary ring-1 ring-primary/15'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60',
+                <div key={s.id} className="contents">
+                  {firstOfGroup && (
+                    <p className={cn('hidden px-3 pb-1 text-caption text-muted-foreground lg:block', i > 0 && 'pt-4')}>{s.group}</p>
                   )}
-                >
-                  <Icon className="h-4 w-4 flex-shrink-0" />
-                  {s.label}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => select(s.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={cn(
+                      'flex h-[40px] shrink-0 touch:min-h-[44px] items-center gap-2 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors lg:w-full',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isActive
+                        ? 'bg-secondary text-foreground'
+                        : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                    {s.label}
+                  </button>
+                </div>
               );
             })}
             {filtered.length === 0 && (

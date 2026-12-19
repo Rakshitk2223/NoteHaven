@@ -38,7 +38,7 @@ export function SubscriptionsWidget({
         {renewals.slice(0, 5).map((renewal) => {
           const status = STATUS[renewal.status] ?? STATUS.active;
           return (
-            <li key={renewal.id} className="flex min-h-11 items-center gap-3 py-2">
+            <li key={renewal.id} className="flex min-h-11 touch:min-h-[44px] items-center gap-3 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-foreground">{renewal.name}</p>
                 <p className="text-caption text-muted-foreground tabular-nums">

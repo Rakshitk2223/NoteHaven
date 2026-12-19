@@ -131,12 +131,12 @@ function WishlistCard({ item, onEdit, onUpdatePrice, onTogglePurchased, onDelete
             <Badge className="bg-success/15 text-success hover:bg-success/20 border border-success/30">Deal!</Badge>
           )}
           {purchased && (
-            <span className="flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
+            <span className="flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success">
               <Check className="h-3 w-3" /> Purchased
             </span>
           )}
           {item.status === 'archived' && (
-            <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Archived</span>
+            <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-xs font-medium text-muted-foreground">Archived</span>
           )}
         </div>
       </div>
@@ -177,7 +177,7 @@ function WishlistCard({ item, onEdit, onUpdatePrice, onTogglePurchased, onDelete
 
       {/* Footer: history + actions */}
       <div className="mt-auto flex items-end justify-between gap-2 pt-1">
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {history.length > 0
             ? `${history.length} price ${history.length === 1 ? 'check' : 'checks'}${lastCheck ? ` · ${shortDate(lastCheck)}` : ''}`
             : 'No price checks yet'}
@@ -188,21 +188,21 @@ function WishlistCard({ item, onEdit, onUpdatePrice, onTogglePurchased, onDelete
           <button
             onClick={(e) => { e.stopPropagation(); onUpdatePrice(); }}
             title="Update price"
-            className="grid h-8 w-8 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+            className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
           >
             <IndianRupee className="h-4 w-4" />
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); onTogglePurchased(); }}
             title={purchased ? 'Mark as not purchased' : 'Mark purchased'}
-            className="grid h-8 w-8 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-success hover:text-success-foreground"
+            className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-success hover:text-success-foreground"
           >
             {purchased ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
             title="Delete"
-            className="grid h-8 w-8 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground"
+            className="grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground"
           >
             <Trash2 className="h-4 w-4" />
           </button>

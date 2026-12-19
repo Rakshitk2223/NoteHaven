@@ -124,7 +124,7 @@ function StatTile({ icon: Icon, label, value, note, tint }: {
     <div className="aurora-card p-4">
       <div className="mb-2 flex items-center gap-2">
         <Icon className={cn('h-4 w-4', tint)} />
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
       </div>
       <p className="text-2xl font-bold leading-none tabular-nums">{value}</p>
       {note && <p className="mt-1.5 text-xs text-muted-foreground">{note}</p>}
@@ -380,7 +380,7 @@ const Work = () => {
           <TabsTrigger value="people" disabled className="gap-2 rounded-md text-muted-foreground opacity-45">
             <Users className="h-4 w-4" />
             People
-            <span className="rounded-full border border-dashed border-border-strong px-1.5 py-px text-[9px] font-bold uppercase tracking-wider">
+            <span className="rounded-full border border-dashed border-border-strong px-1.5 py-px text-xs font-bold uppercase tracking-wider">
               later
             </span>
           </TabsTrigger>
@@ -435,6 +435,7 @@ const Work = () => {
                     <Input
                       className="pl-9"
                       placeholder="Search projects or people…"
+                      aria-label="Search projects or people"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                     />
@@ -447,7 +448,7 @@ const Work = () => {
                         onClick={() => setStatus(f.key)}
                         aria-pressed={status === f.key}
                         className={cn(
-                          'whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                          'whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors touch:min-h-[44px]',
                           status === f.key
                             ? 'bg-card text-foreground zen-shadow'
                             : 'text-muted-foreground hover:text-foreground',
@@ -491,7 +492,7 @@ const Work = () => {
                             aria-pressed={view === mode}
                             aria-label={label}
                             className={cn(
-                              'grid h-7 w-8 place-items-center rounded-md transition-colors',
+                              'grid h-7 w-8 place-items-center rounded-md transition-colors touch:h-[44px] touch:w-[44px]',
                               view === mode
                                 ? 'bg-card text-foreground zen-shadow'
                                 : 'text-muted-foreground hover:text-foreground',

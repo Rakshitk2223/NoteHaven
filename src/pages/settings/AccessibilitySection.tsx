@@ -23,7 +23,7 @@ export function AccessibilitySection() {
       <SettingRow label="Readable font" description="Switch to a wider, evenly-spaced font for easier reading." htmlFor="a11y-dyslexia">
         <Switch id="a11y-dyslexia" checked={prefs.dyslexiaFont} onCheckedChange={(v) => update({ dyslexiaFont: v })} />
       </SettingRow>
-      <SettingRow label="Reduce motion" description="Minimize animations and transitions (also in Appearance)." htmlFor="a11y-motion">
+      <SettingRow label="Reduce motion" description="Minimize animations and transitions." htmlFor="a11y-motion">
         <Switch id="a11y-motion" checked={prefs.reducedMotion} onCheckedChange={(v) => update({ reducedMotion: v })} />
       </SettingRow>
     </SettingsSection>

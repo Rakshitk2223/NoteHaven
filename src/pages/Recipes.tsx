@@ -64,12 +64,12 @@ function RecipeCard({ recipe, onOpen, onFav, match }: { recipe: Recipe; onOpen: 
         <button
           onClick={(e) => { e.stopPropagation(); onFav(); }}
           title={recipe.is_favorite ? 'Unfavorite' : 'Favorite'}
-          className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/55 backdrop-blur-sm transition-colors hover:bg-black/75"
+          className="absolute right-2 top-2 grid h-8 w-8 touch:h-[44px] touch:w-[44px] place-items-center rounded-full bg-black/55 backdrop-blur-sm transition-colors hover:bg-black/75"
         >
           <Star className={cn('h-4 w-4', recipe.is_favorite ? 'fill-warning text-warning' : 'text-white')} />
         </button>
         {total > 0 && (
-          <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+          <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
             <Clock className="h-3 w-3" /> {fmtTime(total)}
           </span>
         )}
@@ -79,19 +79,19 @@ function RecipeCard({ recipe, onOpen, onFav, match }: { recipe: Recipe; onOpen: 
         {match && match.total > 0 && (
           <div className="space-y-0.5">
             <span className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
               match.have === match.total ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning',
             )}>
               <Check className="h-3 w-3" strokeWidth={3} /> You have {match.have} of {match.total}
             </span>
             {match.missing.length > 0 && (
-              <p className="line-clamp-1 text-[11px] text-muted-foreground">
+              <p className="line-clamp-1 text-xs text-muted-foreground">
                 missing: {match.missing.slice(0, 3).join(', ')}{match.missing.length > 3 ? ` +${match.missing.length - 3} more` : ''}
               </p>
             )}
           </div>
         )}
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 text-[11px]">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
           {recipe.cuisine && <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-muted-foreground">{recipe.cuisine}</span>}
           {recipe.category && <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-muted-foreground">{recipe.category}</span>}
           <span className={cn('ml-auto font-medium', diff.cls)}>{diff.label}</span>
@@ -496,8 +496,8 @@ const Recipes = () => {
               <SheetHeader className="text-left">
                 <SheetTitle className="pr-8 text-xl">{detail.title}</SheetTitle>
                 <SheetDescription className="flex flex-wrap items-center gap-2">
-                  {detail.cuisine && <Badge variant="outline" className="text-[10px]">{detail.cuisine}</Badge>}
-                  {detail.category && <Badge variant="outline" className="text-[10px]">{detail.category}</Badge>}
+                  {detail.cuisine && <Badge variant="outline" className="text-xs">{detail.cuisine}</Badge>}
+                  {detail.category && <Badge variant="outline" className="text-xs">{detail.category}</Badge>}
                   <span className={cn('text-xs font-medium', DIFFICULTY_META[(detail.difficulty as Difficulty) || 'easy'].cls)}>{DIFFICULTY_META[(detail.difficulty as Difficulty) || 'easy'].label}</span>
                 </SheetDescription>
               </SheetHeader>

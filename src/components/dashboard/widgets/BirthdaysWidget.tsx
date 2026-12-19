@@ -52,7 +52,7 @@ export function BirthdaysWidget({
     >
       <ul className="divide-y divide-border">
         {processedBirthdays.map((birthday) => (
-          <li key={birthday.id} className="flex min-h-11 items-center gap-3 py-2">
+          <li key={birthday.id} className="flex min-h-11 touch:min-h-[44px] items-center gap-3 py-2">
             <span className="min-w-0 flex-1 truncate text-sm text-foreground">{birthday.name}</span>
             <span className={birthday.days <= 7 ? 'shrink-0 text-caption text-warning' : 'shrink-0 text-caption text-muted-foreground'}>
               {whenText(birthday.days)}

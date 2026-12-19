@@ -41,7 +41,7 @@ export function TasksWidget({
 
       <ul className="space-y-1">
         {tasks.slice(0, 5).map((task) => (
-          <li key={task.id} className="flex min-h-11 items-center rounded-md hover:bg-secondary">
+          <li key={task.id} className="flex min-h-11 touch:min-h-[44px] items-center rounded-md hover:bg-secondary">
             {/* The label is the 44 px tap area; the box itself stays 16 px. */}
             <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
               <Checkbox

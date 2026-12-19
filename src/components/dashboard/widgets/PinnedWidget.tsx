@@ -41,7 +41,7 @@ export function PinnedWidget({
             <button
               type="button"
               onClick={() => onItemClick(item)}
-              className="flex min-h-11 w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-secondary"
+              className="flex min-h-11 touch:min-h-[44px] w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-secondary"
             >
               <Badge variant="neutral" className="shrink-0">
                 {typeLabels[item.type]}

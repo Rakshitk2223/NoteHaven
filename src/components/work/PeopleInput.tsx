@@ -41,7 +41,7 @@ export function PeopleInput({ value, onChange, suggestions }: {
             className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-secondary py-0.5 pl-0.5 pr-1 text-xs font-medium"
           >
             <span className={cn(
-              'grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold',
+              'grid h-6 w-6 place-items-center rounded-full text-xs font-semibold',
               AVATAR_TINTS[avatarIndex(person)],
             )}>
               {initials(person)}
@@ -87,7 +87,7 @@ export function PeopleInput({ value, onChange, suggestions }: {
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent"
             >
               <span className={cn(
-                'grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold',
+                'grid h-6 w-6 place-items-center rounded-full text-xs font-semibold',
                 AVATAR_TINTS[avatarIndex(s)],
               )}>
                 {initials(s)}

@@ -102,8 +102,9 @@ export function AccountSection() {
             type="button"
             onClick={() => fileRef.current?.click()}
             disabled={uploading}
-            className="group relative h-20 w-20 flex-shrink-0 rounded-2xl overflow-hidden ring-1 ring-border bg-gradient-brand-soft"
+            className="group relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-md bg-secondary ring-1 ring-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title="Change avatar"
+            aria-label="Change avatar"
           >
             {profile.avatarUrl ? (
               <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
@@ -146,16 +147,16 @@ export function AccountSection() {
           ))}
         </div>
 
-        <SettingRow label="Display name" description="Shown on your profile and in future shared features." stacked>
+        <SettingRow label="Display name" description="Shown on your profile and in future shared features." htmlFor="account-name" stacked>
           <div className="flex gap-2">
-            <Input value={name} placeholder="Your name" onChange={(e) => setName(e.target.value)} />
+            <Input id="account-name" value={name} placeholder="Your name" onChange={(e) => setName(e.target.value)} />
             <Button onClick={saveName} disabled={savingName || name.trim() === profile.displayName}>Save</Button>
           </div>
         </SettingRow>
 
-        <SettingRow label="Email address" description="Changing this sends a confirmation link to the new address." stacked>
+        <SettingRow label="Email address" description="Changing this sends a confirmation link to the new address." htmlFor="account-email" stacked>
           <div className="flex gap-2">
-            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             <Button onClick={saveEmail} disabled={savingEmail || !email.trim() || email.trim() === profile.email}>
               {savingEmail ? 'Sending…' : 'Update'}
             </Button>

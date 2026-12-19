@@ -60,7 +60,7 @@ export function TodayWidget({ widget, isLoading, loadError, onRetry, events, tas
   const isEmpty = overdueTasks.length === 0 && dueTodayTasks.length === 0 && todayEvents.length === 0;
 
   const TaskRow = ({ task, overdue }: { task: Task; overdue?: boolean }) => (
-    <li className="flex min-h-11 items-center rounded-md hover:bg-secondary">
+    <li className="flex min-h-11 touch:min-h-[44px] items-center rounded-md hover:bg-secondary">
       {/* The label is the 44 px tap area; the box itself stays 16 px. */}
       <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
         <Checkbox
@@ -110,7 +110,7 @@ export function TodayWidget({ widget, isLoading, loadError, onRetry, events, tas
             <button
               type="button"
               onClick={() => onNavigate(TYPE_ROUTE[event.type])}
-              className="flex min-h-11 w-full items-center gap-3 rounded-md px-4 text-left transition-colors hover:bg-secondary"
+              className="flex min-h-11 touch:min-h-[44px] w-full items-center gap-3 rounded-md px-4 text-left transition-colors hover:bg-secondary"
             >
               <span className={cn('h-2 w-2 shrink-0 rounded-full', EVENT_DOT_CLASS[event.type])} aria-hidden />
               <span className="min-w-0 flex-1 truncate text-sm">{event.label}</span>

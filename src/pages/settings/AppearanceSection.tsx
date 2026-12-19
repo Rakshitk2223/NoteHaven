@@ -75,11 +75,12 @@ export function AppearanceSection() {
         </Button>
       }
     >
-      <SettingRow label="Color theme" description="The overall palette family." stacked>
+      <SettingRow label="Color theme" description="The overall palette family." htmlFor="pref-theme" stacked>
         <Select value={colorTheme} onValueChange={changeTheme}>
           {/* h-auto: the picked theme shows its name and description on two lines (they overlapped). */}
-          <SelectTrigger className="h-auto min-h-10 w-full py-2 text-left"><SelectValue /></SelectTrigger>
-          <SelectContent>
+          <SelectTrigger id="pref-theme" className="h-auto min-h-10 w-full py-2 text-left"><SelectValue /></SelectTrigger>
+          {/* On a phone the options ran past the screen (x 15 → 517): keep them inside it and let descriptions wrap. */}
+          <SelectContent collisionPadding={16} className="max-w-[calc(100vw-2rem)]">
             {Object.values(themes).map((t) => {
               const s = t.colors[resolveMode(mode)];
               const dots = [s.background, s.card, s.primary];
@@ -91,9 +92,9 @@ export function AppearanceSection() {
                         <span key={i} className="h-4 w-4 rounded-full ring-1 ring-border" style={{ backgroundColor: `hsl(${c})` }} />
                       ))}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-medium">{t.label}</p>
-                      <p className="text-xs text-muted-foreground">{t.description}</p>
+                      <p className="whitespace-normal text-caption text-muted-foreground">{t.description}</p>
                     </div>
                   </div>
                 </SelectItem>
@@ -124,9 +125,12 @@ export function AppearanceSection() {
                 key={a.hex}
                 type="button"
                 title={a.name}
+                aria-label={a.name}
+                aria-pressed={active}
                 onClick={() => setAccent(a.hex)}
                 className={cn(
-                  'relative h-8 w-8 rounded-full ring-1 ring-border transition-transform hover:scale-110',
+                  // The swatch is his choice of colour, so it is drawn in that colour.
+                  'relative h-10 w-10 rounded-full ring-1 ring-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:w-8',
                   active && 'ring-2 ring-offset-2 ring-offset-background ring-foreground',
                 )}
                 style={{ backgroundColor: a.hex }}
@@ -175,10 +179,6 @@ export function AppearanceSection() {
             { value: 'rounded', label: 'Rounded' },
           ]}
         />
-      </SettingRow>
-
-      <SettingRow label="Reduce motion" description="Minimize animations and transitions." htmlFor="pref-reduced-motion">
-        <Switch id="pref-reduced-motion" checked={prefs.reducedMotion} onCheckedChange={(v) => update({ reducedMotion: v })} />
       </SettingRow>
 
       <SettingRow label="Background effects" description="The ambient drifting glow behind the app." htmlFor="pref-bg-effects">

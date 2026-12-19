@@ -41,18 +41,18 @@ export function RegionSection() {
       description="How money and numbers are formatted across the app."
       icon={Globe}
     >
-      <SettingRow label="Currency" description="Used in the Money Ledger, subscriptions, and dashboard.">
+      <SettingRow label="Currency" description="Used in the Money Ledger, subscriptions, and dashboard." htmlFor="pref-currency">
         <Select value={prefs.currency} onValueChange={(v) => update({ currency: v })}>
-          <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
+          <SelectTrigger id="pref-currency" className="w-full sm:w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
             {CURRENCIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </SettingRow>
 
-      <SettingRow label="Number & date format" description="Regional formatting for amounts and grouping.">
+      <SettingRow label="Number & date format" description="Regional formatting for amounts and grouping." htmlFor="pref-locale">
         <Select value={prefs.locale} onValueChange={(v) => update({ locale: v })}>
-          <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
+          <SelectTrigger id="pref-locale" className="w-full sm:w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
             {LOCALES.map((l) => <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>)}
           </SelectContent>

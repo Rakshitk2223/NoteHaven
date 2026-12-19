@@ -23,7 +23,7 @@ export function JumpBar() {
       onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
       // Phone and iPad only: from lg the sidebar's own "Search ⌘K" is on screen,
       // and two search boxes on one page was one too many.
-      className="flex h-11 w-full items-center gap-3 rounded-sm border border-border bg-card px-4 text-left text-sm text-muted-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+      className="flex h-[44px] w-full items-center gap-3 rounded-sm border border-border bg-card px-4 text-left text-sm text-muted-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
     >
       <Search className="h-4 w-4 shrink-0" aria-hidden />
       <span className="flex-1 truncate">Go to a page or run an action</span>
@@ -182,7 +182,7 @@ export function NotesDoor({ note, loading }: { note?: NotesDoorNote; loading: bo
             Continue writing
           </Button>
         )}
-        <Button variant="ghost" onClick={() => navigate('/notes?new=1')} className="h-11 px-3 md:h-10" aria-label="New note">
+        <Button variant="ghost" onClick={() => navigate('/notes?new=1')} className="h-11 px-3 touch:min-w-[44px] md:h-10" aria-label="New note">
           <Plus className="h-4 w-4" aria-hidden />
           <span className={cn(note && 'hidden sm:inline')}>New note</span>
         </Button>
@@ -207,7 +207,7 @@ export function QuietLinks({ links }: { links: QuietLink[] }) {
           key={l.label}
           type="button"
           onClick={() => navigate(l.to)}
-          className="flex h-11 items-center gap-2 rounded-sm border-b border-border text-left text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:border-0"
+          className="flex h-11 items-center gap-2 rounded-sm border-b border-border text-left text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-[44px] lg:h-8 lg:border-0"
         >
           <l.icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="font-semibold text-foreground">{l.label}</span>

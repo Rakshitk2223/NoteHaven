@@ -17,22 +17,18 @@ interface SectionProps {
 
 export function SettingsSection({ title, description, icon: Icon, action, children, className }: SectionProps) {
   return (
-    <section className={cn('zen-card p-5 sm:p-6', className)}>
-      <header className="flex items-start justify-between gap-3 mb-4">
-        <div className="flex items-start gap-3 min-w-0">
-          {Icon && (
-            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-brand-soft text-primary ring-1 ring-primary/15">
-              <Icon className="h-[18px] w-[18px]" />
-            </div>
-          )}
+    <section className={cn('rounded-md border border-border bg-card p-4 md:p-6', className)}>
+      <header className="mb-2 flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3">
+          {Icon && <Icon className="mt-1 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />}
           <div className="min-w-0">
-            <h2 className="text-base font-semibold leading-tight">{title}</h2>
-            {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
+            <h2 className="text-h2 text-foreground">{title}</h2>
+            {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
           </div>
         </div>
-        {action && <div className="flex-shrink-0">{action}</div>}
+        {action && <div className="shrink-0">{action}</div>}
       </header>
-      <div className="space-y-1">{children}</div>
+      <div>{children}</div>
     </section>
   );
 }
@@ -48,25 +44,36 @@ interface RowProps {
 }
 
 export function SettingRow({ label, description, htmlFor, stacked, children, className }: RowProps) {
+  // Every control is named: a single control by htmlFor, anything else (a
+  // Segmented, a set of swatches) as a group labelled by this row's label.
+  const labelId = React.useId();
   return (
     <div
       className={cn(
-        'py-3 border-b border-border/40 last:border-0',
+        'border-b border-border py-4 last:border-0',
         // On a phone the label sits above its control: side by side, fixed-width
         // selects squeezed the labels into one-word-per-line columns.
-        stacked ? 'space-y-2.5' : 'flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4',
+        stacked ? 'space-y-3' : 'flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4',
         className,
       )}
     >
       <div className="min-w-0">
         {htmlFor ? (
-          <label htmlFor={htmlFor} className="text-sm font-medium cursor-pointer">{label}</label>
+          <label id={labelId} htmlFor={htmlFor} className="cursor-pointer text-sm font-medium text-foreground">{label}</label>
         ) : (
-          <p className="text-sm font-medium">{label}</p>
+          <p id={labelId} className="text-sm font-medium text-foreground">{label}</p>
         )}
-        {description && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{description}</p>}
+        {description && <p className="mt-1 text-caption text-muted-foreground">{description}</p>}
       </div>
-      {children && <div className={cn(stacked ? '' : 'min-w-0 sm:flex-shrink-0')}>{children}</div>}
+      {children && (
+        <div
+          role={htmlFor ? undefined : 'group'}
+          aria-labelledby={htmlFor ? undefined : labelId}
+          className={cn(stacked ? '' : 'min-w-0 sm:shrink-0')}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -95,7 +102,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
             onClick={() => onChange(opt.value)}
             aria-pressed={active}
             className={cn(
-              'inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-sm px-3 md:h-8 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'inline-flex h-[40px] flex-1 items-center justify-center gap-2 rounded-sm px-3 md:h-[32px] touch:min-h-[44px] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               active ? 'bg-background text-foreground ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
             )}
           >

@@ -62,7 +62,7 @@ export default function TagsIndex() {
           <StaggerItem key={tag.id}>
             <button
               onClick={() => navigate(`/tags/${encodeURIComponent(tag.name)}`)}
-              className="zen-card flex items-center gap-2 px-3 py-2 text-left transition-colors hover:border-border-strong"
+              className="zen-card flex items-center gap-2 px-3 py-2 text-left transition-colors hover:border-border-strong touch:min-h-[44px]"
             >
               <TagBadge tag={tag} size="sm" clickable={false} />
               <span className="text-xs tabular-nums text-muted-foreground">
@@ -89,6 +89,7 @@ export default function TagsIndex() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search tags…"
+          aria-label="Search tags"
           className="pl-9"
         />
       </div>

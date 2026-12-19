@@ -272,7 +272,7 @@ const Birthdays = () => {
             <span title={z.sign}>{z.emoji}</span>{birthLine(birthday.date_of_birth, age)}
           </p>
           <span className={cn(
-            'mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+            'mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
             isToday ? 'animate-pulse bg-primary/15 text-primary' : soon ? 'bg-warning/15 text-warning' : 'bg-secondary/60 text-muted-foreground',
           )}>
             {isToday ? '🎉 Today!' : `In ${days} ${days === 1 ? 'day' : 'days'}`}

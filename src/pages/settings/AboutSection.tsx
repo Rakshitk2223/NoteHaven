@@ -30,7 +30,7 @@ export function AboutSection() {
   return (
     <SettingsSection title="About" description="App information and resources." icon={Info}>
       <SettingRow label="Application">
-        <span className="text-sm font-medium gradient-text-soft">NoteHaven</span>
+        <span className="text-sm font-medium text-foreground">NoteHaven</span>
       </SettingRow>
       <SettingRow label="Version" description={`Build ${__APP_COMMIT__}${BUILT ? ` · ${BUILT}` : ''}`}>
         <span className="font-mono text-sm text-foreground">v{APP_VERSION}</span>

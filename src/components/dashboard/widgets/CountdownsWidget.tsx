@@ -129,7 +129,7 @@ export function CountdownsWidget({
         {ordered.slice(0, 5).map((countdown) => {
           const days = countdown.days;
           return (
-            <li key={countdown.id} className="group flex min-h-11 items-center gap-3 py-2">
+            <li key={countdown.id} className="group flex min-h-11 touch:min-h-[44px] items-center gap-3 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-foreground">{countdown.event_name}</p>
                 <p className="text-caption text-muted-foreground">

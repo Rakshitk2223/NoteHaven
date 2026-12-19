@@ -1160,7 +1160,7 @@ const Dashboard = () => {
                     <button
                       type="button"
                       onClick={() => navigate(clear.to)}
-                      className="inline-flex h-10 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8"
+                      className="inline-flex h-10 items-center rounded-sm underline-offset-4 touch:min-h-[44px] hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8"
                     >
                       {clear.text}
                     </button>

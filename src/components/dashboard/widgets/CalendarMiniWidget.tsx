@@ -92,7 +92,7 @@ export function CalendarMiniWidget({
 
   for (let i = 0; i < firstDayOfMonth; i++) {
     days.push(
-      <div key={`empty-${i}`} className="h-10 md:h-12" />
+      <div key={`empty-${i}`} className="h-10 md:h-12 touch:h-[44px]" />
     );
   }
 
@@ -110,7 +110,7 @@ export function CalendarMiniWidget({
             : `${monthNames[month]} ${day}`
         }
         className={cn(
-          'flex h-10 w-full flex-col items-center justify-center rounded-sm p-1 transition-colors hover:bg-secondary md:h-12',
+          'flex h-10 w-full flex-col items-center justify-center rounded-sm p-1 transition-colors hover:bg-secondary md:h-12 touch:h-[44px]',
           today && 'bg-primary/10 font-bold ring-1 ring-primary/40'
         )}
       >
