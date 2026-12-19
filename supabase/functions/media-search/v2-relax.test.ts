@@ -14,11 +14,12 @@ const KNOWN = { ANIME: [media(9001, 'Lantern Court Chronicles'), media(9002, 'Gl
 const lookup = (q: string, type: 'ANIME' | 'MANGA') =>
   KNOWN[type].filter((m) => [m.title.english, m.title.romaji].filter(Boolean).some((t) => norm(t!).startsWith(norm(q))));
 
-function upstream(opts: { tmdb?: unknown[] } = {}) {
+function upstream(opts: { tmdb?: unknown[]; failRelax?: boolean } = {}) {
   const calls: Array<{ source: string; body?: string }> = [];
   const pacedFetch = async (source: string, _url: string, init?: RequestInit) => {
     calls.push({ source, body: init?.body ? String(init.body) : undefined });
     if (source === 'anilist') {
+      if (opts.failRelax && calls.filter((c) => c.source === 'anilist').length % 2 === 0) return res(500, {});
       const { query, variables } = JSON.parse(String(init?.body));
       const data: Record<string, unknown> = {};
       for (const m of (query as string).matchAll(/(\w+): Page\(perPage: \S+\) \{ media\(search: \$(\w+), type: (ANIME|MANGA)/g)) {
@@ -87,6 +88,14 @@ describe('find: the relaxed second search', () => {
     const body = await (await handleV2('find', new URL('https://x/?action=find&q=Lantern%20Court%20Chronicels&family=anime'), {}, u.d as never)).json();
     expect(body.legs.anime.relaxed).toBe(true);
     expect(body.legs.anime.candidates[0].match).toBe('close');
+  });
+
+  it('a relaxed search that fails is not cached: the same typo asks again instead of "nothing" for 10 min', async () => {
+    const u = upstream({ failRelax: true });
+    const ask = async () => (await handleV2('find', new URL('https://x/?action=find&q=Lantern%20Court%20Chronicels&family=anime'), {}, u.d as never)).json();
+    expect((await ask()).cached).toBe(false);
+    expect((await ask()).cached).toBe(false);
+    expect(aniCalls(u.calls)).toBe(4);
   });
 });
 

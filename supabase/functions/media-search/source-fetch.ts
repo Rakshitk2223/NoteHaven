@@ -103,7 +103,14 @@ export function createSourceFetch(opts: SourceFetchOptions = {}) {
     const t = now();
     const slot = Math.max(t, nextSlotAt[source] ?? 0, (lastCallAt[source] ?? 0) + spacing);
     nextSlotAt[source] = slot + spacing;
-    await abortableSleep(slot - t, signal);
+    try {
+      await abortableSleep(slot - t, signal);
+    } catch (e) {
+      // Gave up while queued: hand the slot back if nobody queued behind it, so an
+      // abandoned call doesn't push the next real one a whole spacing later.
+      if (nextSlotAt[source] === slot + spacing) nextSlotAt[source] = slot;
+      throw e;
+    }
     lastCallAt[source] = now();
   }
 

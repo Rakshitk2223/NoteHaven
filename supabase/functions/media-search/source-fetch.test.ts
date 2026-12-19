@@ -136,3 +136,22 @@ describe('sourceFetch: 429', () => {
     expect(retryAfterMs('soon', 0)).toBeNull();
   });
 });
+
+describe('sourceFetch: pacing', () => {
+  it('a call abandoned while queued hands its slot back to the next one', async () => {
+    let calls = 0;
+    const sf = createSourceFetch({
+      fetch: () => { calls += 1; return Promise.resolve(new Response('{}', { status: 200 })); },
+      spacingMs: 80, log: () => {},
+    });
+    const t0 = Date.now();
+    await sf('anilist', 'a');           // now; the next slot is due 80 ms later
+    const c = new AbortController();
+    const queued = sf('anilist', 'b', { signal: c.signal });
+    c.abort(new Error('left'));
+    await expect(queued).rejects.toThrow('left');
+    await sf('anilist', 'c');           // takes the abandoned slot (≈80 ms), not the one after (160 ms)
+    expect(Date.now() - t0).toBeLessThan(140);
+    expect(calls).toBe(2);
+  });
+});

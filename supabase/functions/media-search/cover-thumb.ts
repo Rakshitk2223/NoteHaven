@@ -5,8 +5,9 @@
 // The browser makes the thumbnail (a canvas, from the public copy) and posts it here:
 // the edge only checks and stores it, so it does no image work. Guards:
 //   · the same allow-list as cover_copy (COVER_COPY_USERS) and a signed-in owner;
-//   · the key must name one of HIS covers: a title of his shows it, or his own
-//     media_cover_copies log stored it (a cover just copied, not saved to the row yet);
+//   · the key must name a cover this edge stored for HIM: his own media_cover_copies row
+//     with that key, a first upload (not a dedupe), no failure. Never media_tracker,
+//     which he can write: older covers got theirs from the one-off backfill instead;
 //   · the bytes must be a JPEG (magic number), at most MAX_THUMB_BYTES, and at most
 //     MAX_THUMB_WIDTH × MAX_THUMB_HEIGHT (read from the JPEG's own frame header);
 //   · add only: an existing thumbnail is never replaced (upsert false), nothing is deleted,
@@ -54,7 +55,7 @@ export type ThumbFailure = 'bad_key' | 'not_owner' | 'not_jpeg' | 'too_large' | 
 export type ThumbResult = { key: string; ok: true; existed: boolean } | { key: string; ok: false; reason: ThumbFailure };
 
 export interface ThumbDeps {
-  /** True when one of this user's titles shows the object, or his copy log stored it. */
+  /** True when this edge stored the object for this user (his copy log: first upload, no failure). */
   ownsObject: (userId: string, key: string) => Promise<boolean>;
   /** Store (never replace): 'stored', or 'exists' when it was already there. Throws on other errors. */
   put: (path: string, bytes: Uint8Array) => Promise<'stored' | 'exists'>;

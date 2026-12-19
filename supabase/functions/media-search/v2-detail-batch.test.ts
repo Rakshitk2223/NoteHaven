@@ -11,8 +11,8 @@ const ani = (id: number, over: Record<string, unknown> = {}) => ({
 });
 const comic = (id: number) => ani(id, { type: 'MANGA', format: 'MANGA', countryOfOrigin: 'KR', episodes: null, nextAiringEpisode: null });
 
-type Stored = Record<string, { alt_ids?: Record<string, string>; parts?: unknown; parts_complete?: boolean | null }>;
-function world(opts: { stored?: Stored; hangTvmaze?: boolean; aniMissing?: number[] } = {}) {
+type Stored = Record<string, { alt_ids?: Record<string, string>; latest_chapter?: number | null; parts?: unknown; parts_complete?: boolean | null }>;
+function world(opts: { stored?: Stored; hangTvmaze?: boolean; aniMissing?: number[]; muDown?: boolean } = {}) {
   const calls: Array<{ source: string; url: string; body?: string }> = [];
   const writes: unknown[] = [];
   const pacedFetch = async (source: string, url: string, init?: RequestInit) => {
@@ -25,6 +25,7 @@ function world(opts: { stored?: Stored; hangTvmaze?: boolean; aniMissing?: numbe
       return res(200, { data: { Page: { media } } });
     }
     if (source === 'mangaupdates') {
+      if (opts.muDown) return res(503, {});
       if (url.includes('/series/search')) return res(200, { results: [{ record: { series_id: 555, title: 'Invented 801', type: 'Manhwa' } }] });
       return res(200, { series_id: Number(url.split('/').pop()), title: 'x', type: 'Manhwa', latest_chapter: 140, status: 'Ongoing', genres: [] });
     }
@@ -85,6 +86,22 @@ describe('detail_batch', () => {
     expect(mu.filter((u) => u.endsWith('/series/42'))).toHaveLength(1); // by id
     expect(mu.filter((u) => u.includes('/series/search'))).toHaveLength(1); // only for 802
     expect(r[0].detail).toMatchObject({ latest_chapter: 140, alt_ids: { mu: '42' } });
+  });
+
+  it('AniList comics without a stored id: the search plus ONE lookup (its exact match), never an enrich round', async () => {
+    const w = world();
+    const r = await detailBatch(w.d as never, [{ source: 'anilist', id: '801', type: 'manhwa' }], true);
+    const mu = w.calls.filter((c) => c.source === 'mangaupdates').map((c) => c.url);
+    expect(mu).toHaveLength(2);
+    expect(mu[1]).toMatch(/\/series\/555$/);
+    expect(r[0].detail).toMatchObject({ latest_chapter: 140, alt_ids: { mu: '555' } });
+  });
+
+  it('a MangaUpdates blip keeps the stored latest chapter instead of writing it blank', async () => {
+    const w = world({ muDown: true, stored: { '801': { alt_ids: { mu: '42' }, latest_chapter: 130 } } });
+    const r = await detailBatch({ ...w.d, cacheWrites: true } as never, [{ source: 'anilist', id: '801', type: 'manhwa' }]);
+    expect(r[0].detail).toMatchObject({ latest_chapter: 130 });
+    expect((w.writes[0] as Array<{ latest_chapter: number | null }>)[0].latest_chapter).toBe(130);
   });
 
   it('parts_stale: a new AniList link not in the stored parts, a walk left incomplete, or none stored', async () => {

@@ -34,6 +34,8 @@ export interface V2Deps {
   signal?: AbortSignal;
   /** Tests only: shorter budgets (ms) than the defaults below. */
   budgets?: Partial<Record<'search' | 'batch' | 'detail', number>>;
+  /** Keeps work alive after the reply (EdgeRuntime.waitUntil on the hosted runtime). */
+  waitUntil?: (p: Promise<unknown>) => void;
 }
 
 // Whole-action time budgets. A source still running when its action's budget
@@ -335,14 +337,12 @@ async function searchMangaUpdates(d: V2Deps, q: string, limit: number, enrich = 
   const out = safe.map(muCandidate).filter((c) => c.title && c.source_id !== 'undefined').slice(0, limit);
   // Search records carry no status / latest chapter / authors; fill the first
   // three comic hits from the series endpoint so the picker can show "Ch 140 · ongoing".
-  let n = 0;
-  for (const c of out) {
-    if (n >= enrich || c.medium !== 'comic') continue;
-    n += 1;
+  // Side by side: pacing still spaces the requests, but their answers overlap.
+  await Promise.all(out.filter((c) => c.medium === 'comic').slice(0, enrich).map(async (c) => {
     const full = await muDetailRaw(d, c.source_id).catch(() => null) as Loose;
-    if (full && hasAdultGenre(full.genres)) { c.source_id = ''; continue; } // explicit at detail level: drop
+    if (full && hasAdultGenre(full.genres)) { c.source_id = ''; return; } // explicit at detail level: drop
     if (full) Object.assign(c, muFields(full));
-  }
+  }));
   return out.filter((c) => c.source_id);
 }
 
@@ -1032,6 +1032,14 @@ async function tmdbMulti(d: V2Deps, q: string): Promise<Loose[]> {
 // for THAT title. Kitsu's top hit for his full text lends, and other hits close
 // to his text; at most two per kind. What comes back is marked close, never exact.
 const KITSU_LENDERS = 2;
+/** Kitsu only lends a spelling: past this, the relaxed search goes on without it. */
+export const KITSU_WAIT_MS = 1500;
+/** `p`, or `fallback` once `ms` have passed (the work isn't cancelled, only no longer waited for). */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => { t = setTimeout(() => resolve(fallback), ms); });
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+}
 async function kitsuLenders(d: V2Deps, q: string, kinds: Array<'anime' | 'manga'>): Promise<string[]> {
   const words = relaxNorm(q).split(' ').filter(Boolean);
   // One word of 5+ letters is often a real word ("haiku") whose exact hits bury the title:
@@ -1101,6 +1109,8 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
     // answered and found NOTHING, inside the same budget. Its finds are
     // close matches, marked so, never exact.
     const relaxed = new Set<Leg>();
+    // The relaxed search was due but didn't answer: the reply may lack his title, so it isn't cached.
+    let relaxFailed = false;
     // A leg whose AniList answer holds nothing near his text: empty, or only other
     // titles ("haiku" answers "I Like Haiku", never Haikyuu).
     const nearHis = (c: Candidate) => isExactTitle(q, c) || isCloseMatch(q, c.title, c.alt_titles);
@@ -1122,11 +1132,12 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       const viaMu = emptyLegs.some((l) => l !== 'anime') && mu?.ok
         ? uniq(mu.value.filter((c) => isCloseMatch(q, c.title, c.alt_titles)).slice(0, 1).map((c) => c.title)) : [];
       const kinds = uniq(emptyLegs.map((l) => (l === 'anime' ? 'anime' : 'manga'))) as Array<'anime' | 'manga'>;
-      const viaKitsu = await deadline(kitsuLenders(dd, q, kinds), signal).catch(() => [] as string[]);
+      const viaKitsu = await within(deadline(kitsuLenders(dd, q, kinds), signal).catch(() => [] as string[]), KITSU_WAIT_MS, [] as string[]);
       const lenders = uniq([...viaKitsu, ...viaTmdb, ...viaMu]);
       const queries = uniq([...lenders.slice(0, 5), ...queryVariants(q, 6)]).filter((x) => relaxNorm(x) !== relaxNorm(q)).slice(0, RELAX_MAX_QUERIES);
       if (queries.length && !signal.aborted) {
         const r2 = await settle(deadline(aniListRelax(dd, queries, [...emptyLegs], country), signal));
+        if (!r2.ok) relaxFailed = true;
         if (r2.ok) {
           for (const leg of emptyLegs) {
             const close = (r2.value.byLeg[leg] ?? []).filter((c) =>
@@ -1205,7 +1216,7 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
       const r = settled[s];
       return r && !r.ok ? sourceResult(s, r) : { source: s, state: 'ok' as SourceState, count: 0 };
     });
-    return { legs: out, sources };
+    return { legs: out, sources, relaxFailed };
   });
 }
 
@@ -1403,24 +1414,28 @@ async function detailAniList(d: V2Deps, id: string, type: TType): Promise<Detail
   if (m.idMal) det.alt_ids.mal = String(m.idMal);
   det.alt_ids.anilist = String(m.id);
 
-  if (READING.includes(type) && det.medium === 'comic') await borrowMuLatest(d, det, await storedMuId(d, det.source_id));
+  if (READING.includes(type) && det.medium === 'comic') {
+    const stored = await storedMu(d, det.source_id);
+    // MangaUpdates didn't answer: keep the latest already stored rather than writing it blank.
+    if (!(await borrowMuLatest(d, det, stored.muId)) && det.latest_chapter == null) det.latest_chapter = stored.latest;
+  }
   return det;
 }
 
 /**
  * The MangaUpdates id this AniList title was matched to before (kept in its
- * media_source_meta alt_ids), or null. One cheap database read; it saves a
- * MangaUpdates search plus up to three series lookups on every check.
+ * media_source_meta alt_ids) and the latest chapter stored for it, or nulls.
+ * One cheap database read; it saves a MangaUpdates search and lookup on every check.
  */
-async function storedMuId(d: V2Deps, anilistId: string): Promise<string | null> {
-  if (!d.supabase) return null;
+async function storedMu(d: V2Deps, anilistId: string): Promise<{ muId: string | null; latest: number | null }> {
+  if (!d.supabase) return { muId: null, latest: null };
   try {
-    const { data } = await d.supabase.from('media_source_meta').select('alt_ids')
+    const { data } = await d.supabase.from('media_source_meta').select('alt_ids, latest_chapter')
       .eq('source', 'anilist').eq('source_id', anilistId).maybeSingle();
     const mu = (data as Loose)?.alt_ids?.mu;
-    return typeof mu === 'string' && ID_RE.mangaupdates.test(mu) ? mu : null;
+    return { muId: typeof mu === 'string' && ID_RE.mangaupdates.test(mu) ? mu : null, latest: posNum((data as Loose)?.latest_chapter) };
   } catch {
-    return null;
+    return { muId: null, latest: null };
   }
 }
 
@@ -1429,35 +1444,38 @@ async function storedMuId(d: V2Deps, anilistId: string): Promise<string | null> 
  * MangaUpdates. With a stored MU id: one series call by id. Without one (or if
  * that id is gone): a title search, accepted ONLY on an exact (normalised)
  * title match, never a fuzzy guess, and its id is kept in alt_ids so the next
- * check goes by id. A failure leaves the latest unknown, never guessed.
+ * check goes by id: the search plus ONE series lookup (the match's), never more.
+ * Returns false when MangaUpdates didn't answer (down, slow): the caller keeps
+ * the latest it already stored. Otherwise the latest is known or truly unknown.
  */
-async function borrowMuLatest(d: V2Deps, det: Detail, muId: string | null): Promise<void> {
+async function borrowMuLatest(d: V2Deps, det: Detail, muId: string | null): Promise<boolean> {
+  const take = (id: string, full: Loose) => {
+    const f = muFields(full);
+    det.alt_ids.mu = id;
+    if (f.latest_chapter != null) det.latest_chapter = f.latest_chapter;
+    if (det.chapters == null && f.chapters != null && det.status === 'completed') det.chapters = f.chapters;
+  };
   if (muId) {
     try {
       const full = await muDetailRaw(d, muId) as Loose;
-      if (full && !hasAdultGenre(full.genres)) {
-        const f = muFields(full);
-        det.alt_ids.mu = muId;
-        if (f.latest_chapter != null) det.latest_chapter = f.latest_chapter;
-        if (det.chapters == null && f.chapters != null && det.status === 'completed') det.chapters = f.chapters;
-        return;
-      }
-      if (full) return; // adult at MU: never borrowed from
+      if (full && !hasAdultGenre(full.genres)) { take(muId, full); return true; }
+      if (full) return true; // adult at MU: never borrowed from
       // null = the id is gone at MU: fall through to one search.
     } catch {
-      return; // MU down or slow: try again next check, by id
+      return false; // MU down or slow: try again next check, by id
     }
   }
   try {
     const names = new Set(det.alt_titles.map(normTitle).filter(Boolean));
-    const hits = await searchMangaUpdates(d, det.alt_titles[0] || det.title, 5);
+    const hits = await searchMangaUpdates(d, det.alt_titles[0] || det.title, 5, 0);
     const same = hits.find((h) => h.medium === 'comic' && h.alt_titles.some((t) => names.has(normTitle(t))));
-    if (same) {
-      det.alt_ids.mu = same.source_id;
-      if (same.latest_chapter != null) det.latest_chapter = same.latest_chapter;
-      if (det.chapters == null && same.chapters != null && det.status === 'completed') det.chapters = same.chapters;
-    }
-  } catch { /* latest stays unknown — never guessed */ }
+    if (!same) return true; // no exact match: unknown, never guessed
+    const full = await muDetailRaw(d, same.source_id) as Loose;
+    if (full && !hasAdultGenre(full.genres)) take(same.source_id, full);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function detailMangaUpdates(d: V2Deps, id: string): Promise<Detail | null> {
@@ -1743,8 +1761,8 @@ async function storedAniList(d: V2Deps, ids: string[]): Promise<Map<string, Loos
   if (!d.supabase || !ids.length) return out;
   const read = (cols: string) => d.supabase.from('media_source_meta').select(cols).eq('source', 'anilist').in('source_id', ids);
   try {
-    let { data, error } = await read(partsColumnsKnown() === false ? 'source_id, alt_ids' : 'source_id, alt_ids, parts, parts_complete');
-    if (isMissingColumn(error)) { setPartsColumns(false); ({ data, error } = await read('source_id, alt_ids')); }
+    let { data, error } = await read(partsColumnsKnown() === false ? 'source_id, alt_ids, latest_chapter' : 'source_id, alt_ids, latest_chapter, parts, parts_complete');
+    if (isMissingColumn(error)) { setPartsColumns(false); ({ data, error } = await read('source_id, alt_ids, latest_chapter')); }
     for (const r of (data ?? []) as Loose[]) out.set(String(r.source_id), r);
   } catch { /* unknown: comics search MU by title once, parts_stale stays unset */ }
   return out;
@@ -1795,7 +1813,8 @@ async function batchAniList(d: V2Deps, group: Array<{ item: BatchItem; idx: numb
     if (READING.includes(g.item.type) && det.medium === 'comic') {
       const muId = typeof prior?.alt_ids?.mu === 'string' && ID_RE.mangaupdates.test(prior.alt_ids.mu) ? prior.alt_ids.mu : null;
       if (d.signal?.aborted) { fill(g.idx, failure('anilist', d.signal.reason)); continue; }
-      await borrowMuLatest(d, det, muId);
+      // MangaUpdates didn't answer: keep the stored latest rather than writing it blank.
+      if (!(await borrowMuLatest(d, det, muId)) && det.latest_chapter == null) det.latest_chapter = posNum(prior?.latest_chapter);
     }
     let partsStale: boolean | undefined;
     if (g.item.type === 'anime' && det.medium === 'anime' && partsColumnsKnown() !== false && prior && 'parts' in prior) {
@@ -1897,6 +1916,8 @@ export async function detailBatch(d: V2Deps, items: BatchItem[], dry = false): P
     (source === 'anilist' ? batchAniList(dd, group, fill, dry)
       : source === 'mangadex' ? batchMangaDex(dd, group, fill, dry)
       : batchOneByOne(dd, source, group, fill, dry)).catch((e) => console.error(`detail_batch ${source}:`, e instanceof Error ? e.message : e))));
+  // A reply cut short by the budget must not cut off the media_source_meta writes still running.
+  d.waitUntil?.(work);
   try {
     await Promise.race([
       work,
@@ -2008,7 +2029,8 @@ export async function handleV2(
     const { status, retryAfter } = searchStatus(r.sources);
     const body: Json = { action, query: q, country, legs: r.legs };
     // Only a complete answer is kept: a source that failed may have held the right title.
-    if (r.sources.every((s) => s.state === 'ok' || s.state === 'empty')) cacheSet(key, body, Date.now());
+    // A failed relaxed search is a gap too: a typo would otherwise get "nothing" for 10 minutes.
+    if (!r.relaxFailed && r.sources.every((s) => s.state === 'ok' || s.state === 'empty')) cacheSet(key, body, Date.now());
     const extra: Record<string, string> = retryAfter
       ? { 'Retry-After': String(retryAfter), 'Access-Control-Expose-Headers': 'Retry-After' }
       : {};
