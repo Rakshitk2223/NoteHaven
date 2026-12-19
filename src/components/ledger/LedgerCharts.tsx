@@ -10,12 +10,15 @@ import {
   groupEntriesByCategory,
   formatCurrency,
   getMonthName,
-  type LedgerEntry
+  type LedgerEntry,
+  type SubscriptionCharge
 } from '@/lib/ledger';
 
 interface LedgerChartsProps {
   /** All entries (unfiltered) — the charts derive their own slices. */
   entries: LedgerEntry[];
+  /** Derived subscription charges: "Spent" counts them, so the charts must too. */
+  subCharges?: SubscriptionCharge[];
   year: number;
   month: number; // 1-based
 }
@@ -29,15 +32,24 @@ const tooltipStyle = {
   fontSize: '0.8rem',
 };
 
-export function LedgerCharts({ entries, year, month }: LedgerChartsProps) {
-  // Expenses for the selected month, grouped by category (for the pie).
+export function LedgerCharts({ entries, subCharges = [], year, month }: LedgerChartsProps) {
+  // Expenses for the selected month, grouped by category (for the pie), plus
+  // one "Subscriptions" slice for the month's derived charges.
   const expenseByCategory = useMemo(() => {
     const monthExpenses = entries.filter((e) => {
       const d = parseYMD(e.transaction_date);
       return d.getFullYear() === year && d.getMonth() + 1 === month && e.type === 'expense';
     });
-    return groupEntriesByCategory(monthExpenses, 'expense');
-  }, [entries, year, month]);
+    const groups = groupEntriesByCategory(monthExpenses, 'expense');
+    const subTotal = subCharges
+      .filter((c) => { const d = parseYMD(c.date); return d.getFullYear() === year && d.getMonth() + 1 === month; })
+      .reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    if (subTotal > 0) {
+      groups.push({ category: 'Subscriptions', amount: subTotal, color: 'hsl(var(--accent-2))' });
+      groups.sort((a, b) => b.amount - a.amount);
+    }
+    return groups;
+  }, [entries, subCharges, year, month]);
 
   // Income vs expense for each month of the selected year (for the trend bars).
   const monthlyTrend = useMemo(() => {
@@ -55,8 +67,13 @@ export function LedgerCharts({ entries, year, month }: LedgerChartsProps) {
       if (e.type === 'income') bucket.income += Number(e.amount) || 0;
       else if (e.type === 'expense') bucket.expense += Number(e.amount) || 0;
     });
+    subCharges.forEach((c) => {
+      const d = parseYMD(c.date);
+      if (d.getFullYear() !== year) return;
+      buckets[d.getMonth()].expense += Number(c.amount) || 0;
+    });
     return buckets;
-  }, [entries, year]);
+  }, [entries, subCharges, year]);
 
   const hasExpenseData = expenseByCategory.length > 0;
   const hasTrendData = monthlyTrend.some((m) => m.income > 0 || m.expense > 0);

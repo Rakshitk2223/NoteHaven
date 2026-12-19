@@ -176,11 +176,12 @@ function csvField(value: unknown): string {
   return `"${guarded.replace(/"/g, '""')}"`;
 }
 
-export function exportToCSV(entries: LedgerEntry[]): string {
-  const headers = ['Date', 'Type', 'Category', 'Amount', 'Description', 'Notes'];
+export function exportToCSV(entries: LedgerEntry[], accountName?: (entry: LedgerEntry) => string): string {
+  const headers = ['Date', 'Type', 'Account', 'Category', 'Amount', 'Description', 'Notes'];
   const rows = entries.map(entry => [
     entry.transaction_date,
     entry.type,
+    accountName?.(entry) ?? '',
     entry.category?.name || 'Uncategorized',
     entry.amount.toString(),
     entry.description || '',

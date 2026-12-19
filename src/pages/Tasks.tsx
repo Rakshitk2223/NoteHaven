@@ -354,7 +354,16 @@ const Tasks = () => {
     });
   };
 
-  const todoTasks = filterTasksByTags(tasks.filter(task => !task.is_completed)).sort((a,b) => (b.is_pinned?1:0) - (a.is_pinned?1:0));
+  // To do: pinned first, then by due date (overdue at the top, the Launcher's
+  // "due today" right after), then undated tasks newest first (server order).
+  const byDue = (a: Task, b: Task) => {
+    const ad = a.due_date?.slice(0, 10) ?? '';
+    const bd = b.due_date?.slice(0, 10) ?? '';
+    if (ad && bd) return ad.localeCompare(bd);
+    return ad ? -1 : bd ? 1 : 0;
+  };
+  const todoTasks = filterTasksByTags(tasks.filter(task => !task.is_completed))
+    .sort((a, b) => ((b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0)) || byDue(a, b));
   const completedTasks = filterTasksByTags(tasks.filter(task => task.is_completed)).sort((a,b) => (b.is_pinned?1:0) - (a.is_pinned?1:0));
 
   return (

@@ -24,7 +24,7 @@ import {
   type LedgerEntry, type LedgerCategory, type SubscriptionLike,
 } from '@/lib/ledger';
 import {
-  fetchAccounts, ensureAccountsExist, computeAccountBalances, computeMoneyInHand,
+  ensureAccountsExist, computeAccountBalances, computeMoneyInHand,
   type LedgerAccount, type AccountKind,
 } from '@/lib/accounts';
 import { ensureLedgerCategoriesExist } from '@/lib/category-init';
@@ -140,7 +140,6 @@ const MoneyLedger = () => {
     }
   };
 
-  const reloadAccounts = async () => { try { setAccounts(await fetchAccounts()); } catch { /* ignore */ } };
   const refreshCategories = async () => { try { setCategories(await ensureLedgerCategoriesExist()); toast({ title: 'Categories refreshed' }); } catch { /* ignore */ } };
 
   // ---- derived (cumulative) ----
@@ -291,7 +290,7 @@ const MoneyLedger = () => {
     }
   };
 
-  const handleExportCSV = () => { downloadFile(exportToCSV(monthEntries), `ledger_${selectedYear}_${selectedMonth}.csv`, 'text/csv'); toast({ title: 'CSV exported' }); };
+  const handleExportCSV = () => { downloadFile(exportToCSV(monthEntries, (e) => accountsById.get(e.account_id ?? -1)?.name ?? ''), `ledger_${selectedYear}_${selectedMonth}.csv`, 'text/csv'); toast({ title: 'CSV exported' }); };
   const handleExportJSON = () => { downloadFile(exportToJSON(monthEntries), `ledger_${selectedYear}_${selectedMonth}.json`, 'application/json'); toast({ title: 'JSON exported' }); };
 
   const months = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -380,7 +379,7 @@ const MoneyLedger = () => {
         </DialogContent>
       </Dialog>
 
-      <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={reloadAccounts} />
+      <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={() => loadData({ quiet: true })} />
 
       {/* Money in hand hero */}
       <Card className="aurora-card mb-4">
@@ -463,7 +462,7 @@ const MoneyLedger = () => {
         </Card>
       </div>
 
-      {!loading && entries.length > 0 && <LedgerCharts entries={entries} year={selectedYear} month={selectedMonth} />}
+      {!loading && (entries.length > 0 || subCharges.length > 0) && <LedgerCharts entries={entries} subCharges={subCharges} year={selectedYear} month={selectedMonth} />}
 
       {/* Filters */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
