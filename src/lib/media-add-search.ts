@@ -454,7 +454,14 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
     hold();
     emit({ ...base, phase: 'searching', lanes: lanesFor(legs), groups: groupsOf(legs) });
     const myGen = gen;
-    cancelDebounce = schedule(() => { cancelDebounce = null; if (myGen === gen) run(trimmed, legs, myGen, false); }, debounceMs);
+    cancelDebounce = schedule(() => {
+      cancelDebounce = null;
+      if (myGen !== gen) return;
+      // Answers that arrived meanwhile (the device's saved searches load as the box opens).
+      const late = deps.adapter.peek?.(trimmed, legs);
+      if (late) { for (const leg of legs) apply(leg, late.get(leg)!, false); return; }
+      run(trimmed, legs, myGen, false);
+    }, debounceMs);
   };
 
   return {

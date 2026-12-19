@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createAddSearch, pickedTitle, type AddCandidate, type AddSearch, type LibraryEntry, type SearchScope } from '@/lib/media-add-search';
-import { typelessSearch } from '@/lib/media-sources';
+import { hydrateFindCache, typelessSearch } from '@/lib/media-sources';
 import {
   addEntry, dismissLink, getLinkJob, lastCategory, linkExisting, linkJobs, onLinked, removeAdded, retryLink, saveBare, undoLink,
   subscribeLinkJobs, type AddInput, type AddOutcome, type LinkJob,
@@ -27,6 +27,8 @@ export function useAddSearch<T extends LibraryEntry>(library: readonly T[], scop
     useCallback((fn: () => void) => box.subscribe(fn), [box]),
     () => box.getState(),
   );
+  // Yesterday's searches, from this device: in memory before he's done typing.
+  useEffect(() => { void hydrateFindCache(); }, []);
   useEffect(() => { box.setLibrary(library); }, [box, library]);
   // Moving to another category re-scopes the box.
   useEffect(() => { box.setScope(scope); }, [box, scope]);

@@ -12,7 +12,12 @@ vi.mock('@/lib/edge-function', () => ({
   },
   mediaSearchGet: async () => null,
 }));
-const { fanOutSearch, findSearch, fromFind, typelessSearch, resetFindState } = await import('@/lib/media-sources');
+const device: { entries: Array<[string, unknown]>; saves: number } = { entries: [], saves: 0 };
+vi.mock('@/lib/find-device-cache', () => ({
+  loadFindEntries: async () => device.entries,
+  saveFindEntries: async (e: Array<[string, unknown]>) => { device.entries = e; device.saves += 1; },
+}));
+const { fanOutSearch, findSearch, fromFind, typelessSearch, resetFindState, hydrateFindCache } = await import('@/lib/media-sources');
 type FindCandidate = import('@/lib/media-sources').FindCandidate;
 
 const run = async () => {
@@ -168,6 +173,33 @@ describe('findSearch', () => {
     expect(seen[0][1]).toMatchObject({ ok: true, partial: true, candidates: [{ source_id: 'm' }] });
     expect(seen[1][1]).not.toHaveProperty('partial');
     expect(findSearch.peek!('solo', ['comic'])).toBeNull();
+  });
+
+  it('clean answers are saved on the device (one write per burst) and come back a day later, not after', async () => {
+    vi.useFakeTimers();
+    try {
+      resetFindState(); answers.clear(); device.entries = []; device.saves = 0;
+      answers.set('find', { ok: true, data: findBody({
+        tv: { candidates: [fc({ source: 'tmdb', source_id: 't', leg: 'tv', medium: 'screen' })], sources: [{ source: 'tmdb', state: 'ok', count: 1 }, { source: 'tvmaze', state: 'empty', count: 0 }] },
+        film: { candidates: [], sources: [{ source: 'tmdb', state: 'error', count: 0 }] },
+      }) });
+      await findSearch.search('Dark', ['tv', 'film'], { onLeg: () => {} });
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(device.saves).toBe(1);
+      expect(device.entries.map(([k]) => k)).toEqual(['tv|dark']); // the failed film leg is never kept
+      // A new visit: memory is empty until the device's copy loads.
+      resetFindState();
+      expect(findSearch.peek!('dark', ['tv'])).toBeNull();
+      await hydrateFindCache();
+      expect(findSearch.peek!('  DARK', ['tv'])?.get('tv')).toMatchObject({ ok: true, candidates: [{ source_id: 't' }] });
+      // Older than a day: dropped on load.
+      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000 + 1);
+      resetFindState();
+      await hydrateFindCache();
+      expect(findSearch.peek!('dark', ['tv'])).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a failure with no find body fails every asked leg with its reason', async () => {

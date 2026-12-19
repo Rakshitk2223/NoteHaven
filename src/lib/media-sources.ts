@@ -14,6 +14,7 @@
 //   - Adult entries are excluded at the source; covers are never MangaDex hotlinks.
 
 import { mediaSearchCall, mediaSearchGet, type EdgeFailure } from '@/lib/edge-function';
+import { loadFindEntries, saveFindEntries } from '@/lib/find-device-cache';
 import { typeFit } from '@/lib/media-match';
 import { edgeTypeOf, isSearchable, sourcesFor } from '@/lib/media-types';
 import type { SeasonInfo, EpisodeDetail, CastMember } from '@/lib/media-progress';
@@ -464,16 +465,53 @@ function legOutcome(body: FindBody, leg: SearchLeg, fallbackWait?: number): LegO
   };
 }
 
-// Answers he's already had this session (re-typing, backspacing, reopening the box):
-// painted at once. Only complete, successful answers are kept, for 10 minutes.
-const FIND_TTL_MS = 10 * 60 * 1000;
-const FIND_CACHE_MAX = 100;
-const findCache = new Map<string, { at: number; outcome: LegOutcome }>();
+// Answers he's already had (re-typing, backspacing, reopening the box, yesterday's
+// search): painted at once. Only complete, successful answers are kept, for a day,
+// in memory and on this device (lib/find-device-cache: his user id, cleared on sign-out).
+const FIND_TTL_MS = 24 * 60 * 60 * 1000;
+/** Leg answers kept (≈50 searches of four kinds). */
+const FIND_CACHE_MAX = 200;
+type FindEntry = { at: number; outcome: LegOutcome };
+const findCache = new Map<string, FindEntry>();
 const cacheKey = (q: string, leg: SearchLeg) => `${leg}|${q.trim().toLowerCase().replace(/\s+/g, ' ')}`;
 const legAnsweredCleanly = (o: LegOutcome) => o.ok && o.sources.every((s) => s.state === 'ok' || s.state === 'empty');
 
+let hydrating: Promise<void> | null = null;
+/**
+ * Load the device's saved answers into memory, once (the add box calls it on open).
+ * Answers from this session win over saved ones of the same search.
+ */
+export function hydrateFindCache(): Promise<void> {
+  hydrating ??= loadFindEntries<FindEntry>().then((saved) => {
+    const now = Date.now();
+    const mine = [...findCache];
+    findCache.clear();
+    for (const [k, e] of saved) if (e && typeof e.at === 'number' && now - e.at <= FIND_TTL_MS && e.outcome?.ok) findCache.set(k, e);
+    for (const [k, e] of mine) { findCache.delete(k); findCache.set(k, e); }
+    while (findCache.size > FIND_CACHE_MAX) findCache.delete(findCache.keys().next().value!);
+  });
+  return hydrating;
+}
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** One device write per burst of searches. */
+const saveSoon = () => {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const now = Date.now();
+    void saveFindEntries([...findCache].filter(([, e]) => now - e.at <= FIND_TTL_MS));
+  }, 1500);
+};
+const remember = (q: string, leg: SearchLeg, outcome: LegOutcome) => {
+  const k = cacheKey(q, leg);
+  findCache.delete(k); // newest last: the cap drops the oldest
+  findCache.set(k, { at: Date.now(), outcome });
+  while (findCache.size > FIND_CACHE_MAX) findCache.delete(findCache.keys().next().value!);
+  saveSoon();
+};
+
 /** Tests only. */
-export function resetFindState(): void { findCache.clear(); findMissing = false; }
+export function resetFindState(): void { findCache.clear(); findMissing = false; hydrating = null; if (saveTimer) clearTimeout(saveTimer); saveTimer = null; }
 
 /** The deployed edge has no action=find (it's his deploy to make): use the fan-out for the session. */
 let findMissing = false;
@@ -529,10 +567,7 @@ export const findSearch: TypelessSearchAdapter = {
     const wait = r.ok === false ? r.retryAfterMs : undefined;
     for (const leg of ordered) {
       const o = legOutcome(body!, leg, wait);
-      if (legAnsweredCleanly(o)) {
-        findCache.set(cacheKey(q, leg), { at: Date.now(), outcome: o });
-        if (findCache.size > FIND_CACHE_MAX) findCache.delete(findCache.keys().next().value!);
-      }
+      if (legAnsweredCleanly(o)) remember(q, leg, o);
       onLeg(leg, o);
     }
   },

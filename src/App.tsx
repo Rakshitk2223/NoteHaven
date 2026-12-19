@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { clearPersistedQueries, PERSIST_MAX_AGE_MS, PERSIST_SHAPE, shouldPersistQuery, wallPersister } from "@/lib/query-persist";
+import { clearFindDeviceCache } from "@/lib/find-device-cache";
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import { SidebarProvider } from "@/contexts/SidebarContext";
@@ -94,7 +95,7 @@ const queryClient = new QueryClient({
 const QueryCacheAuthReset = () => {
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') { queryClient.clear(); void clearPersistedQueries(); }
+      if (event === 'SIGNED_OUT') { queryClient.clear(); void clearPersistedQueries(); void clearFindDeviceCache(); }
     });
     return () => subscription.unsubscribe();
   }, []);

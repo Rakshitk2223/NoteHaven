@@ -370,6 +370,18 @@ describe('createAddSearch', () => {
     expect(h.s.getState().phase).toBe('searching');
   });
 
+  it('answers that land during the pause (the device\'s saved searches) paint without a request', () => {
+    let known: Map<SearchLeg, LegOutcome> | null = null;
+    const h = harness({ peek: () => known });
+    h.s.setQuery('dark');
+    expect(h.s.getState().phase).toBe('searching');
+    known = new Map((['comic', 'anime', 'tv', 'film'] as SearchLeg[]).map((leg) => [leg, ok([], SOURCES[leg].map((src) => [src, 'empty']))]));
+    h.flush();
+    expect(h.searches()).toBe(0);
+    expect(h.s.getState().phase).toBe('settled');
+    expect(h.holds()).toBe(0);
+  });
+
   it('a collapsed show keeps its structure and season count through to the result', () => {
     const h = harness();
     h.s.setQuery('frieren'); h.flush();
