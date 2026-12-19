@@ -55,6 +55,7 @@ const codeFallback = (code: string) => (
 );
 import { CommandsTab, MoveToCommandsDialog } from "@/components/library/CommandsTab";
 import { maskSecretsInText } from "@/lib/secret-mask";
+import { filterPill } from "@/components/ui/filter-pill";
 import {
   type CodeSnippet,
   type SnippetFolder,
@@ -102,9 +103,9 @@ const PANE_HEIGHT_MD = 'md:h-[calc(100dvh-250px)] md:min-h-[24rem]';
 const readStoredTab = (): string => {
   try {
     const v = localStorage.getItem(TAB_STORAGE_KEY);
-    return v === 'snippets' || v === 'prompts' || v === 'commands' ? v : 'prompts';
+    return v === 'snippets' || v === 'prompts' || v === 'commands' ? v : 'commands';
   } catch {
-    return 'prompts';
+    return 'commands';
   }
 };
 
@@ -143,34 +144,34 @@ const Library = () => {
     <PageShell
       title="Library"
       subtitle={
-        activeTab === 'snippets' ? 'Your code snippets, organised into project folders'
-        : activeTab === 'commands' ? 'Per-project commands, one click from the clipboard'
-        : 'Your reusable AI prompts'
+        activeTab === 'snippets' ? 'Code and env files, in project folders'
+        : activeTab === 'commands' ? 'Each project’s commands and saved text, one tap to copy'
+        : 'Text, keys and prompts you copy, in folders'
       }
       icon={LibraryIcon}
     >
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList className="mb-6 inline-flex h-auto gap-1 rounded-lg bg-muted p-1">
+        <TabsList className="mb-6 grid h-auto w-full grid-cols-3 gap-1 rounded-md bg-secondary p-1 sm:inline-grid sm:w-auto">
           <TabsTrigger
-            value="prompts"
-            className="gap-2 rounded-md text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow"
+            value="commands"
+            className="h-9 gap-2 rounded-sm text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
-            <MessageSquare className="h-4 w-4 text-primary" />
-            Prompts
+            <Terminal className="hidden h-4 w-4 sm:block" aria-hidden />
+            Commands
           </TabsTrigger>
           <TabsTrigger
             value="snippets"
-            className="gap-2 rounded-md text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow"
+            className="h-9 gap-2 rounded-sm text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
-            <Code className="h-4 w-4 text-accent-2" />
-            Code Snippets
+            <Code className="hidden h-4 w-4 sm:block" aria-hidden />
+            Snippets
           </TabsTrigger>
           <TabsTrigger
-            value="commands"
-            className="gap-2 rounded-md text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow"
+            value="prompts"
+            className="h-9 gap-2 rounded-sm text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
-            <Terminal className="h-4 w-4 text-success" />
-            Commands
+            <MessageSquare className="hidden h-4 w-4 sm:block" aria-hidden />
+            Saved text
           </TabsTrigger>
         </TabsList>
 
@@ -303,9 +304,9 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       closeModal();
       refreshPrompts();
       refreshTags();
-      toast({ title: 'Created', description: 'Prompt added.' });
+      toast({ title: 'Saved text added' });
     } catch (err) {
-      toast({ title: 'Error', description: 'Failed to create prompt.', variant: 'destructive' });
+      toast({ title: 'Couldn’t add the saved text', description: 'Check your connection and try again.', variant: 'destructive' });
     }
   };
 
@@ -329,9 +330,9 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       closeModal();
       refreshPrompts();
       refreshTags();
-      toast({ title: 'Updated', description: 'Prompt saved.' });
+      toast({ title: 'Saved text updated' });
     } catch (err) {
-      toast({ title: 'Error', description: 'Failed to update prompt.', variant: 'destructive' });
+      toast({ title: 'Couldn’t save the changes', description: 'Check your connection and try again.', variant: 'destructive' });
     }
   };
 
@@ -344,9 +345,9 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       if (error) throw error;
 
       queryClient.setQueryData<Prompt[]>(['prompts'], (old) => (old || []).filter(p => p.id !== id));
-      toast({ title: 'Deleted', description: 'Prompt deleted successfully' });
+      toast({ title: 'Saved text deleted' });
     } catch (err) {
-      toast({ title: 'Error', description: 'Failed to delete prompt.', variant: 'destructive' });
+      toast({ title: 'Couldn’t delete it', description: 'Check your connection and try again.', variant: 'destructive' });
     } finally {
       setDeleteConfirm({ open: false, id: null });
     }
@@ -365,7 +366,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 2000);
-      toast({ title: 'Copied', description: 'Prompt copied to clipboard.' });
+      toast({ title: 'Copied' });
     } catch (err) {
       toast({ title: 'Error', description: 'Clipboard copy failed.', variant: 'destructive' });
     }
@@ -492,14 +493,6 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
 
   const favCount = useMemo(() => prompts.filter(p => p.is_favorited).length, [prompts]);
 
-  // Slim Media-style filter pill.
-  const filterPill = (active: boolean) =>
-    `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium border transition-all ${
-      active
-        ? 'bg-primary text-primary-foreground border-primary shadow-glow'
-        : 'bg-foreground/[0.04] text-muted-foreground border-transparent hover:bg-foreground/[0.08] hover:text-foreground'
-    }`;
-
   // One save at a time: a double tap on Create made two prompts.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -521,11 +514,11 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search prompts…"
+            placeholder="Search saved text…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="h-9 rounded-full pl-9 pr-8"
-            aria-label="Search prompts"
+            aria-label="Search saved text"
           />
           {searchQuery && (
             <button
@@ -553,13 +546,13 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
           <DialogTrigger asChild>
             <Button variant="gradient" className="h-9 flex-shrink-0 rounded-full">
               <Plus className="h-4 w-4 mr-2" />
-              Add Prompt
+              Add saved text
             </Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-[500px] md:max-w-2xl">
             <DialogHeader>
               <DialogTitle>
-                {editingPrompt ? 'Edit Prompt' : 'Create New Prompt'}
+                {editingPrompt ? 'Edit saved text' : 'Add saved text'}
               </DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -569,7 +562,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                   id="title"
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="Enter prompt title"
+                  placeholder="e.g. Staging DB URL"
                   required
                 />
               </div>
@@ -579,7 +572,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                   id="prompt_text"
                   value={formData.prompt_text}
                   onChange={(e) => setFormData({ ...formData, prompt_text: e.target.value })}
-                  placeholder="Enter your prompt text"
+                  placeholder="The text, key or prompt to keep"
                   rows={6}
                   required
                 />
@@ -677,16 +670,16 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
             <MessageSquare className="h-7 w-7" />
           </div>
           <p className="text-muted-foreground mb-4">
-            No prompts yet. Save one you reuse and it'll be a click away.
+            Nothing saved yet. Keep text, keys and prompts you reuse here, one tap from the clipboard.
           </p>
           <Button onClick={openCreateModal}>
-            <Plus className="h-4 w-4 mr-2" /> Create your first prompt
+            <Plus className="h-4 w-4 mr-2" /> Add saved text
           </Button>
         </div>
       ) : filteredPrompts.length === 0 ? (
         <div className="zen-card p-4 sm:p-8 text-center">
           <p className="text-muted-foreground mb-4">
-            No prompts match your filters.
+            Nothing matches your filters.
           </p>
           <Button
             variant="outline"
@@ -807,8 +800,8 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
         open={deleteConfirm.open}
         onOpenChange={(open) => setDeleteConfirm({ open, id: null })}
         onConfirm={handleDeletePrompt}
-        title="Delete Prompt"
-        description={`Delete the prompt ${quoted(prompts.find((p) => p.id === deleteConfirm.id)?.title, 'this prompt')}? This action cannot be undone.`}
+        title="Delete saved text"
+        description={`Delete ${quoted(prompts.find((p) => p.id === deleteConfirm.id)?.title, 'this saved text')}? This can’t be undone.`}
       />
 
       <MoveToCommandsDialog
