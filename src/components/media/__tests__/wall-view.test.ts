@@ -40,7 +40,8 @@ describe('cardLine (pick A: one name per state)', () => {
   });
   it('not started never says new; finished, paused and dropped use their one name', () => {
     expect(cardLine(item({ status: 'Plan to Read', last_known_latest_chapter: 90 }))).toEqual({ main: 'Not started', extra: null });
-    expect(cardLine(item({ status: 'Completed', current_chapter: 90, last_known_latest_chapter: 95 }))).toEqual({ main: 'Finished', extra: null });
+    expect(cardLine(item({ status: 'Completed', current_chapter: 90, last_known_latest_chapter: 90 }))).toEqual({ main: 'Finished', extra: null });
+    expect(cardLine(item({ status: 'Completed', current_chapter: 90, last_known_latest_chapter: 95 }))).toEqual({ main: 'Finished', extra: '5 more out' });
     expect(cardLine(item({ type: 'Series', status: 'Completed', current_season: 3, last_known_latest_season: 4 }))).toEqual({ main: 'Finished', extra: 'S4 out' });
     expect(cardLine(item({ status: 'On Hold', current_chapter: 40, last_known_latest_chapter: 90 }))).toEqual({ main: 'Paused · Ch 40', extra: null });
     expect(cardLine(item({ status: 'Dropped' }))).toEqual({ main: 'Dropped', extra: null });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextUp } from '../next-up';
+import { nextUp, upNext, upNextAction } from '../next-up';
 import type { MediaItem } from '../types';
 
 const NOW = Date.now();
@@ -46,5 +46,39 @@ describe('nextUp (the Media hero and the Dashboard door share it)', () => {
     all.push(comic(99, { last_known_latest_chapter: 11, latest_changed_at: ago(4) }));
     const door = [...all].sort((a, b) => Date.parse(b.last_activity_at ?? '') - Date.parse(a.last_activity_at ?? '')).slice(0, 12).concat(all[30]);
     expect(nextUp(door).hero?.item.id).toBe(nextUp(all).hero?.item.id);
+  });
+});
+
+describe('upNext (pick A: the tray and the rail)', () => {
+  it('what grew first, then everything he is reading by last read, linked or not; never the hero', () => {
+    const items = [
+      comic(1, { last_activity_at: ago(1) }),
+      comic(2, { last_known_latest_chapter: null, link_status: null, last_activity_at: ago(2) } as Partial<Row>),
+      comic(3, { last_known_latest_chapter: 14, latest_changed_at: ago(3), last_activity_at: ago(40) }),
+      comic(4, { last_activity_at: ago(0.5) }),
+    ];
+    const r = upNext(items, new Set(), 4);
+    expect(r.entries.map((e) => e.item.id)).toEqual([3, 1, 2]);
+    expect(r.withNew).toBe(1);
+  });
+
+  it('planned, paused and finished titles stay out unless a finished one came back', () => {
+    const items = [
+      comic(1, { status: 'Plan to Read', last_activity_at: ago(1) }),
+      comic(2, { status: 'On Hold', last_activity_at: ago(1) }),
+      comic(3, { status: 'Completed', last_activity_at: ago(1) }),
+      comic(4, { status: 'Completed', last_known_latest_chapter: 12, latest_changed_at: ago(2) }),
+    ];
+    expect(upNext(items).entries.map((e) => [e.item.id, e.reason])).toEqual([[4, 'returned']]);
+  });
+
+  it('a probably-wrong link stays out', () => {
+    expect(upNext([comic(1, { last_activity_at: ago(1) })], new Set([1])).entries).toEqual([]);
+  });
+
+  it('each row carries one action: +1 to the next, or Start S<n> on a show that came back', () => {
+    expect(upNextAction(comic(1))).toEqual({ kind: 'plus', label: '+1 · Ch 11' });
+    const show = { id: 5, title: 'S', type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4 } as Row;
+    expect(upNextAction(show)).toMatchObject({ kind: 'start', label: 'Start S4' });
   });
 });

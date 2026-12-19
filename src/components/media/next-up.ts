@@ -6,8 +6,10 @@
 // nothing grew, the title he touched last that he's still following and can step.
 // A link the wall judged probably wrong is never next up.
 import { recentStrip, RECENT_STRIP_MAX, statusMatches, type StripEntry } from '@/lib/media-wall';
+import type { ProgressPosition } from '@/lib/media-progress';
 import { behindCount } from './progress-view';
 import { progressFieldOf, type MediaItem } from './types';
+import { cardLine, heroActions } from './wall/wall-view';
 
 export interface NextUp<T extends MediaItem> {
   /** The title to lead with, or null when nothing is real. */
@@ -23,4 +25,37 @@ export function nextUp<T extends MediaItem>(items: readonly T[], suspects: Reado
   const strip = recentStrip(items.filter((i) => !suspects.has(i.id)), { behindOf: (i) => behindCount(i as MediaItem, null) }, max);
   const hero = strip.find((x) => x.reason !== 'recent') ?? strip.find((x) => following(x.item)) ?? null;
   return { hero, strip };
+}
+
+/** How many titles Up next lists ("See all"). */
+export const UP_NEXT_MAX = 20;
+
+/** The one button an Up next row carries: +1, or Start S<n> on a show that came back. */
+export type UpNextAction = { kind: 'plus'; label: string } | { kind: 'start'; label: string; patch: Partial<ProgressPosition> };
+
+export function upNextAction(item: MediaItem): UpNextAction | null {
+  const a = heroActions(item);
+  if (a.startSeason) return { kind: 'start', label: a.startSeason.label, patch: a.startSeason.patch };
+  return a.plus ? { kind: 'plus', label: a.plus.label } : null;
+}
+
+export interface UpNextList<T extends MediaItem> {
+  entries: StripEntry<T>[];
+  /** Rows with something new to read or watch (the tray's "6 with something new"). */
+  withNew: number;
+}
+
+/**
+ * Pick A's Up next (the tray on a phone / iPad, the rail on a laptop): the same rule as
+ * next-up (what grew this week first, newest first), then every title he is still
+ * Reading / Watching by when he last read it, linked or not. Only rows with a +1 or a
+ * Start S<n>; never the hero's title (`skip`), so no +1 shows twice (pure).
+ */
+export function upNext<T extends MediaItem>(items: readonly T[], suspects: ReadonlySet<number> = new Set(), skip: number | null = null, max = UP_NEXT_MAX): UpNextList<T> {
+  const pool = items.filter((i) => i.id !== skip && !suspects.has(i.id) && (following(i) || i.status === 'Completed'));
+  const strip = recentStrip(pool, { behindOf: (i) => behindCount(i as MediaItem, null) }, pool.length);
+  const entries = strip
+    .filter((x) => (x.reason !== 'recent' || following(x.item)) && upNextAction(x.item))
+    .slice(0, max);
+  return { entries, withNew: entries.filter((x) => cardLine(x.item).extra != null).length };
 }

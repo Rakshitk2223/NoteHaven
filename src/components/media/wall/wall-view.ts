@@ -94,14 +94,18 @@ function extraFor(item: MediaItem): string | null {
  *                         then "148 new" or "S5 out" (the only place "new" appears), or
  *                         "Caught up" at the newest the source knows
  *   Plan to …           → "Not started" (never "new")
- *   Completed           → "Finished" (a show that came back adds "S5 out")
+ *   Completed           → "Finished" (a show that came back adds "S5 out", a comic "14 more out")
  *   On Hold / Dropped   → "Paused" / "Dropped", with where he stopped
  * `extra` is drawn plain semibold, never in a colour (pure).
  */
 export function cardLine(item: MediaItem): PosterLabel {
   const season = newSeasonOf(item);
   if (isPlanTo(item.status)) return { main: 'Not started', extra: null };
-  if (item.status === 'Completed') return { main: 'Finished', extra: season ? `S${season} out` : null };
+  if (item.status === 'Completed') {
+    // Finished, then the source went on: say what's out, never "new" (that word is for what he follows).
+    const more = season ? null : behindCount(item, null);
+    return { main: 'Finished', extra: season ? `S${season} out` : more != null && more > 0 ? `${more} more out` : null };
+  }
   const pos = progressText({ ...item, status: 'Watching' }); // "" when nothing is logged
   if (item.status === 'On Hold' || item.status === 'Dropped') {
     const word = item.status === 'On Hold' ? 'Paused' : 'Dropped';

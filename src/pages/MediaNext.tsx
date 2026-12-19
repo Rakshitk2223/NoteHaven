@@ -30,7 +30,8 @@ import { behindCount, boundsFor, latestOf } from '@/components/media/progress-vi
 import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
-import { nextUp } from '@/components/media/next-up';
+import { upNext } from '@/components/media/next-up';
+import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
 import { positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
@@ -193,9 +194,6 @@ export default function MediaNext() {
 
   const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
   const linkCheck = useLinkSuspects(items, loaded && categoriesLoaded);
-  // The one "next up" rule, shared with the Dashboard's Media door (they never disagree).
-  const next = useMemo(() => nextUp(items, linkCheck.suspects), [items, linkCheck.suspects]);
-  const strip = next.strip;
   // The hero is the title HE updated last (his call, 2026-12-19; hero-pick.ts), not next-up:
   // the Dashboard door keeps next-up. Chosen ONCE per page load: it never jumps while he's
   // looking (the update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
@@ -216,7 +214,9 @@ export default function MediaNext() {
     const item = heroPick ? items.find((i) => i.id === heroPick.id) : undefined;
     return item && heroPick ? { item, reason: heroPick.reason } : null;
   }, [heroPick, items]);
-  const newRow = useMemo(() => strip.filter((s) => s.reason !== 'recent' && s.item.id !== hero?.item.id), [strip, hero]);
+  // Up next (pick A): the wall's one place to +1, never the hero's title (no +1 twice).
+  const upNextList = useMemo(() => (loaded && linkCheck.ready ? upNext(items, linkCheck.suspects, hero?.item.id ?? null) : null), [loaded, linkCheck.ready, linkCheck.suspects, items, hero]);
+  const [trayH, setTrayH] = useState(0);
 
   // Nothing he's about to tap moves: the hero and New for you land together, once the wall is in
   // and the links are judged, into the space they took last time on this device (top-reserve).
@@ -224,12 +224,10 @@ export default function MediaNext() {
   const [topMemo] = useState(() => readTopMemo(topWidth));
   const topDecided = loaded && linkCheck.ready && !(heroCandidate && !hero);
   const heroRef = useRef<HTMLDivElement | null>(null);
-  const rowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!topDecided || filter.query) return;
     rememberTop(topWidth, 'hero', hero ? heroRef.current?.offsetHeight ?? null : null);
-    rememberTop(topWidth, 'row', newRow.length ? rowRef.current?.offsetHeight ?? null : null);
-  }, [topDecided, filter.query, topWidth, hero, newRow.length]);
+  }, [topDecided, filter.query, topWidth, hero]);
 
   const chips = useMemo(() => categoryChips(items, ownNames), [items, ownNames]);
   // Once his library and categories are in: a saved category that no longer exists (deleted,
@@ -522,7 +520,8 @@ export default function MediaNext() {
       mobileToolbar={searchBox}
       contentClassName="pb-16"
     >
-      <div className="flex flex-col gap-6 lg:gap-10">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex min-w-0 flex-col gap-6 lg:gap-10">
         {status === 'offline-cached' && (
           <p role="status" className="text-xs text-muted-foreground">Offline · showing what was saved</p>
         )}
@@ -537,30 +536,10 @@ export default function MediaNext() {
           <div ref={heroRef}>
             <WallHero item={hero.item} reason={hero.reason} busy={updatingIds.has(hero.item.id)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
           </div>
-        ) : !topDecided && (topMemo.hero || (!topMemo.row && strip.length > 0)) ? (
+        ) : !topDecided && (topMemo.hero || lastUpdated) ? (
           // Its place, held while the wall loads and the links are judged (a probably-wrong link is never the hero).
           <div aria-hidden="true" style={topMemo.hero ? { height: topMemo.hero } : undefined}
             className={cn('loading-shimmer rounded-2xl lg:rounded-3xl', !topMemo.hero && 'h-[132px] lg:h-[330px]')} />
-        ) : null)}
-
-        {!filter.query && (topDecided && newRow.length > 0 ? (
-          <div ref={rowRef}>
-            <section aria-labelledby="new-for-you" className="flex flex-col gap-3">
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <h2 id="new-for-you" className="text-lg font-bold text-foreground">New for you</h2>
-                  <p className="text-xs text-muted-foreground lg:text-sm">New chapters and episodes this week, and shows that came back</p>
-                </div>
-              </div>
-              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
-                {newRow.map(({ item }) => (
-                  <WallPoster key={item.id} item={item} size="row" onOpen={onOpen} />
-                ))}
-              </div>
-            </section>
-          </div>
-        ) : !topDecided && topMemo.row ? (
-          <div aria-hidden="true" style={{ height: topMemo.row }} className="loading-shimmer rounded-2xl" />
         ) : null)}
 
         <section aria-labelledby="your-library" className="flex flex-col gap-3">
@@ -625,7 +604,7 @@ export default function MediaNext() {
 
           {!loaded ? (
             status !== 'loading' ? null :
-            <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7" aria-busy="true" aria-label="Loading your library">
+            <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6" aria-busy="true" aria-label="Loading your library">
               {Array.from({ length: 14 }, (_, i) => <div key={i} className="loading-shimmer aspect-[2/3] rounded-[10px]" />)}
             </div>
           ) : view.length === 0 ? (
@@ -646,7 +625,7 @@ export default function MediaNext() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6">
                 {shownView.slice(0, shown).map((item: WallRow) => (
                   <WallPoster key={item.id} item={item} onOpen={onOpen} />
                 ))}
@@ -658,7 +637,7 @@ export default function MediaNext() {
           {loaded && search.others.length > 0 && (
             <div className="flex flex-col gap-3 pt-2">
               <h3 className="text-sm font-semibold text-foreground">In your other lists <span className="font-normal text-faint">{search.others.length.toLocaleString()}</span></h3>
-              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6">
                 {/* Compact, so Close matches below stay in reach on a phone. */}
                 {search.others.slice(0, othersAll ? PAGE : OTHERS_SHOWN).map((item) => (
                   <WallPoster key={item.id} item={item} onOpen={onOpen} />
@@ -675,7 +654,7 @@ export default function MediaNext() {
                 <h3 className="text-sm font-semibold text-foreground">Close matches</h3>
                 <p className="text-xs text-muted-foreground">Titles in your list spelled nearly like “{filter.query.trim()}”</p>
               </div>
-              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+              <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6">
                 {(closeAll ? search.close : search.close.slice(0, CLOSE_SHOWN)).map((item) => (
                   <WallPoster key={item.id} item={item} onOpen={onOpen} />
                 ))}
@@ -690,6 +669,12 @@ export default function MediaNext() {
           )}
         </section>
       </div>
+      <UpNextRail entries={upNextList?.entries ?? []} withNew={upNextList?.withNew ?? 0} loading={!upNextList && status === 'loading'}
+        onStep={onStep} onSet={onSet} onOpen={onOpen} />
+      </div>
+      {/* The wall's last row is never under the tray. */}
+      <div aria-hidden="true" className="lg:hidden" style={{ height: trayH }} />
+      {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
 
       <AlertDialog open={confirmUndo && !!prompt} onOpenChange={setConfirmUndo}>
         <AlertDialogContent>
