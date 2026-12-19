@@ -31,6 +31,7 @@ import { progressFieldOf, type MediaItem, type ProgressField } from '@/component
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
 import { nextUp } from '@/components/media/next-up';
+import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
 import { heroActions, positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
@@ -195,13 +196,15 @@ export default function MediaNext() {
   // The one "next up" rule, shared with the Dashboard's Media door (they never disagree).
   const next = useMemo(() => nextUp(items, linkCheck.suspects), [items, linkCheck.suspects]);
   const strip = next.strip;
-  // The hero is chosen ONCE per page load: it never jumps while he's looking (the
-  // update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
+  // The hero is the title HE updated last (his call, 2026-12-19; hero-pick.ts), not next-up:
+  // the Dashboard door keeps next-up. Chosen ONCE per page load: it never jumps while he's
+  // looking (the update pass ticking, a +1 elsewhere). Its data stays fresh; only the pick is fixed.
   const [heroPick, setHeroPick] = useState<{ id: number; reason: 'new' | 'returned' | 'recent' } | null>(null);
   // Chosen once the links are judged (a probably-wrong link is never the hero); re-chosen if its pick turns out suspect.
-  const heroCandidate = linkCheck.ready ? next.hero : null;
+  const lastUpdated = useMemo(() => lastUpdatedHero(items, linkCheck.suspects), [items, linkCheck.suspects]);
+  const heroCandidate = linkCheck.ready ? lastUpdated : null;
   // A repeat open paints from the saved copy: the pick made from it is re-made ONCE when this
-  // visit's own read lands, so a stale copy never fixes a hero the Dashboard door wouldn't show.
+  // visit's own read lands, so an update made on another device since then still leads.
   const pickedFresh = useRef(false);
   useEffect(() => {
     const stale = !pickedFresh.current && fresh && !!heroCandidate && heroPick?.id !== heroCandidate.item.id;

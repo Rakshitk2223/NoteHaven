@@ -38,7 +38,7 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
     : label.extra ? label.extra : reason === 'new' ? 'New since your last look' : 'Picked up recently';
 
   return (
-    <section aria-label="Up next" className="relative overflow-hidden rounded-2xl border border-border bg-card lg:min-h-[300px] lg:rounded-3xl">
+    <section aria-label="Your last update" className="relative overflow-hidden rounded-2xl border border-border bg-card lg:min-h-[300px] lg:rounded-3xl">
       {item.cover_image && (
         <img src={item.cover_image} alt="" aria-hidden="true" referrerPolicy="no-referrer" decoding="async"
           className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-[2px] lg:blur-0" />
@@ -54,11 +54,10 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
               <span aria-hidden="true" className="hidden h-1.5 w-1.5 rounded-full bg-accent-2 lg:inline-block" />
               {kicker}
             </p>
-            <button type="button" onClick={() => onOpen(item)}
-              className="grid min-h-[44px] min-w-0 items-center text-left text-base font-bold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:block lg:min-h-0 lg:max-w-[560px] lg:text-5xl lg:font-extrabold lg:leading-[1.05] lg:tracking-tight">
-              {/* A 44 px target on the phone without a taller line; the whole title on the laptop. */}
-              <span className="truncate lg:whitespace-normal">{item.title}</span>
-            </button>
+            {/* Not a button: Details is the one way into the title sheet (one control per action). */}
+            <h2 className="truncate text-base font-bold text-foreground lg:max-w-[560px] lg:whitespace-normal lg:text-5xl lg:font-extrabold lg:leading-[1.05] lg:tracking-tight">
+              {item.title}
+            </h2>
             <p className="truncate text-label font-medium text-muted-foreground lg:text-base">{whereLine(item)}</p>
           </div>
         </div>
@@ -88,7 +87,7 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
               </a>
             </Button>
           )}
-          <Button type="button" variant="ghost" onClick={() => onOpen(item)} className="hidden h-[44px] rounded-xl text-foreground lg:inline-flex">
+          <Button type="button" variant="ghost" onClick={() => onOpen(item)} aria-label={`Details for ${item.title}`} className="h-[44px] shrink-0 rounded-xl px-3 text-foreground lg:px-4">
             Details
           </Button>
         </div>
