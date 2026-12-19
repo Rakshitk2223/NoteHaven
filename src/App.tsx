@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster";
 import { toast } from "@/components/ui/use-toast";
 import { consumeUpdatedFlag, onRouteChange } from "@/lib/app-update";
-import { useEffect, lazy, Suspense } from 'react';
+import { useEffect, lazy, Suspense, useSyncExternalStore } from 'react';
 import { MotionConfig } from "framer-motion";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient } from "@tanstack/react-query";
@@ -30,25 +30,51 @@ import CheckEmail from "./pages/CheckEmail";
 import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 
-const Dashboard = lazy(() => import("./pages/Dashboard"));
-const Library = lazy(() => import("./pages/Library"));
+// Route chunks still loading. A route switch keeps the old page up while the new
+// chunk loads (Suspense sits outside the keyed div below), so without this a tap
+// on a not-yet-loaded page looked dead. React.lazy calls each factory once.
+const loadingChunks = new Set<number>();
+const chunkListeners = new Set<() => void>();
+let chunkSeq = 0;
+const notifyChunks = () => chunkListeners.forEach((l) => l());
+function tracked<T>(load: () => Promise<T>): () => Promise<T> {
+  return () => {
+    const id = ++chunkSeq;
+    loadingChunks.add(id);
+    notifyChunks();
+    const p = load();
+    p.then(() => undefined, () => undefined).finally(() => { loadingChunks.delete(id); notifyChunks(); });
+    return p;
+  };
+}
+const subscribeChunks = (l: () => void) => { chunkListeners.add(l); return () => { chunkListeners.delete(l); }; };
+const anyChunkLoading = () => loadingChunks.size > 0;
+
+/** The RouteFallback bar over the current page while a route chunk loads (it appears after ~150 ms). */
+const RouteProgress = () => {
+  const loading = useSyncExternalStore(subscribeChunks, anyChunkLoading);
+  return loading ? <div className="pointer-events-none fixed inset-0 z-50"><RouteFallback /></div> : null;
+};
+
+const Dashboard = lazy(tracked(() => import("./pages/Dashboard")));
+const Library = lazy(tracked(() => import("./pages/Library")));
 // /media is the poster wall. The old page (/media/classic) was retired on 2026-12-02; its address redirects.
-const MediaNext = lazy(() => import("./pages/MediaNext"));
-const Tasks = lazy(() => import("./pages/Tasks"));
-const Notes = lazy(() => import("./pages/Notes"));
-const Settings = lazy(() => import("./pages/Settings"));
-const Birthdays = lazy(() => import("./pages/Birthdays"));
-const SharedNote = lazy(() => import("./pages/SharedNote"));
-const TagView = lazy(() => import("./pages/TagView"));
-const TagsIndex = lazy(() => import("./pages/TagsIndex"));
-const MoneyLedger = lazy(() => import("./pages/MoneyLedger"));
-const Subscriptions = lazy(() => import("./pages/Subscriptions"));
-const Calendar = lazy(() => import("./pages/Calendar"));
-const Vault = lazy(() => import("./pages/Vault"));
-const BucketList = lazy(() => import("./pages/BucketList"));
-const Wishlist = lazy(() => import("./pages/Wishlist"));
-const Recipes = lazy(() => import("./pages/Recipes"));
-const Work = lazy(() => import("./pages/Work"));
+const MediaNext = lazy(tracked(() => import("./pages/MediaNext")));
+const Tasks = lazy(tracked(() => import("./pages/Tasks")));
+const Notes = lazy(tracked(() => import("./pages/Notes")));
+const Settings = lazy(tracked(() => import("./pages/Settings")));
+const Birthdays = lazy(tracked(() => import("./pages/Birthdays")));
+const SharedNote = lazy(tracked(() => import("./pages/SharedNote")));
+const TagView = lazy(tracked(() => import("./pages/TagView")));
+const TagsIndex = lazy(tracked(() => import("./pages/TagsIndex")));
+const MoneyLedger = lazy(tracked(() => import("./pages/MoneyLedger")));
+const Subscriptions = lazy(tracked(() => import("./pages/Subscriptions")));
+const Calendar = lazy(tracked(() => import("./pages/Calendar")));
+const Vault = lazy(tracked(() => import("./pages/Vault")));
+const BucketList = lazy(tracked(() => import("./pages/BucketList")));
+const Wishlist = lazy(tracked(() => import("./pages/Wishlist")));
+const Recipes = lazy(tracked(() => import("./pages/Recipes")));
+const Work = lazy(tracked(() => import("./pages/Work")));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -131,6 +157,8 @@ const AppInner = () => {
   // boundary is already showing a page, so the router's transition keeps the old
   // page up until the new chunk is in; the key still replays the entrance.
   return (
+    <>
+    <RouteProgress />
     <Suspense fallback={<RouteFallback />}>
       <div key={location.pathname} className="animate-route relative z-10">
         <Routes location={location}>
@@ -165,6 +193,7 @@ const AppInner = () => {
         </Routes>
       </div>
     </Suspense>
+    </>
   );
 };
 
