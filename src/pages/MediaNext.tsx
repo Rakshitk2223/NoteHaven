@@ -672,7 +672,7 @@ export default function MediaNext() {
                 for (const k of [WALL_KEY[0], 'mediaItems', 'dashboardMediaDoor']) void queryClient.invalidateQueries({ queryKey: [k] });
                 if (res.ok === false) { toast({ title: 'Couldn’t remove the link', description: 'Nothing changed. Try again.', variant: 'destructive' }); return; }
                 toast({ title: 'Link removed', description: `${row.title} stays as it is and no longer updates.`,
-                  action: <ToastAction altText="Undo" onClick={() => { void res.undo().then(() => { void queryClient.invalidateQueries({ queryKey: [WALL_KEY[0]] }); }); }}>Undo</ToastAction> });
+                  action: <ToastAction altText="Undo" onClick={() => { void res.undo().then((ok) => { void queryClient.invalidateQueries({ queryKey: [WALL_KEY[0]] }); if (!ok) toast({ title: 'Couldn’t undo', variant: 'destructive' }); }); }}>Undo</ToastAction> });
               });
             }}>Remove link</AlertDialogAction>
           </AlertDialogFooter>
