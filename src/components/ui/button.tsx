@@ -12,18 +12,18 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        // primary — the single accent-filled action per screen. Indigo + glow.
+        // primary — exactly ONE per screen (docs/UI-RULES.md §4). Solid accent, no glow.
         default:
-          "bg-primary text-primary-foreground shadow-[0_2px_12px_-3px_hsl(var(--glow)/0.45)] hover:bg-[hsl(var(--accent-hover))] hover:shadow-glow-md",
-        // gradient — hero / marquee CTA (the brand indigo→cyan gradient + glow).
+          "bg-primary text-primary-foreground hover:bg-[hsl(var(--accent-hover))]",
+        // gradient — retired (UI-RULES §4); kept as an alias of primary so old call sites read right.
         gradient:
-          "bg-gradient-brand text-white shadow-glow hover:shadow-glow-md hover:brightness-[1.08]",
-        // destructive — delete / cancel confirmations only.
+          "bg-primary text-primary-foreground hover:bg-[hsl(var(--accent-hover))]",
+        // destructive — the primary of a confirm dialog only.
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:shadow-[0_4px_16px_-2px_hsl(var(--destructive)/0.45)]",
-        // secondary — common neutral actions (surface-2 + border).
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        // secondary — folded into outline (UI-RULES §4).
         secondary:
-          "bg-secondary text-foreground border border-border hover:bg-muted hover:border-border-strong",
+          "border border-border bg-transparent text-foreground hover:bg-secondary hover:border-border-strong",
         // outline — neutral, kept distinct (transparent + border).
         outline:
           "border border-border bg-transparent text-foreground hover:bg-secondary hover:border-border-strong",
@@ -35,10 +35,10 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-10 px-4 py-2",       // md — 40px
-        sm: "h-8 px-3",                   // 32px
+        sm: "h-10 px-3 md:h-8",           // 32px dense desktop; 40px touch below md
         lg: "h-12 px-6",                  // 48px
         icon: "h-10 w-10",               // icon-only, 40×40
-        "icon-sm": "h-8 w-8",            // icon-only, 32×32
+        "icon-sm": "h-10 w-10 md:h-8 md:w-8", // icon-only, 32×32 desktop; 40×40 touch
       },
     },
     defaultVariants: {

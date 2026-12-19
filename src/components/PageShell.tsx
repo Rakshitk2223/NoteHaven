@@ -3,7 +3,6 @@ import { Menu } from "lucide-react";
 import AppSidebar from "@/components/AppSidebar";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/contexts/SidebarContext";
-import { PageTransition } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
@@ -11,7 +10,7 @@ interface PageShellProps {
   /** Page title — rendered as a gradient heading in the header. */
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
-  /** Optional leading icon, shown in a tinted gradient chip. */
+  /** Accepted for existing call sites; no longer rendered (the sidebar shows the page icon). */
   icon?: React.ElementType;
   /** Right-aligned header actions (desktop). */
   actions?: React.ReactNode;
@@ -46,12 +45,11 @@ const maxWidthMap: Record<NonNullable<PageShellProps["maxWidth"]>, string> = {
 /**
  * PageShell — the shared app frame: Aurora rail + a glassy header with a
  * gradient title, plus a transparent content region so the ambient backdrop
- * glows through behind cards. Content fades up on mount via PageTransition.
+ * glows through behind cards. The route wrapper in App.tsx owns the one entrance fade.
  */
 export function PageShell({
   title,
   subtitle,
-  icon: Icon,
   actions,
   mobileActions,
   mobileToolbar,
@@ -81,16 +79,10 @@ export function PageShell({
         {/* Desktop header */}
         {(title || actions) && (
           <header className="hidden lg:flex items-center justify-between gap-4 px-6 xl:px-8 h-20 border-b border-border/60 shrink-0">
-            <div className="flex items-center gap-3.5 min-w-0">
-              {Icon && (
-                <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-brand-soft text-primary ring-1 ring-primary/15">
-                  <Icon className="h-5 w-5" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <h1 className="text-2xl font-bold font-heading gradient-text-soft truncate leading-tight">{title}</h1>
-                {subtitle && <p className="text-sm text-muted-foreground truncate">{subtitle}</p>}
-              </div>
+            {/* Title + one-line subtitle, plain text: the sidebar already shows the page's icon (UI-RULES §5). */}
+            <div className="min-w-0">
+              <h1 className="text-h1 font-heading text-foreground truncate">{title}</h1>
+              {subtitle && <p className="text-sm text-muted-foreground truncate">{subtitle}</p>}
             </div>
             {actions && <div className="flex items-center gap-2 flex-shrink-0">{actions}</div>}
           </header>
@@ -109,7 +101,8 @@ export function PageShell({
           ) : (
             <>
               {mobileToolbar && <div className="lg:hidden mb-4">{mobileToolbar}</div>}
-              <PageTransition className={maxWidthMap[maxWidth]}>{children}</PageTransition>
+              {/* One entrance per route change: App.tsx fades the route; this used to fade it a second time. */}
+              <div className={maxWidthMap[maxWidth]}>{children}</div>
             </>
           )}
         </main>

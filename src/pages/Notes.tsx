@@ -1256,16 +1256,8 @@ const Notes = () => {
                     className="space-y-1 p-2 w-full"
                     initial="hidden"
                     animate="show"
-                    variants={{ 
-                      hidden: { opacity: 0 }, 
-                      show: { 
-                        opacity: 1, 
-                        transition: { 
-                          staggerChildren: 0.04,
-                          delayChildren: 0.1
-                        } 
-                      } 
-                    }}
+                    // The list appears at once (UI-RULES §12): the per-note stagger took ~2 s for 50 notes.
+                    variants={{ hidden: { opacity: 0 }, show: { opacity: 1, transition: { duration: 0.12 } } }}
                   >
                     {paginatedNotes.map((note) => (
                       <motion.div
@@ -1280,20 +1272,6 @@ const Notes = () => {
                           max-w-full overflow-hidden
                         `}
                         style={getCategoryStyle(note.background_color)}
-                        variants={{ 
-                          hidden: { opacity: 0, y: 8, scale: 0.98 }, 
-                          show: { 
-                            opacity: 1, 
-                            y: 0, 
-                            scale: 1,
-                            transition: {
-                              duration: 0.3,
-                              ease: [0.4, 0, 0.2, 1]
-                            }
-                          } 
-                        }}
-                        whileHover={{ scale: 1.01, transition: { duration: 0.15 } }}
-                        whileTap={{ scale: 0.98 }}
                       >
                         <div className="font-semibold truncate flex items-center gap-2 min-w-0">
                           {note.title === 'Inbox' ? (
@@ -1306,7 +1284,8 @@ const Notes = () => {
                          <div 
                            className="text-sm mt-1 line-clamp-3 text-foreground/80 prose dark:prose-invert max-w-none break-words overflow-hidden" 
                            style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
-                           dangerouslySetInnerHTML={{ __html: maskSecretsInHtml(sanitizePreview(note.content || '')) }} 
+                           // Sanitized again after masking: the mask edits the string, so it must not be the last step.
+                           dangerouslySetInnerHTML={{ __html: sanitizePreview(maskSecretsInHtml(sanitizePreview(note.content || ''))) }} 
                          />
                          {/* Tags (hover-revealed on desktop, always visible on touch) */}
                          {note.tags && note.tags.length > 0 && (

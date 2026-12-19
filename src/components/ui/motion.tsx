@@ -14,24 +14,18 @@ const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 // Module-private: these back the wrappers below. They were exported, but no
 // other file ever imported them (audit DEAD-03) — and exporting non-components
 // from this file also trips react-refresh/only-export-components.
-const pageEnter: Transition = { duration: 0.36, ease: EASE_OUT };
+// docs/UI-RULES.md §12: a route change is a 120 ms fade, lists appear together
+// (no per-item stagger), and nothing lifts on hover.
+const pageEnter: Transition = { duration: 0.12, ease: EASE_OUT };
 
 const staggerContainer: Variants = {
   hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.045, delayChildren: 0.02 },
-  },
+  show: { opacity: 1, transition: { duration: 0.12 } },
 };
 
 export const staggerItem: Variants = {
-  hidden: { opacity: 0, y: 14, scale: 0.98 },
-  show: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: { duration: 0.32, ease: EASE_OUT },
-  },
+  hidden: { opacity: 0 },
+  show: { opacity: 1, transition: { duration: 0.12, ease: EASE_OUT } },
 };
 
 /** Wrap a route's content for a crisp enter transition. */
@@ -44,8 +38,8 @@ export function PageTransition({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
       transition={pageEnter}
       className={className}
     >
@@ -66,9 +60,9 @@ export function FadeIn({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.34, ease: EASE_OUT, delay }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.12, ease: EASE_OUT, delay: Math.min(delay, 0.1) }}
       className={className}
     >
       {children}
@@ -96,11 +90,10 @@ export function Stagger({
   );
 }
 
-/** A single staggered child — pair with <Stagger>. Lifts gently on hover. */
+/** A child of <Stagger>. `hover` is accepted for old call sites and ignored: no lift (UI-RULES §10). */
 export function StaggerItem({
   children,
   className,
-  hover = true,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -109,7 +102,6 @@ export function StaggerItem({
   return (
     <motion.div
       variants={staggerItem}
-      whileHover={hover ? { y: -3, transition: { duration: 0.18 } } : undefined}
       className={className}
     >
       {children}

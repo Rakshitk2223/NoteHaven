@@ -1,19 +1,16 @@
 /**
- * RouteFallback — shown while a lazily-loaded route chunk is fetched. Aurora
- * branded: a softly glowing gradient mark with a shimmer bar. Intentionally
- * lightweight (no heavy deps) so it paints instantly.
+ * RouteFallback — shown while a lazily-loaded route chunk is fetched. A thin
+ * progress line at the top that only appears if the wait passes ~150 ms, so a
+ * quick route switch shows nothing at all (docs/UI-RULES.md §9: never a
+ * full-screen logo).
  */
 export function RouteFallback() {
   return (
-    <div className="relative z-10 flex min-h-screen flex-col items-center justify-center gap-5">
-      <div className="relative h-14 w-14">
-        <div className="absolute inset-0 rounded-2xl bg-gradient-brand opacity-70 blur-[6px] animate-glow-pulse" />
-        <img src="/icon-512.png" alt="NoteHaven" className="absolute inset-0 h-14 w-14 rounded-2xl object-cover shadow-glow-md" />
+    <div className="relative z-10 min-h-screen" role="status" aria-live="polite">
+      <div className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden opacity-0 animate-[fadeInRoute_120ms_ease-out_150ms_forwards]">
+        <div className="h-full w-1/3 loading-shimmer bg-primary/60" />
       </div>
-      <div className="h-1.5 w-40 overflow-hidden rounded-full bg-muted">
-        <div className="h-full w-1/2 loading-shimmer rounded-full" />
-      </div>
-      <p className="text-xs font-medium text-muted-foreground">Loading…</p>
+      <span className="sr-only">Loading…</span>
     </div>
   );
 }

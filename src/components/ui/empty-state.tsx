@@ -7,27 +7,27 @@ interface EmptyStateProps extends React.HTMLAttributes<HTMLDivElement> {
   icon?: LucideIcon
   title: string
   description?: string
-  /** Optional CTA — render a <Button variant="secondary"> here. */
+  /** Optional CTA — one <Button> (the screen's primary when the page is empty). */
   action?: React.ReactNode
 }
 
 /**
- * Intentional empty state (§6): centered icon in a surface-3 circle, an h2 line,
- * an optional caption, and a single secondary action. Use instead of bare "no items" text.
+ * Empty state (docs/UI-RULES.md §9): a muted icon on a plain circle, one line
+ * saying what goes here, an optional caption and one action. No glow, no float.
  */
 const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
   ({ icon: Icon, title, description, action, className, ...props }, ref) => (
     <div
       ref={ref}
       className={cn(
-        "flex flex-col items-center justify-center text-center py-12 px-6 animate-fade-in",
+        "flex flex-col items-center justify-center text-center py-12 px-6",
         className
       )}
       {...props}
     >
       {Icon && (
-        <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-brand-soft text-primary ring-1 ring-primary/20 shadow-glow animate-float">
-          <Icon className="h-7 w-7" />
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+          <Icon className="h-6 w-6" />
         </div>
       )}
       <h2 className="text-h2 text-foreground">{title}</h2>

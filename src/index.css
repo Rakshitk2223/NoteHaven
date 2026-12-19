@@ -36,12 +36,15 @@
     /* Brand gradient + glow — resolve per-theme via the vars below */
     --gradient-brand: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--accent-2)) 100%);
     --gradient-brand-soft: linear-gradient(135deg, hsl(var(--primary) / 0.16) 0%, hsl(var(--accent-2) / 0.16) 100%);
-    --glow-sm: 0 0 18px -6px hsl(var(--glow) / 0.45);
-    --glow-md: 0 10px 38px -10px hsl(var(--glow) / 0.45);
-    --glow-lg: 0 18px 60px -12px hsl(var(--glow) / 0.50);
+    /* Glow is retired at rest (docs/UI-RULES.md §3): the glow tokens now resolve
+       to the plain elevation scale, so every shadow-glow* in the app quiets down
+       without touching its call site. */
+    --glow-sm: 0 0 #0000;
+    --glow-md: var(--shadow-1);
+    --glow-lg: var(--shadow-2);
 
     /* Motion — crisp spring feel */
-    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1); /* no overshoot (UI-RULES §12); name kept for call sites */
     --ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
     --dur-fast: 130ms; --dur-base: 220ms; --dur-slow: 340ms;
@@ -169,30 +172,21 @@
     -webkit-text-fill-color: transparent;
     color: transparent;
   }
-  .gradient-text-soft {
-    background: linear-gradient(135deg, hsl(var(--foreground)) 30%, hsl(var(--primary)) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    color: transparent;
-  }
+  /* Retired as an effect (UI-RULES §3): titles are plain foreground. Kept as a
+     class so existing call sites render as solid text. */
+  .gradient-text-soft { color: hsl(var(--foreground)); }
 
   /* ---- Card surfaces ----
-     .zen-card is the workhorse (used app-wide). Aurora restyle: a lifted,
-     lit surface with a hairline gradient top-edge and a springy glow hover. */
+     .zen-card is the workhorse (used app-wide). Resting = border only; hover
+     only strengthens the border: no lift, no glow (UI-RULES §2, §10). */
   .zen-card {
     position: relative;
     @apply bg-card border border-border rounded-md;
-    box-shadow: var(--shadow-1);
-    transition: transform var(--dur-base) var(--ease-spring),
-                box-shadow var(--dur-base) var(--ease-out),
-                border-color var(--dur-fast) var(--ease-out),
+    transition: border-color var(--dur-fast) var(--ease-out),
                 background-color var(--dur-fast) var(--ease-out);
   }
-  .zen-card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-2), var(--glow-sm);
-    border-color: hsl(var(--border-strong));
+  @media (hover: hover) {
+    .zen-card:hover { border-color: hsl(var(--border-strong)); }
   }
 
   /* .aurora-card — premium glass tile with a lit gradient border. Use for
@@ -203,10 +197,7 @@
     background:
       linear-gradient(180deg, hsl(var(--card) / 0.92), hsl(var(--card) / 0.82));
     border: 1px solid hsl(var(--border));
-    box-shadow: var(--shadow-2);
-    transition: transform var(--dur-base) var(--ease-spring),
-                box-shadow var(--dur-base) var(--ease-out),
-                border-color var(--dur-fast) var(--ease-out);
+    transition: border-color var(--dur-fast) var(--ease-out);
     overflow: hidden;
   }
   .aurora-card::before {
@@ -219,15 +210,9 @@
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
-    opacity: 0.22;
-    transition: opacity var(--dur-base) var(--ease-out);
+    opacity: 0.14;
     pointer-events: none;
   }
-  .aurora-card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-3), var(--glow-md);
-  }
-  .aurora-card:hover::before { opacity: 0.6; }
 
   /* Glow helpers */
   .glow      { box-shadow: var(--glow-sm); }
@@ -410,10 +395,12 @@
 .stagger-item:nth-child(n+11) { animation-delay: 0.30s; }
 
 /* Hover helpers */
-.hover-lift  { transition: transform var(--dur-base) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out); }
-.hover-lift:hover  { transform: translateY(-2px); box-shadow: var(--shadow-2); }
-.hover-scale { transition: transform var(--dur-fast) var(--ease-spring); }
-.hover-scale:hover { transform: scale(1.02); }
+/* No lift or scale on hover (UI-RULES §10): both helpers now only tint, and only
+   on devices that really hover, so a tapped card doesn't stay "raised". */
+.hover-lift, .hover-scale { transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) {
+  .hover-lift:hover, .hover-scale:hover { background-color: hsl(var(--secondary) / 0.6); }
+}
 
 /* Loading shimmer */
 .loading-shimmer {
