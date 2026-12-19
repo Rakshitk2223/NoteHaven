@@ -1,4 +1,4 @@
-import { Pencil, Trash2, Clock, Calendar as CalendarIcon, ExternalLink } from 'lucide-react';
+import { Trash2, Clock, Calendar as CalendarIcon, ExternalLink } from 'lucide-react';
 import { TagBadge } from '@/components/TagBadge';
 import { cn } from '@/lib/utils';
 import {
@@ -122,13 +122,6 @@ export function ProjectCard({ project, tags, onEdit, onDelete }: {
 
           {/* Actions — hover-revealed on desktop, always visible on touch */}
           <div className="flex items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-            <button
-              onClick={(e) => { e.stopPropagation(); onEdit(); }}
-              title="Edit"
-              className="grid h-7 w-7 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
             <button
               onClick={(e) => { e.stopPropagation(); onDelete(); }}
               title="Delete"

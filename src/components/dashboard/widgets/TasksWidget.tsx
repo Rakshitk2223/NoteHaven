@@ -12,7 +12,6 @@ interface Task {
 interface TasksWidgetProps extends WidgetProps {
   tasks: Task[];
   onTaskComplete: (taskId: number) => void;
-  onViewAll: () => void;
   onTaskClick: (taskId: number) => void;
   /** Real number of open tasks. `tasks` is only the first 10, so its length
    *  read "10 pending" with 11 open (UX-47). */
@@ -26,7 +25,6 @@ export function TasksWidget({
   loadError,
   onRetry,
   onTaskComplete,
-  onViewAll,
   onTaskClick,
   pendingCount
 }: TasksWidgetProps) {
@@ -38,7 +36,6 @@ export function TasksWidget({
       loadError={loadError}
       onRetry={onRetry}
       empty={{ icon: CheckCircle2, title: 'No open tasks' }}
-      viewAll={{ onClick: onViewAll }}
     >
       <p className="mb-2 text-caption text-muted-foreground">{pendingCount ?? tasks.length} open</p>
 

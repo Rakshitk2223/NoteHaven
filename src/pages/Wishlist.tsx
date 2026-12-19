@@ -13,7 +13,7 @@ import { Stagger, StaggerItem } from '@/components/ui/motion';
 import { filterPill } from '@/components/ui/filter-pill';
 import { cn } from '@/lib/utils';
 import {
-  Gift, Plus, Pencil, Trash2, Check, RotateCcw, ExternalLink, IndianRupee,
+  Gift, Plus, Trash2, Check, RotateCcw, ExternalLink, IndianRupee,
   TrendingDown, Tags, PiggyBank, Package, Sparkles, Database,
 } from 'lucide-react';
 import {
@@ -200,13 +200,6 @@ function WishlistCard({ item, onEdit, onUpdatePrice, onTogglePurchased, onDelete
             {purchased ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
           </button>
           <button
-            onClick={(e) => { e.stopPropagation(); onEdit(); }}
-            title="Edit"
-            className="grid h-8 w-8 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
-          >
-            <Pencil className="h-4 w-4" />
-          </button>
-          <button
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
             title="Delete"
             className="grid h-8 w-8 place-items-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground"
@@ -390,14 +383,17 @@ const Wishlist = () => {
     { key: 'purchased', label: 'Purchased' },
   ];
 
+  const listEmpty = !loading && !missingTable && stats.count === 0;
+
   return (
     <PageShell
       title="Wishlist"
       icon={Gift}
       maxWidth="7xl"
       subtitle={stats.count > 0 ? `${stats.count} ${stats.count === 1 ? 'item' : 'items'} · ${stats.deals} at target` : undefined}
-      actions={<Button variant="gradient" onClick={openAdd}><Plus className="mr-2 h-4 w-4" />Add Item</Button>}
-      mobileActions={<Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add wishlist item"><Plus className="h-4 w-4" /></Button>}
+      // An empty wishlist's empty state carries the one Add.
+      actions={listEmpty ? undefined : <Button variant="gradient" onClick={openAdd}><Plus className="mr-2 h-4 w-4" />Add Item</Button>}
+      mobileActions={listEmpty ? undefined : <Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add wishlist item"><Plus className="h-4 w-4" /></Button>}
     >
       <div className="space-y-6">
         {missingTable ? (

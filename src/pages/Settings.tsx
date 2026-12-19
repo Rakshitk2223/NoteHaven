@@ -62,7 +62,7 @@ const Settings = () => {
   const select = (id: string) => setParams({ section: id }, { replace: true });
 
   return (
-    <PageShell title="Settings" icon={SettingsIcon} subtitle="Manage your account & preferences">
+    <PageShell title="Settings" icon={SettingsIcon} subtitle="Manage your account & preferences" hideSearch>
       <div className="flex flex-col lg:flex-row gap-6 xl:gap-8 max-w-6xl">
         {/* Nav rail */}
         <nav className="lg:w-60 flex-shrink-0 lg:sticky lg:top-6 lg:self-start space-y-4">

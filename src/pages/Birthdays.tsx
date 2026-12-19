@@ -191,7 +191,9 @@ const Birthdays = () => {
     const thisMonth = withMeta
       .filter((b) => b.date.getMonth() === now.getMonth() && b.date.getDate() >= now.getDate() && b.id !== next?.id)
       .sort((a, b) => a.date.getDate() - b.date.getDate());
-    return { next, thisMonth, all: bySoonest };
+    // Everyone not already shown above, so each person appears once.
+    const shown = new Set([next?.id, ...thisMonth.map((b) => b.id)]);
+    return { next, thisMonth, rest: bySoonest.filter((b) => !shown.has(b.id)) };
   }, [birthdays]);
 
   // Filtered birthdays based on search
@@ -277,10 +279,10 @@ const Birthdays = () => {
           </span>
         </div>
         <div className="flex flex-shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          <Button size="icon" variant="ghost" onClick={() => openEditModal(birthday)} className="h-8 w-8 hover:bg-secondary">
+          <Button size="icon" variant="ghost" onClick={() => openEditModal(birthday)} className="h-8 w-8 hover:bg-secondary" aria-label={`Edit ${birthday.name}`}>
             <Edit className="h-4 w-4" />
           </Button>
-          <Button size="icon" variant="ghost" onClick={() => setDeleteConfirm({ open: true, id: birthday.id })} className="h-8 w-8 text-destructive hover:bg-destructive/10">
+          <Button size="icon" variant="ghost" onClick={() => setDeleteConfirm({ open: true, id: birthday.id })} className="h-8 w-8 text-destructive hover:bg-destructive/10" aria-label={`Delete ${birthday.name}`}>
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
@@ -341,16 +343,19 @@ const Birthdays = () => {
       title="Birthdays"
       icon={Cake}
       subtitle={birthdays.length > 0 ? `${birthdays.length} ${birthdays.length === 1 ? 'birthday' : 'birthdays'} tracked` : undefined}
-      actions={
+      // The page has its own search, so the header's ⌘K icon would be a second magnifier.
+      hideSearch
+      // With nobody saved, the empty state carries the one Add (and there's nothing to search).
+      actions={!loading && birthdays.length === 0 ? undefined : (
         <>
           <div className="w-64">{searchBox}</div>
           <Button variant="gradient" onClick={openAddModal}><Plus className="h-4 w-4 mr-2" />Add Birthday</Button>
         </>
-      }
-      mobileToolbar={searchBox}
-      mobileActions={
+      )}
+      mobileToolbar={!loading && birthdays.length === 0 ? undefined : searchBox}
+      mobileActions={!loading && birthdays.length === 0 ? undefined : (
         <Button variant="gradient" size="icon-sm" onClick={openAddModal} aria-label="Add birthday"><Plus className="h-4 w-4" /></Button>
-      }
+      )}
     >
       <div className="space-y-6">
         {loading ? (
@@ -408,20 +413,22 @@ const Birthdays = () => {
                   </section>
                 )}
 
-                {/* All — sorted by who's soonest */}
+                {/* Everyone else — sorted by who's soonest */}
+                {groups.rest.length > 0 && (
                 <section>
                   <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-                    <CalendarDays className="h-5 w-5 text-muted-foreground" /> All birthdays
+                    <CalendarDays className="h-5 w-5 text-muted-foreground" /> Later
                     <span className="text-sm font-normal text-muted-foreground">· soonest first</span>
                   </h2>
                   <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {groups.all.map(b => (
+                    {groups.rest.map(b => (
                       <StaggerItem key={b.id} hover={false}>
                         <BirthdayCard birthday={b} />
                       </StaggerItem>
                     ))}
                   </Stagger>
                 </section>
+                )}
               </>
             )}
       </div>

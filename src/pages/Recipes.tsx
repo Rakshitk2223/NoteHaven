@@ -360,6 +360,7 @@ const Recipes = () => {
   const pill = filterPill;
 
   const openImport = () => { setImportOpen(true); setImportQuery(''); setImportResults([]); setBrowsed(false); };
+  const cookbookEmpty = !loading && recipes.length === 0;
 
   // Shown in the desktop header and, via mobileToolbar, on phones (audit F-X08).
   const searchBox = (
@@ -374,7 +375,10 @@ const Recipes = () => {
       title="Recipes"
       icon={ChefHat}
       subtitle={recipes.length > 0 ? `${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}` : undefined}
-      actions={
+      // The page has its own search, so the header's ⌘K icon would be a second magnifier.
+      hideSearch
+      // An empty cookbook's empty state carries Import / Write your own; the header stays clear.
+      actions={cookbookEmpty ? undefined : (
         <>
           <div className="w-52">{searchBox}</div>
           <Button
@@ -389,8 +393,8 @@ const Recipes = () => {
           </Button>
           <Button variant="gradient" onClick={openAdd}><Plus className="mr-2 h-4 w-4" /> Add Recipe</Button>
         </>
-      }
-      mobileActions={
+      )}
+      mobileActions={cookbookEmpty ? undefined : (
         <div className="flex items-center gap-2">
           <Button
             variant={pantryOpen ? 'default' : 'outline'}
@@ -405,8 +409,8 @@ const Recipes = () => {
           <Button variant="outline" size="icon-sm" onClick={openImport} aria-label="Import recipes"><Download className="h-4 w-4" /></Button>
           <Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add recipe"><Plus className="h-4 w-4" /></Button>
         </div>
-      }
-      mobileToolbar={searchBox}
+      )}
+      mobileToolbar={cookbookEmpty ? undefined : searchBox}
     >
       <div className="space-y-5">
         {/* Cook with what I have */}
@@ -460,12 +464,11 @@ const Recipes = () => {
           <div className="py-16 text-center">
             <p className="mb-4 text-sm text-muted-foreground">
               {pantryActive
-                ? 'No recipes use any of those ingredients — try adding a few more, or clear the chips.'
+                ? 'No recipes use any of those ingredients. Add a few more, or clear them above.'
                 : 'No recipes match these filters.'}
             </p>
-            {pantryActive ? (
-              <Button variant="outline" onClick={() => setPantry([])}>Clear ingredients</Button>
-            ) : (
+            {/* The pantry panel's own Clear sits right above; no second one here. */}
+            {!pantryActive && (
               <Button
                 variant="outline"
                 onClick={() => { setSearch(''); setFolderFilter('all'); setCatFilter('all'); }}

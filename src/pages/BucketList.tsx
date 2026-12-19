@@ -17,7 +17,7 @@ import { filterPill } from '@/components/ui/filter-pill';
 import { cn } from '@/lib/utils';
 import { formatDateForDisplay } from '@/lib/date-utils';
 import {
-  Compass, Plus, Pencil, Trash2, Check, RotateCcw, Wand2, Calendar, Sparkles, Search,
+  Compass, Plus, Trash2, Check, RotateCcw, Wand2, Calendar, Sparkles, Search,
 } from 'lucide-react';
 import {
   fetchBucketItems, createBucketItem, updateBucketItem, deleteBucketItem,
@@ -126,12 +126,6 @@ function BucketCard({
             className="grid h-8 w-8 place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-success hover:text-success-foreground"
           >
             {achieved ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
-          </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); onOpen(); }}
-            title="Edit" className="grid h-8 w-8 place-items-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-primary"
-          >
-            <Pencil className="h-4 w-4" />
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
@@ -290,19 +284,24 @@ const BucketList = () => {
     </div>
   );
 
+  const listEmpty = !loading && total === 0;
+
   return (
     <PageShell
       title="Bucket List"
       icon={Compass}
       subtitle={total > 0 ? `${achievedCount} of ${total} lived` : undefined}
-      actions={
+      // The page has its own search, so the header's ⌘K icon would be a second magnifier.
+      hideSearch
+      // An empty list's empty state carries the one Add (and there's nothing to search).
+      actions={listEmpty ? undefined : (
         <>
           <div className="w-56">{searchBox}</div>
           <Button variant="gradient" onClick={openAdd}><Plus className="mr-2 h-4 w-4" />Add Dream</Button>
         </>
-      }
-      mobileToolbar={searchBox}
-      mobileActions={<Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add dream"><Plus className="h-4 w-4" /></Button>}
+      )}
+      mobileToolbar={listEmpty ? undefined : searchBox}
+      mobileActions={listEmpty ? undefined : <Button variant="gradient" size="icon-sm" onClick={openAdd} aria-label="Add dream"><Plus className="h-4 w-4" /></Button>}
     >
       <div className="space-y-6">
         {/* Progress hero */}

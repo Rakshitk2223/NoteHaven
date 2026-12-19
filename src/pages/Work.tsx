@@ -345,22 +345,27 @@ const Work = () => {
     ? `${stats.hoursThisMonth >= stats.hoursPrevMonth ? 'up' : 'down'} from ${stats.hoursPrevMonth} last month`
     : undefined;
 
+  const logEmpty = !loading && !missingTable && stats.count === 0 && activeTab === 'projects';
+
   return (
     <PageShell
       title="Work"
       icon={Briefcase}
       maxWidth="7xl"
       subtitle="Projects you've delivered and the people you delivered them for"
-      actions={
+      // The Projects tab has its own search, so the header's ⌘K icon would be a second magnifier.
+      hideSearch
+      // With no projects the Projects tab's empty state carries the one Add.
+      actions={logEmpty ? undefined : (
         <Button variant="gradient" onClick={openAdd} disabled={missingTable}>
           <Plus className="mr-2 h-4 w-4" />New project
         </Button>
-      }
-      mobileActions={
+      )}
+      mobileActions={logEmpty ? undefined : (
         <Button variant="gradient" size="icon-sm" onClick={openAdd} disabled={missingTable} aria-label="New project">
           <Plus className="h-4 w-4" />
         </Button>
-      }
+      )}
     >
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="mb-6 inline-flex h-auto gap-1 rounded-lg bg-muted p-1">

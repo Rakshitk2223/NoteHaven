@@ -10,7 +10,6 @@ interface MediaItem {
 
 interface MediaWidgetProps extends WidgetProps {
   media: MediaItem[];
-  onViewAll: () => void;
   onMediaClick: (mediaId: number) => void;
 }
 
@@ -18,7 +17,6 @@ export function MediaWidget({
   widget,
   media,
   isLoading,
-  onViewAll,
   onMediaClick
 }: MediaWidgetProps) {
   return (
@@ -27,7 +25,6 @@ export function MediaWidget({
       isLoading={isLoading}
       isEmpty={media.length === 0}
       empty={{ icon: Play, title: 'Nothing in progress' }}
-      viewAll={{ onClick: onViewAll }}
     >
       <ul className="-mx-2 space-y-1">
         {media.slice(0, 5).map((item) => (

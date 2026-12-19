@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
+import { filterPill } from '@/components/ui/filter-pill';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { PageShell } from '@/components/PageShell';
@@ -99,7 +100,8 @@ const MoneyLedger = () => {
   useEffect(() => { writeSession(MONTH_KEY, String(selectedMonth)); }, [selectedMonth]);
   useEffect(() => { writeSession(YEAR_KEY, String(selectedYear)); }, [selectedYear]);
   // Lists the entries behind the "Unassigned + subs" tile, which belong to no account.
-  const [unassignedOnly, setUnassignedOnly] = useState(false);
+  // Tapping a balance tile lists only that account's entries; 'none' = no account + subscriptions.
+  const [accountFilter, setAccountFilter] = useState<number | 'none' | null>(null);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -179,18 +181,21 @@ const MoneyLedger = () => {
     const q = searchTerm.trim().toLowerCase();
     const entryRows: Row[] = monthEntries
       .filter((e) => filterType === 'all' || e.type === filterType)
-      .filter((e) => !unassignedOnly || (e.account_id == null && e.to_account_id == null))
+      .filter((e) => accountFilter === null
+        || (accountFilter === 'none'
+          ? e.account_id == null && e.to_account_id == null
+          : e.account_id === accountFilter || e.to_account_id === accountFilter))
       .filter((e) => !q || (e.description || '').toLowerCase().includes(q) || (e.category?.name || '').toLowerCase().includes(q))
       .map((e) => ({ kind: 'entry', date: e.transaction_date, entry: e }));
-    // Subscription charges belong to no account by definition, so they stay
-    // visible while filtering for unassigned.
-    const subRows: Row[] = filterType === 'income'
+    // Subscription charges belong to no account by definition: they stay with
+    // "No account" and leave when a real account is picked.
+    const subRows: Row[] = filterType === 'income' || typeof accountFilter === 'number'
       ? []
       : monthSubs
           .filter((c) => !q || c.name.toLowerCase().includes(q))
           .map((c) => ({ kind: 'sub', date: c.date, charge: c }));
     return [...entryRows, ...subRows].sort((a, b) => b.date.localeCompare(a.date));
-  }, [monthEntries, monthSubs, filterType, unassignedOnly, searchTerm]);
+  }, [monthEntries, monthSubs, filterType, accountFilter, searchTerm]);
 
   // Rows grouped by day, newest first.
   const days = useMemo(() => {
@@ -203,8 +208,11 @@ const MoneyLedger = () => {
     return out;
   }, [rows]);
 
-  const filtering = !!searchTerm.trim() || filterType !== 'all' || unassignedOnly;
-  const clearFilters = () => { setSearchTerm(''); setFilterType('all'); setUnassignedOnly(false); };
+  const filtering = !!searchTerm.trim() || filterType !== 'all' || accountFilter !== null;
+  const clearFilters = () => { setSearchTerm(''); setFilterType('all'); setAccountFilter(null); };
+  const toggleAccount = (id: number | 'none') => setAccountFilter((cur) => (cur === id ? null : id));
+  const filterLabel = accountFilter === 'none' ? 'No account'
+    : accountFilter === null ? '' : accounts.find((a) => a.id === accountFilter)?.name ?? 'Account';
 
   // ---- month ----
   const now = new Date();
@@ -432,13 +440,18 @@ const MoneyLedger = () => {
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border pt-4 sm:grid-cols-3 lg:grid-cols-5">
               {accountBalances.map(({ account, balance }) => {
                 const Icon = KIND_ICON[(account.kind as AccountKind)] || Landmark;
+                const on = accountFilter === account.id;
                 return (
                   <button
                     key={account.id}
                     type="button"
-                    onClick={() => setAccountsOpen(true)}
-                    className="rounded-md bg-secondary p-3 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label={`${account.name}, ${formatCurrency(balance)}. Manage accounts`}
+                    onClick={() => toggleAccount(account.id)}
+                    aria-pressed={on}
+                    className={cn(
+                      'rounded-md p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      on ? 'bg-primary/10 ring-1 ring-primary' : 'bg-secondary hover:bg-secondary/60',
+                    )}
+                    aria-label={`${account.name}, ${formatCurrency(balance)}. ${on ? 'Show all transactions' : 'Show only this account'}`}
                   >
                     <span className="flex items-center gap-2 text-caption text-muted-foreground">
                       {/* His own account colour, stored with the account. */}
@@ -454,11 +467,11 @@ const MoneyLedger = () => {
               {Math.abs(otherBalance) >= 0.01 && (
                 <button
                   type="button"
-                  onClick={() => setUnassignedOnly((v) => !v)}
-                  aria-pressed={unassignedOnly}
+                  onClick={() => toggleAccount('none')}
+                  aria-pressed={accountFilter === 'none'}
                   className={cn(
                     'rounded-md p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    unassignedOnly ? 'bg-primary/10 ring-1 ring-primary' : 'bg-secondary hover:bg-secondary/60',
+                    accountFilter === 'none' ? 'bg-primary/10 ring-1 ring-primary' : 'bg-secondary hover:bg-secondary/60',
                   )}
                 >
                   <span className="flex items-center gap-2 text-caption text-muted-foreground">
@@ -467,7 +480,6 @@ const MoneyLedger = () => {
                   <span className={cn('mt-1 block truncate font-semibold tabular-nums', otherBalance < 0 ? 'text-destructive' : 'text-foreground')}>
                     {formatCurrency(otherBalance)}
                   </span>
-                  <span className="block text-caption text-muted-foreground">{unassignedOnly ? 'Listed below' : 'Show these'}</span>
                 </button>
               )}
             </div>
@@ -524,13 +536,13 @@ const MoneyLedger = () => {
                 options={[{ value: 'all', label: 'All' }, { value: 'income', label: 'Income' }, { value: 'expense', label: 'Spent' }]}
               />
             </div>
-            {unassignedOnly && (
+            {accountFilter !== null && (
               <button
                 type="button"
-                onClick={() => setUnassignedOnly(false)}
-                className="inline-flex h-8 items-center gap-2 rounded-sm border border-primary/30 bg-primary/15 px-3 text-caption text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setAccountFilter(null)}
+                className={filterPill(true)}
               >
-                No account only <X className="h-3 w-3" aria-hidden /><span className="sr-only">Clear</span>
+                {filterLabel} only <X className="h-3 w-3" aria-hidden /><span className="sr-only">Clear</span>
               </button>
             )}
           </header>

@@ -93,7 +93,6 @@ export function TodayWidget({ widget, isLoading, loadError, onRetry, events, tas
       loadError={loadError}
       onRetry={onRetry}
       empty={{ icon: Sun, title: 'Nothing due today' }}
-      viewAll={{ onClick: () => onNavigate('/calendar'), label: 'Calendar' }}
     >
       <p className="mb-2 text-caption text-muted-foreground">
         {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}

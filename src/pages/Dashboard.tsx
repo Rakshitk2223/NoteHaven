@@ -150,6 +150,9 @@ const ALL_CLEAR: Record<string, { text: string; to: string }> = {
   ledger: { text: 'No money in or out this month', to: '/ledger' },
 };
 
+/** Pages the Launcher's quiet links already open (Vault, Tasks, Calendar, Money). */
+const QUIET_LINK_ROUTES = new Set(['/vault', '/tasks', '/calendar', '/ledger']);
+
 
 /** Union of two task lists by id, first list wins (keeps due-date order first). */
 const mergeTasks = (first: Task[], second: Task[]): Task[] => {
@@ -839,7 +842,6 @@ const Dashboard = () => {
             loadError={tasksFailed}
             onRetry={() => void fetchDashboardData()}
             onTaskComplete={handleTaskComplete}
-            onViewAll={() => navigate('/tasks')}
             onTaskClick={(id) => navigate(`/tasks?task=${id}`)}
           />
         );
@@ -860,7 +862,6 @@ const Dashboard = () => {
           <MediaWidget
             {...commonProps}
             media={media}
-            onViewAll={() => navigate('/media')}
             onMediaClick={(id) => navigate(`/media${id ? `?media=${id}` : ''}`)}
           />
         );
@@ -944,7 +945,6 @@ const Dashboard = () => {
             // dateToYMD, not toISOString: local midnight in IST is the previous
             // day in UTC, so every date link used to land a day early.
             onDateClick={(date) => navigate(`/calendar?date=${dateToYMD(date)}`)}
-            onViewFull={() => navigate('/calendar')}
           />
         );
 
@@ -953,7 +953,6 @@ const Dashboard = () => {
           <LedgerWidget
             {...commonProps}
             data={ledgerData || undefined}
-            onViewAll={() => navigate('/ledger')}
           />
         );
 
@@ -1154,13 +1153,18 @@ const Dashboard = () => {
               return (
                 <span key={w.id} className="flex items-center gap-2">
                   {i > 0 && <span aria-hidden>·</span>}
-                  <button
-                    type="button"
-                    onClick={() => navigate(clear.to)}
-                    className="inline-flex h-10 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8"
-                  >
-                    {clear.text}
-                  </button>
+                  {/* The quiet links above already go to these pages: plain text, no echo. */}
+                  {QUIET_LINK_ROUTES.has(clear.to) ? (
+                    <span className="inline-flex h-10 items-center md:h-8">{clear.text}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigate(clear.to)}
+                      className="inline-flex h-10 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8"
+                    >
+                      {clear.text}
+                    </button>
+                  )}
                 </span>
               );
             })}

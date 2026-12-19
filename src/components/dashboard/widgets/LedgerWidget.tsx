@@ -14,14 +14,12 @@ interface LedgerSummaryData {
 
 interface LedgerWidgetProps extends WidgetProps {
   data?: LedgerSummaryData;
-  onViewAll: () => void;
 }
 
 export function LedgerWidget({
   widget,
   data,
   isLoading,
-  onViewAll
 }: LedgerWidgetProps) {
   const isEmpty = !data || (data.income === 0 && data.expenses === 0);
 
@@ -36,7 +34,6 @@ export function LedgerWidget({
       isLoading={isLoading}
       isEmpty={isEmpty}
       empty={{ icon: Wallet, title: 'No money in or out this month' }}
-      viewAll={{ onClick: onViewAll }}
     >
       {data && (
         <>
