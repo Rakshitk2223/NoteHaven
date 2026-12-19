@@ -195,11 +195,11 @@ export function ShowParts({ item, parts, complete, busy, onStep, onSet, onUsePos
           {mine && mine.kind !== 'season' ? mine.label : `S${item.current_season ?? 1}`}{ep > 0 ? ` · E${ep}` : isPlanTo(item.status) ? ' · not started' : ''}
         </button>
         {atEnd && next ? (
-          <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" disabled={busy || !!working} onClick={() => void moveTo(next, 1)}>
+          <Button type="button" className="h-14 flex-1 rounded-2xl text-base" disabled={busy || !!working} onClick={() => void moveTo(next, 1)}>
             {working === next.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Play className="h-4 w-4" aria-hidden="true" /> Start {next.label}</>}
           </Button>
         ) : (
-          <Button type="button" variant="gradient" className="h-14 flex-1 rounded-2xl text-base" onClick={() => onStep(item, 1)}>
+          <Button type="button" className="h-14 flex-1 rounded-2xl text-base" onClick={() => onStep(item, 1)}>
             +1 · Episode {ep + 1}
           </Button>
         )}

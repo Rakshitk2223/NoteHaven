@@ -118,7 +118,7 @@ export function HistoryView({ onOpen }: { onOpen: (mediaId: number) => void }) {
                         {r.kind === 'undo' && <RotateCcw className="h-3 w-3" aria-label="Undone" />}
                         <span className="tabular-nums">{r.fromText} → {r.toText}</span>
                         {originLabel(r.origin) && (
-                          <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">{originLabel(r.origin)}</span>
+                          <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium text-foreground/80">{originLabel(r.origin)}</span>
                         )}
                         <span aria-hidden="true">·</span>
                         <time dateTime={r.created_at}>{formatDistanceToNowStrict(new Date(r.created_at), { addSuffix: true })}</time>

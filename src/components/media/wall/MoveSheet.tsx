@@ -130,7 +130,7 @@ export function MoveSheet({ library, onClose }: { library: MediaItem[]; onClose:
           </div>
         )}
         {groups.length > 0 && (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy || !picked.length || !gate.backedUp} onClick={() => void move()}>
+          <Button type="button" className="h-12 w-full text-base" disabled={busy || !picked.length || !gate.backedUp} onClick={() => void move()}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : `Move ${picked.length} title${picked.length === 1 ? '' : 's'}`}
           </Button>
         )}

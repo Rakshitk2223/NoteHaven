@@ -202,22 +202,22 @@ export function CheckLinksSheet({ open, onOpenChange, rows, sourceMeta, judge, i
                       <span className="relative block aspect-[2/3] w-full overflow-hidden rounded-lg bg-card ring-1 ring-border">
                         <CoverArt src={c.row.cover_image} title={c.row.title} initials={1} lazy letterClassName="text-4xl" />
                         {reason && (
-                          <span className="absolute inset-x-1 top-1 flex items-start gap-1 rounded-md bg-warning px-1.5 py-1 text-[10px] font-bold leading-tight text-background">
+                          <span className="absolute inset-x-1 top-1 flex items-start gap-1 rounded-md bg-warning px-1.5 py-1 text-xs font-bold leading-tight text-background">
                             <TriangleAlert className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
                             <span className="line-clamp-2">{reason}</span>
                           </span>
                         )}
                         {c.kept && (
-                          <span className="absolute left-1 top-1 flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-1 text-[10px] font-semibold text-foreground">
+                          <span className="absolute left-1 top-1 flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-1 text-xs font-semibold text-foreground">
                             <Check className="h-3 w-3 text-success" aria-hidden="true" /> Kept
                           </span>
                         )}
                       </span>
                       <span className="line-clamp-2 text-xs font-bold leading-snug text-foreground">{c.row.title}</span>
-                      <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                      <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">
                         linked: {c.meta?.title ?? 'unknown work'}
                       </span>
-                      {facts && <span className="truncate text-[10px] text-muted-foreground/80">{facts}</span>}
+                      {facts && <span className="truncate text-xs text-muted-foreground/80">{facts}</span>}
                     </button>
                   </li>
                 );

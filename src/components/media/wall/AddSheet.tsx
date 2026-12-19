@@ -187,7 +187,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
               {/* What he's getting: a show's seasons / episodes / films from its parts; else what the source counts. */}
               {showFacts(parseParts(c.parts), c.partsTotal) ?? (c.chapters ? plural(c.chapters, 'chapter') : c.latest_chapter ? `Latest ch ${c.latest_chapter}` : c.episodes ? plural(c.episodes, 'episode') : '')}
             </p>
-            <p className="truncate text-[11px] text-faint">{SOURCE_LABEL[c.source]}{c.alsoOn?.length ? ` · also on ${c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}` : ''}</p>
+            <p className="truncate text-xs text-faint">{SOURCE_LABEL[c.source]}{c.alsoOn?.length ? ` · also on ${c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}` : ''}</p>
             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list{inListType(c.inLibraryId) ? ` · ${inListType(c.inLibraryId)}` : ''}</p>}
             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
             {(c.parts?.length ?? 0) >= 2 && (
@@ -211,9 +211,9 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
                 <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-card">
                   <CoverArt src={p.cover} title={p.title} initials={1} letterClassName="text-base" lazy />
                 </div>
-                <span className="text-[11px] font-bold text-foreground">{/movie/i.test(p.format ?? '') ? 'Film' : /special|ova/i.test(p.format ?? '') ? 'Special' : `S${i + 1}`}</span>
-                <span className="line-clamp-2 text-[11px] text-muted-foreground">{p.title}</span>
-                {p.episodes != null && <span className="text-[11px] text-faint">{plural(p.episodes, 'ep')}</span>}
+                <span className="text-xs font-bold text-foreground">{/movie/i.test(p.format ?? '') ? 'Film' : /special|ova/i.test(p.format ?? '') ? 'Special' : `S${i + 1}`}</span>
+                <span className="line-clamp-2 text-xs text-muted-foreground">{p.title}</span>
+                {p.episodes != null && <span className="text-xs text-faint">{plural(p.episodes, 'ep')}</span>}
               </div>
             ))}
           </div>

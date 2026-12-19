@@ -66,7 +66,7 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
             {p.kind === 'parsing' ? (
               <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> {STAGE[p.stage ?? ''] ?? 'Reading the backup…'}</p>
             ) : (
-              <Button type="button" variant="gradient" className="h-12 w-full text-base" onClick={() => file.current?.click()}>
+              <Button type="button" className="h-12 w-full text-base" onClick={() => file.current?.click()}>
                 <FileUp className="h-4 w-4" aria-hidden="true" /> Choose the backup
               </Button>
             )}
@@ -115,7 +115,7 @@ export function ImportSheet({ open, onClose }: { open: boolean; onClose: () => v
                 );
               })}
             </ul>
-            <Button type="button" variant="gradient" className="h-12 w-full text-base" onClick={imp.confirmRules}>
+            <Button type="button" className="h-12 w-full text-base" onClick={imp.confirmRules}>
               <Check className="h-4 w-4" aria-hidden="true" /> {p.all ? 'Save' : 'Looks right, continue'}
             </Button>
           </>
@@ -184,7 +184,7 @@ function NewTitle({ l, onCategory, onLink, onSkip, onSameAs }: {
           <SelectTrigger aria-label={`Category for ${l.title}`} className="h-9 w-auto min-w-32 rounded-lg text-xs"><SelectValue /></SelectTrigger>
           <SelectContent>{shelfCategories().map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
         </Select>
-        <span className="text-[11px] text-faint">{FROM[l.categoryFrom]}{l.chapter != null ? ` · at ch ${l.chapter}` : ''}</span>
+        <span className="text-xs text-faint">{FROM[l.categoryFrom]}{l.chapter != null ? ` · at ch ${l.chapter}` : ''}</span>
       </div>
     </div>
   );
@@ -242,7 +242,7 @@ function Preview({ summary, extra, busy, blocked, onApply, onRules, onPick, onNe
       {blocked === 'needs-confirm' && <p role="alert" className="text-sm text-warning">This adds more than {BIG_ADD_CONFIRM} new titles. Check the shelf rules, or import anyway.</p>}
       <div className="flex gap-2">
         <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={onRules}>Shelf rules</Button>
-        <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={busy || summary.nothingToDo || !!matching}
+        <Button type="button" className="h-12 flex-1 text-base" disabled={busy || summary.nothingToDo || !!matching}
           onClick={() => onApply(blocked === 'needs-confirm')}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : matching ? 'Finding matches…' : blocked === 'needs-confirm' ? 'Import anyway' : 'Import'}
         </Button>
@@ -297,7 +297,7 @@ function Done({ summary, outcome, undone, undoError, undoing, onUndo, onDone }: 
         <Button type="button" variant="outline" className="h-12 flex-1" disabled={!!undone || undoing} onClick={onUndo}>
           {undoing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Undo2 className="h-4 w-4" aria-hidden="true" />} {undoing ? 'Undoing…' : 'Undo import'}
         </Button>
-        <Button type="button" variant="gradient" className="h-12 flex-1 text-base" onClick={onDone}>Done</Button>
+        <Button type="button" className="h-12 flex-1 text-base" onClick={onDone}>Done</Button>
       </div>
     </>
   );

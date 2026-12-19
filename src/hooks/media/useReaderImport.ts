@@ -29,7 +29,7 @@ import { applyWeekly, undoWeekly, type WeeklyOutcome } from '@/components/media/
 import { matchNewTitles, type FullMatch } from '@/components/media/import/match-new';
 
 /** Every query an import can change. */
-const TOUCHED = ['mediaItems', 'mediaRails', 'groupCounts', 'mediaTitleIndex', 'mediaHistory', 'mediaBulkLatest', 'mediaWall'];
+const TOUCHED = ['mediaWall', 'dashboardMediaDoor', 'mediaHistory', 'mediaBulkLatest'];
 
 export type ReaderImportPhase =
   | { kind: 'idle' }

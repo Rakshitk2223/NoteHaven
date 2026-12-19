@@ -185,7 +185,7 @@ export default function LinkQueue({ open, onOpenChange, run, phone, picks, onPic
               </Button>
             )}
             {picked.length > 0 && (
-              <Button variant="gradient" className="h-11" disabled={!gate.backedUp || linking} onClick={linkPicks}>
+              <Button className="h-11" disabled={!gate.backedUp || linking} onClick={linkPicks}>
                 {linking ? busyLabel : `Link ${picked.length.toLocaleString()} picked`}
               </Button>
             )}

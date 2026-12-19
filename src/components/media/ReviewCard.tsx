@@ -71,9 +71,9 @@ export function ReviewCard({ title, subtitle, cover, candidates, picked, onPick,
                 <CoverArt src={c.cover ?? null} title={c.title} initials={1} lazy letterClassName="text-lg" />
               </span>
               <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground">{c.title}</span>
-              {c.alt && <span className="line-clamp-2 text-[11px] text-muted-foreground">{c.alt}</span>}
-              {c.line && <span className="line-clamp-1 text-[11px] font-medium text-foreground/80">{c.line}</span>}
-              {c.disabledReason && <span className="line-clamp-2 text-[11px] font-medium text-warning">{c.disabledReason}</span>}
+              {c.alt && <span className="line-clamp-2 text-xs text-muted-foreground">{c.alt}</span>}
+              {c.line && <span className="line-clamp-1 text-xs font-medium text-foreground/80">{c.line}</span>}
+              {c.disabledReason && <span className="line-clamp-2 text-xs font-medium text-warning">{c.disabledReason}</span>}
             </button>
             {onInspect && (
               <button type="button" onClick={() => onInspect(c.key)} aria-label={`Compare ${c.title}`}

@@ -23,7 +23,7 @@ const PROBLEM: Record<WrongCover['problem'], string> = {
 };
 
 // Every query a cover change can affect.
-const TOUCHED = ['mediaItems', 'mediaRails', 'mediaWrongCovers', 'mediaBulkLatest', 'mediaUpdates'];
+const TOUCHED = ['mediaWall', 'dashboardMediaDoor', 'mediaWrongCovers', 'mediaBulkLatest'];
 
 /**
  * "Wrong covers · N": covers that are the wrong kind of art, won't load, or are
@@ -208,7 +208,7 @@ export default function WrongCovers({ open, onOpenChange, phone, onChangeCover }
                   {gate.exporting ? 'Exporting…' : 'Back up now'}
                 </Button>
               )}
-              <Button variant="gradient" className="h-11" disabled={!!busy || !gate.backedUp} onClick={() => void fixAll()}>
+              <Button className="h-11" disabled={!!busy || !gate.backedUp} onClick={() => void fixAll()}>
                 {busy === 'all' && progress ? `Fixing ${progress.done.toLocaleString()}/${progress.total.toLocaleString()}…` : `Fix all ${fixable.length.toLocaleString()}`}
               </Button>
             </div>

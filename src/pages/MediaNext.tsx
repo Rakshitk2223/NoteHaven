@@ -432,7 +432,7 @@ export default function MediaNext() {
     </Button>
   );
   const addBtn = (
-    <Button type="button" variant="gradient" className="h-11 rounded-xl px-3.5" onClick={() => setAddOpen(true)}>
+    <Button type="button" className="h-11 rounded-xl px-3.5" onClick={() => setAddOpen(true)}>
       <Plus className="h-4 w-4" aria-hidden="true" /> Add
     </Button>
   );
@@ -578,7 +578,7 @@ export default function MediaNext() {
               )}
             </div>
             <Select value={filter.status} onValueChange={(v) => set('status', v as WallStatus)}>
-              <SelectTrigger aria-label="Status" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-[13px]"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Status" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-label"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {WALL_STATUSES.map((s) => (
                   <SelectItem key={s.id} value={s.id}>{s.label} {loaded && <span className="text-faint">{statusCount[s.id]}</span>}</SelectItem>
@@ -586,7 +586,7 @@ export default function MediaNext() {
               </SelectContent>
             </Select>
             <Select value={filter.sort} onValueChange={(v) => set('sort', v as WallSort)}>
-              <SelectTrigger aria-label="Sort" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-[13px]"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Sort" className="h-10 w-auto gap-2 rounded-full border-border bg-secondary px-3 text-label"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {WALL_SORTS.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
               </SelectContent>
@@ -600,7 +600,7 @@ export default function MediaNext() {
                 return (
                   <button key={c.name} type="button" role="radio" aria-checked={on} onClick={() => set('category', c.name)}
                     className={cn(
-                      'flex h-10 shrink-0 items-center gap-[7px] rounded-full border px-3.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'flex h-10 shrink-0 items-center gap-[7px] rounded-full border px-3.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       on ? 'border-primary/60 bg-primary/20 font-semibold text-foreground' : 'border-border bg-secondary font-medium text-muted-foreground hover:text-foreground',
                       c.own && loaded && c.count === 0 && !on && 'opacity-60 hover:opacity-100', // his empty category: dim, still reachable (Edit / Delete in ⋯)
                     )}>
@@ -612,7 +612,7 @@ export default function MediaNext() {
               })}
             </div>
             <button type="button" onClick={() => setCategoryEdit('new')}
-              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-strong px-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-strong px-3.5 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Category
             </button>
           </div>

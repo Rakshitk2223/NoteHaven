@@ -140,7 +140,7 @@ export default function ChangeCover({ item, onOpenChange, onChanged }: {
                     {saving === o.url && <span className="absolute inset-0 grid place-items-center bg-background/60"><Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden="true" /></span>}
                   </span>
                   <span className="truncate text-xs font-medium text-foreground">{label(o)}</span>
-                  {note && <span className={cn('truncate text-[11px]', bad ? 'text-warning' : 'text-muted-foreground')}>{note}</span>}
+                  {note && <span className={cn('truncate text-xs', bad ? 'text-warning' : 'text-muted-foreground')}>{note}</span>}
                 </button>
               );
             })}

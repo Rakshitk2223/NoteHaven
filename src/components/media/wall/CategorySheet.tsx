@@ -184,7 +184,7 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated, 
                 <Trash2 className="h-4 w-4" aria-hidden="true" /> Delete
               </Button>
             )}
-            <Button type="submit" variant="gradient" className="h-12 flex-1 text-base" disabled={busy || !!problem || !name.trim()}>
+            <Button type="submit" className="h-12 flex-1 text-base" disabled={busy || !!problem || !name.trim()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : editing ? 'Save name' : <><Plus className="h-4 w-4" aria-hidden="true" /> Create category</>}
             </Button>
           </div>

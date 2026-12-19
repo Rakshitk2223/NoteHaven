@@ -129,7 +129,7 @@ export function EditDetailsSheet({ item, onClose }: { item: MediaItem; onClose: 
           </div>
           <div className="flex gap-2 pt-1">
             <Button type="button" variant="outline" className="h-12 flex-1" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button type="submit" variant="gradient" className="h-12 flex-1 text-base" disabled={saving || !dirty}>
+            <Button type="submit" className="h-12 flex-1 text-base" disabled={saving || !dirty}>
               {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} Save
             </Button>
           </div>

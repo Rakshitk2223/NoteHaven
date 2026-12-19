@@ -114,7 +114,7 @@ export default function AutoMatched({ open, onOpenChange, run, phone }: {
                 {gate.exporting ? 'Backing up…' : 'Back up now'}
               </Button>
             )}
-            <Button variant="gradient" className="h-11" disabled={!gate.backedUp || busy || chosen.length === 0}
+            <Button className="h-11" disabled={!gate.backedUp || busy || chosen.length === 0}
               onClick={() => void approve(chosen.map(({ row, proposal }) => ({
                 mediaId: row.id, candidate: proposal.candidates[0], expect: { title: row.title, type: row.type }, keepCover: keepCover.has(row.id),
               }))).then((ok) => { if (ok) onOpenChange(false); })}>

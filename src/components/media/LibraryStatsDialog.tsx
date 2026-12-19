@@ -52,12 +52,12 @@ function Stat({ label, value, sub, icon: Icon }: {
 }) {
   return (
     <div className="aurora-card p-4">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+      <div className="flex items-center gap-2 text-caption text-muted-foreground">
         <Icon className="h-3.5 w-3.5" />
         {label}
       </div>
-      <p className="mt-1.5 text-2xl font-extrabold tabular-nums gradient-text">{value}</p>
-      {sub && <p className="mt-0.5 text-[11px] text-muted-foreground">{sub}</p>}
+      <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{value}</p>
+      {sub && <p className="mt-1 text-caption text-muted-foreground">{sub}</p>}
     </div>
   );
 }
@@ -105,7 +105,7 @@ export function LibraryStatsDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle className="gradient-text text-xl">Your library</DialogTitle>
+            <DialogTitle className="text-h2">Your library</DialogTitle>
             <DialogDescription>{isError ? 'Couldn’t load your library.' : 'Counting every title…'}</DialogDescription>
           </DialogHeader>
           {isError ? (
@@ -133,7 +133,7 @@ export function LibraryStatsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle className="gradient-text text-xl">Your library</DialogTitle>
+          <DialogTitle className="text-h2">Your library</DialogTitle>
           <DialogDescription>
             {stats.total.toLocaleString()} titles · {metaPct}% enriched with metadata
           </DialogDescription>
@@ -243,7 +243,7 @@ export function LibraryStatsDialog({
                         title={`${n} rated ${i + 1}`}
                       />
                     </div>
-                    <span className="text-[10px] tabular-nums text-muted-foreground">{i + 1}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                   </div>
                 ))}
               </div>
@@ -296,14 +296,14 @@ export function LibraryStatsDialog({
                               key={d.id}
                               type="button"
                               onClick={() => { onOpenChange(false); onOpenItem(d.id); }}
-                              className="rounded border border-border/60 px-1.5 py-0.5 text-[11px] text-foreground transition-colors hover:border-destructive/50"
+                              className="rounded border border-border/60 px-1.5 py-0.5 text-xs text-foreground transition-colors hover:border-destructive/50"
                             >
                               {d.title}
                             </button>
                           ))}
                         </div>
                       ))}
-                      {duplicates.length > 6 && <p className="text-[11px]">…and {duplicates.length - 6} more</p>}
+                      {duplicates.length > 6 && <p className="text-xs">…and {duplicates.length - 6} more</p>}
                     </div>
                   </div>
                 )}

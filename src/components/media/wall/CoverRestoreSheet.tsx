@@ -119,13 +119,13 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
                       <span className="relative h-16 w-11 overflow-hidden rounded bg-muted ring-1 ring-primary/60">
                         <CoverArt src={c.old} title={c.title} initials={1} lazy letterClassName="text-sm" />
                       </span>
-                      <span className="text-[10px] font-medium text-foreground">Was</span>
+                      <span className="text-xs font-medium text-foreground">Was</span>
                     </span>
                     <span className="flex flex-shrink-0 flex-col items-center gap-0.5 self-end">
                       <span className="relative h-12 w-8 overflow-hidden rounded bg-muted opacity-70 ring-1 ring-border">
                         <CoverArt src={c.current} title={c.title} initials={1} lazy letterClassName="text-xs" />
                       </span>
-                      <span className="text-[10px] text-muted-foreground">Now</span>
+                      <span className="text-xs text-muted-foreground">Now</span>
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-foreground">{c.title}</span>
@@ -185,7 +185,7 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
           <div className="flex gap-2">
             <Button type="button" variant="outline" className="h-12 flex-1" onClick={onClose}>Done</Button>
             {!scan.isFetching && cands.length > 0 && (
-              <Button type="button" variant="gradient" className="h-12 flex-1" disabled={!gate.backedUp} onClick={() => void start()}>
+              <Button type="button" className="h-12 flex-1" disabled={!gate.backedUp} onClick={() => void start()}>
                 <History className="h-4 w-4" aria-hidden="true" /> Restore the rest ({cands.length.toLocaleString()})
               </Button>
             )}
@@ -198,7 +198,7 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
                 Try 5 first
               </Button>
             )}
-            <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={!gate.backedUp} onClick={() => void start()}>
+            <Button type="button" className="h-12 flex-1 text-base" disabled={!gate.backedUp} onClick={() => void start()}>
               <History className="h-4 w-4" aria-hidden="true" /> {skip.size ? `Restore ${plural(chosen.length, 'cover')}` : `Restore all ${chosen.length.toLocaleString()}`}
             </Button>
           </div>

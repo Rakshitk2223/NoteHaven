@@ -419,15 +419,15 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
         {canMarkWatched(item) ? (
           // A film: one button. Completed, with Undo (the status toast).
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" onClick={() => setStatus('Completed')}>
+          <Button type="button" className="h-12 w-full text-base" onClick={() => setStatus('Completed')}>
             <Check className="h-4 w-4" aria-hidden="true" /> Watched
           </Button>
         ) : hasParts || partsPending ? null : actions.startSeason ? (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch, { reopen: true })}>
+          <Button type="button" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch, { reopen: true })}>
             <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
           </Button>
         ) : actions.caughtUp ? (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch, { reopen: true })}>
+          <Button type="button" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch, { reopen: true })}>
             <Check className="h-4 w-4" aria-hidden="true" /> {actions.caughtUp.label}
           </Button>
         ) : null}

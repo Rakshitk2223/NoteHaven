@@ -125,7 +125,7 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
                 Try 5 first
               </Button>
             )}
-            <Button type="button" variant="gradient" className="h-12 flex-1 text-base" disabled={!gate.backedUp} onClick={() => void start()}>
+            <Button type="button" className="h-12 flex-1 text-base" disabled={!gate.backedUp} onClick={() => void start()}>
               <ImageDown className="h-4 w-4" aria-hidden="true" /> {result ? `Move the rest (${result.left.toLocaleString()})` : `Move ${queue.length.toLocaleString()} covers`}
             </Button>
           </div>

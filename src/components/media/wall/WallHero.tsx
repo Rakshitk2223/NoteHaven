@@ -58,7 +58,7 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
               className="truncate text-left text-base font-bold text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:max-w-[560px] lg:whitespace-normal lg:text-5xl lg:font-extrabold lg:leading-[1.05] lg:tracking-tight">
               {item.title}
             </button>
-            <p className="truncate text-[13px] font-medium text-muted-foreground lg:text-base">{whereLine(item)}</p>
+            <p className="truncate text-label font-medium text-muted-foreground lg:text-base">{whereLine(item)}</p>
           </div>
         </div>
         <div className="flex gap-2 lg:items-center">
