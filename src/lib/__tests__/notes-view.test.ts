@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest';
+import { htmlToPlain, wordCountOf, notebooksOf, groupNotes } from '../notes-view';
+
+const NOW = new Date('2026-12-19T12:00:00Z').getTime();
+const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
+const note = (id: number, extra: Partial<{ title: string; content: string; updated_at: string; is_pinned: boolean; tags: { id: number; name: string }[] }> = {}) => ({
+  id, title: `Note ${id}`, content: '', updated_at: daysAgo(1), ...extra,
+});
+
+describe('htmlToPlain', () => {
+  it('strips tags, decodes the common entities and collapses space', () => {
+    expect(htmlToPlain('<p>Fish &amp; chips</p><ul><li>a&nbsp;b</li></ul>')).toBe('Fish & chips a b');
+  });
+  it('drops script and style bodies', () => {
+    expect(htmlToPlain('<style>p{}</style><p>x</p><script>alert(1)</script>')).toBe('x');
+  });
+  it('keeps escaped markup as text', () => {
+    expect(htmlToPlain('<p>&lt;b&gt;</p>')).toBe('<b>');
+  });
+});
+
+describe('wordCountOf', () => {
+  it('counts words across blocks and is 0 for empty', () => {
+    expect(wordCountOf('<p>one two</p><p>three</p>')).toBe(3);
+    expect(wordCountOf('<p></p>')).toBe(0);
+  });
+});
+
+describe('notebooksOf', () => {
+  it('lists tags used on notes, most used first, ties by name', () => {
+    const books = notebooksOf([
+      note(1, { tags: [{ id: 1, name: 'Work' }, { id: 2, name: 'Home' }] }),
+      note(2, { tags: [{ id: 1, name: 'Work' }] }),
+      note(3, { tags: [{ id: 3, name: 'Alpha' }] }),
+    ]);
+    expect(books.map((b) => b.name)).toEqual(['Work', 'Alpha', 'Home']);
+    expect(books[0].count).toBe(2);
+  });
+});
+
+describe('groupNotes', () => {
+  it('groups pinned (and Inbox), this week and earlier, in arrival order, dropping empty groups', () => {
+    const groups = groupNotes([
+      note(1, { title: 'Inbox', updated_at: daysAgo(30) }),
+      note(2, { is_pinned: true }),
+      note(3, { updated_at: daysAgo(2) }),
+      note(4, { updated_at: daysAgo(10) }),
+      note(5, { updated_at: daysAgo(6) }),
+    ], undefined, NOW);
+    expect(groups.map((g) => [g.key, g.notes.map((n) => n.id)])).toEqual([
+      ['pinned', [1, 2]],
+      ['week', [3, 5]],
+      ['earlier', [4]],
+    ]);
+    expect(groupNotes([note(9, { updated_at: daysAgo(1) })], undefined, NOW).map((g) => g.key)).toEqual(['week']);
+  });
+  it('groups by the stamp it is given, not the live updated_at', () => {
+    const n = note(7, { updated_at: daysAgo(0) });
+    const groups = groupNotes([n], () => daysAgo(20), NOW);
+    expect(groups[0].key).toBe('earlier');
+  });
+});

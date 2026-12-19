@@ -1,28 +1,34 @@
-import { useState, useEffect, useCallback, useRef, type CSSProperties } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Plus, Trash2, Menu, Pin, Bold, Italic, Underline as UnderlineIcon, Palette, Lightbulb, List, Share2, Check, ListOrdered, Search, X, Undo, Redo } from "lucide-react";
+import { Plus, Trash2, Pin, Bold, Italic, Underline as UnderlineIcon, List, Share2, Copy, ListOrdered, Undo, Redo, ChevronLeft, MoreHorizontal, FileText, type LucideIcon } from "lucide-react";
+import { formatDistanceToNowStrict } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
-// Markdown-based editor now replaces previous contentEditable implementation
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub,
+  DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 // Removed Textarea split-view in favor of Tiptap WYSIWYG
 import AppSidebar from "@/components/AppSidebar";
 import { supabase } from "@/integrations/supabase/client";
-import { cn, getContrastTextColor, sanitizePreview } from "@/lib/utils";
-import { maskSecretsInHtml } from "@/lib/secret-mask";
+import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/use-toast";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
-import { TagBadge } from "@/components/TagBadge";
-import { TagFilter } from "@/components/TagFilter";
+import { NotesList } from "@/components/notes/NotesList";
+import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
 import { fetchUserTags, fetchNoteTags, setNoteTags, createTag, type Tag } from "@/lib/tags";
+import {
+  groupNotes, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
+  NOTE_COLOURS,
+} from "@/lib/notes-view";
 // Removed markdown rendering libraries; now storing & rendering raw HTML
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
@@ -104,8 +110,16 @@ const Notes = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const isMobileView = useIsMobile();
-  const [showNoteList, setShowNoteList] = useState(false);
-  const [showPalette, setShowPalette] = useState(false);
+  // Phone: the list and the editor are two screens. `?note=<id>` is the editor, so
+  // the browser's Back (and the swipe) returns to the list.
+  const noteParam = new URLSearchParams(location.search).get('note');
+  const phoneEditor = isMobileView && !!noteParam;
+  const keyboardInset = useKeyboardInset(phoneEditor);
+  const [creating, setCreating] = useState(false);
+  const [notebook, setNotebook] = useState<string | null>(readNotebook);
+  // The updated_at each note had when the list loaded: the list groups by it, so a
+  // note being typed in doesn't jump between "This week" and "Earlier" mid-sentence.
+  const sortStampRef = useRef<Map<number, string>>(new Map());
   
   // Local editor states (HTML persistence)
   const [titleValue, setTitleValue] = useState("");
@@ -114,10 +128,7 @@ const Notes = () => {
   const titleInputRef = useRef<HTMLInputElement>(null);
   const creatingNoteRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [wordCount, setWordCount] = useState(0);
-  const [lineCount, setLineCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
   const [currentNoteTags, setCurrentNoteTags] = useState<Tag[]>([]);
   // Client-side pagination: all notes are fetched once, then rendered 50 at a
@@ -156,108 +167,6 @@ const Notes = () => {
   const [generatingShare, setGeneratingShare] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
-  // Semantic note categories with theme-integrated styling (Microsoft Sticky Notes inspired)
-  const noteCategories = [
-    { 
-      label: 'Default', 
-      value: null, 
-      icon: '📝',
-      description: 'No color',
-      borderColor: 'transparent',
-      bgLight: 'transparent',
-      bgDark: 'transparent'
-    },
-    { 
-      label: 'Yellow', 
-      value: 'yellow', 
-      icon: '💛',
-      description: 'Ideas & notes',
-      borderColor: '#F59E0B',
-      bgLight: 'rgba(253, 224, 71, 0.2)',
-      bgDark: 'rgba(161, 98, 7, 0.25)'
-    },
-    { 
-      label: 'Green', 
-      value: 'green', 
-      icon: '💚',
-      description: 'Tasks & success',
-      borderColor: '#10B981',
-      bgLight: 'rgba(134, 239, 172, 0.25)',
-      bgDark: 'rgba(6, 95, 70, 0.3)'
-    },
-    { 
-      label: 'Blue', 
-      value: 'blue', 
-      icon: '💙',
-      description: 'Information',
-      borderColor: '#3B82F6',
-      bgLight: 'rgba(147, 197, 253, 0.25)',
-      bgDark: 'rgba(30, 64, 175, 0.3)'
-    },
-    { 
-      label: 'Purple', 
-      value: 'purple', 
-      icon: '💜',
-      description: 'Creative ideas',
-      borderColor: '#A855F7',
-      bgLight: 'rgba(216, 180, 254, 0.25)',
-      bgDark: 'rgba(107, 33, 168, 0.3)'
-    },
-    { 
-      label: 'Pink', 
-      value: 'pink', 
-      icon: '💗',
-      description: 'Important',
-      borderColor: '#EC4899',
-      bgLight: 'rgba(251, 207, 232, 0.3)',
-      bgDark: 'rgba(131, 24, 67, 0.3)'
-    },
-    { 
-      label: 'Red', 
-      value: 'red', 
-      icon: '❤️',
-      description: 'Urgent',
-      borderColor: '#EF4444',
-      bgLight: 'rgba(254, 202, 202, 0.3)',
-      bgDark: 'rgba(127, 29, 29, 0.35)'
-    },
-    { 
-      label: 'Orange', 
-      value: 'orange', 
-      icon: '🧡',
-      description: 'Reminders',
-      borderColor: '#F97316',
-      bgLight: 'rgba(254, 215, 170, 0.3)',
-      bgDark: 'rgba(124, 45, 18, 0.35)'
-    },
-    { 
-      label: 'Gray', 
-      value: 'gray', 
-      icon: '🩶',
-      description: 'Archive',
-      borderColor: '#6B7280',
-      bgLight: 'rgba(229, 231, 235, 0.4)',
-      bgDark: 'rgba(55, 65, 81, 0.3)'
-    }
-  ];
-
-  // Get category styling for a note
-  const getCategoryStyle = (category: string | null) => {
-    const cat = noteCategories.find(c => c.value === category);
-    if (!cat || !cat.value) {
-      return {
-        borderLeft: '4px solid transparent',
-        backgroundColor: 'transparent'
-      };
-    }
-    
-    const isDark = document.documentElement.classList.contains('dark');
-    return {
-      borderLeft: `4px solid ${cat.borderColor}`,
-      backgroundColor: isDark ? cat.bgDark : cat.bgLight
-    };
-  };
-
   // Auto-save debounce window (ms). Short enough to feel instant, long enough to batch keystrokes.
   const AUTOSAVE_DELAY_MS = 800;
   // Debouncing for auto-save - using refs to avoid re-renders and memory leaks
@@ -283,23 +192,13 @@ const Notes = () => {
     }
   };
 
-  // Load tags for current note when selected
+  // Tags for the open note come with the list (fetchNotes embeds them), so a note
+  // switch costs no request. Keyed on the id: every autosave replaces selectedNote.
+  // The last note he opened is remembered on this device (iPad / laptop reopen it).
   useEffect(() => {
-    const loadNoteTags = async () => {
-      if (selectedNote?.id) {
-        try {
-          const tags = await fetchNoteTags(selectedNote.id);
-          setCurrentNoteTags(tags);
-        } catch (err) {
-          console.error('Failed to load note tags:', err);
-        }
-      } else {
-        setCurrentNoteTags([]);
-      }
-    };
-    loadNoteTags();
-    // Keyed on the id: every autosave replaces selectedNote, which refetched tags
-    // and could drop a tag added a moment before.
+    const id = selectedNote?.id;
+    setCurrentNoteTags(id ? notesRef.current.find(n => n.id === id)?.tags ?? [] : []);
+    if (id) writeLastNote(id);
   }, [selectedNote?.id]);
 
   // Initialize Tiptap editor (v2) once (HTML internal & persisted)
@@ -383,8 +282,6 @@ const Notes = () => {
     if (target) {
       consumedNoteParamRef.current = noteIdParam;
       setSelectedNote(target);
-      // If on mobile, ensure editor is shown
-      setShowNoteList(false);
     }
   }, [location.search, notes]);
 
@@ -470,11 +367,14 @@ const Notes = () => {
 
       // 5. Compose final list ensuring Inbox is always at index 0
       const finalList = inboxNote ? [inboxNote, ...otherNotes] : otherNotes;
+      sortStampRef.current = new Map(finalList.map(n => [n.id, n.updated_at]));
       setNotes(finalList);
 
-      // Select the first note by default
+      // Open the note he had open last (else the first). A ?note= link wins: its
+      // effect runs once the list is in.
       if (finalList.length > 0 && !selectedNote) {
-        setSelectedNote(finalList[0]);
+        const lastId = readLastNote();
+        setSelectedNote(finalList.find(n => n.id === lastId) ?? finalList[0]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch notes');
@@ -612,6 +512,7 @@ const Notes = () => {
     // A double tap on + used to make two notes.
     if (creatingNoteRef.current) return;
     creatingNoteRef.current = true;
+    setCreating(true);
     try {
       // Get the current authenticated user
       const { data: { session } } = await supabase.auth.getSession();
@@ -621,8 +522,10 @@ const Notes = () => {
         throw new Error('User not authenticated');
       }
 
+      // An empty title (shown as "Untitled") instead of "New Note": abandoned notes
+      // used to pile up as identical "New Note" rows.
       const newNote = {
-        title: "New Note",
+        title: "",
         content: "",
         user_id: user.id
       };
@@ -645,16 +548,14 @@ const Notes = () => {
   setTitleValue(data.title || "");
   setContentValue(data.content || "");
   if (editor) loadIntoEditor(editor, data.content || '');
-      // On the phone + is tapped from the list: open the new note, and have the
-      // placeholder title selected so typing replaces it.
-      setShowNoteList(false);
-      setTimeout(() => { titleInputRef.current?.focus(); titleInputRef.current?.select(); }, 50);
+      // Open it (on the phone that's the editor screen) with the title focused.
+      showNote(data);
+      setTimeout(() => { titleInputRef.current?.focus(); }, 50);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to create note';
-      setError(message);
-      toast({ title: 'Error', description: 'Failed to create note.', variant: 'destructive' });
+      toast({ title: 'Couldn’t create the note', description: err instanceof Error ? err.message : undefined, variant: 'destructive' });
     } finally {
       creatingNoteRef.current = false;
+      setCreating(false);
     }
   };
 
@@ -701,15 +602,17 @@ const Notes = () => {
       if (selectedNote && selectedNote.id === noteId) {
         const nextNote = updatedNotes[0] || null;
         setSelectedNote(nextNote);
+        if (readLastNote() === noteId) writeLastNote(nextNote?.id ?? null);
+        if (isMobileView) backToList();
       }
-      
-      toast({ title: 'Note deleted', description: 'The note has been permanently deleted.' });
+
+      toast({ title: 'Note deleted' });
       setDeleteConfirmOpen(false);
       setNoteToDelete(null);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to delete note';
       setError(message);
-      toast({ title: 'Error', description: 'Failed to delete note.', variant: 'destructive' });
+      toast({ title: 'Couldn’t delete the note', variant: 'destructive' });
     }
   };
 
@@ -880,8 +783,10 @@ const Notes = () => {
     try {
       // Create any new tags that have negative IDs (temporary)
       const tagsToSave: Tag[] = [];
+      let createdAny = false;
       for (const tag of newTags) {
         if (tag.id < 0) {
+          createdAny = true;
           // New tag - create it
           const created = await createTag(tag.name, tag.color);
           tagsToSave.push(created);
@@ -893,54 +798,41 @@ const Notes = () => {
       // Save tags to note
       await setNoteTags(selectedNote.id, tagsToSave.map(t => t.id));
 
-      // Refresh available tags to include any new ones
-      await fetchTags();
+      // Refresh available tags only when one was just created.
+      if (createdAny) void fetchTags();
 
       // Update the note in the list with new tags
       setNotes(prev => prev.map(n =>
         n.id === selectedNote.id ? { ...n, tags: tagsToSave } : n
       ));
 
-      toast({ title: 'Tags saved', description: 'Tags updated successfully' });
+      toast({ title: 'Tags saved' });
     } catch (err) {
       console.error('Failed to save tags:', err);
-      toast({ title: 'Error', description: 'Failed to save tags', variant: 'destructive' });
+      toast({ title: 'Couldn’t save the tags', variant: 'destructive' });
       // Revert to previous tags
       const previousTags = await fetchNoteTags(selectedNote.id);
       setCurrentNoteTags(previousTags);
     }
   };
 
-  // Word & line count calculation
-  useEffect(() => {
-    // Strip HTML tags to compute word count
-    const text = contentValue
-      .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ') // tags
-      .replace(/&nbsp;/g, ' ') // entities
-      .replace(/&amp;/g, '&');
-    const words = text.trim().length === 0 ? 0 : text.trim().split(/\s+/).length;
-    // Approximate line count: treat block tags & br as breaks
-    const lineText = contentValue
-      .replace(/<(p|div|br|li|h[1-6])[^>]*>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
-      .trim();
-    const lines = lineText === '' ? 0 : lineText.split(/\n+/).length;
-    setWordCount(words);
-    setLineCount(lines);
-  }, [contentValue]);
+  const wordCount = useMemo(() => wordCountOf(contentValue), [contentValue]);
 
   // Toggle pin status for selected note
+  // Optimistic: the pin flips at once and is put back if the write fails.
   const handleTogglePin = async () => {
     if (!selectedNote) return;
-    try {
-      await updateNote(selectedNote.id, { is_pinned: !selectedNote.is_pinned });
-      setNotes(prev => prev.slice().sort((a,b) => (b.is_pinned?1:0) - (a.is_pinned?1:0)));
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to pin note';
-      setError(message);
-      toast({ title: 'Error', description: 'Failed to pin/unpin note.', variant: 'destructive' });
+    const id = selectedNote.id;
+    const next = !selectedNote.is_pinned;
+    const apply = (pinned: boolean) => {
+      setNotes(prev => prev.map(n => n.id === id ? { ...n, is_pinned: pinned } : n));
+      setSelectedNote(prev => prev && prev.id === id ? { ...prev, is_pinned: pinned } : prev);
+    };
+    apply(next);
+    const { error } = await supabase.from('notes').update({ is_pinned: next }).eq('id', id);
+    if (error) {
+      apply(!next);
+      toast({ title: next ? 'Couldn’t pin the note' : 'Couldn’t unpin the note', variant: 'destructive' });
     }
   };
 
@@ -949,15 +841,8 @@ const Notes = () => {
     if (!selectedNote) return;
     try {
       await updateNote(selectedNote.id, { background_color: category });
-      toast({ 
-        title: 'Category updated', 
-        description: `Note marked as ${category || 'default'}`,
-        variant: 'default' 
-      });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to set category';
-      setError(message);
-      toast({ title: 'Error', description: 'Failed to change category.', variant: 'destructive' });
+      toast({ title: 'Couldn’t change the colour', variant: 'destructive' });
     }
   };
 
@@ -1075,14 +960,29 @@ const Notes = () => {
     }
   };
 
-  const truncateText = (text: string, maxLength: number = 50) => {
-    if (text.length <= maxLength) return text;
-    return text.substring(0, maxLength) + '...';
+  // ── Navigation ─────────────────────────────────────────────────────────────
+  // Phone: opening a note pushes ?note=<id>, so Back returns to the list. iPad /
+  // laptop: the URL follows the open note (replace), so a reload reopens it.
+  const showNote = (note: Note) => {
+    setSelectedNote(note);
+    const target = `${location.pathname}?note=${note.id}`;
+    if (isMobileView) navigate(target, { state: { fromList: true } });
+    else navigate(target, { replace: true });
+  };
+  const backToList = () => {
+    flushPendingSaves();
+    if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1);
+    else navigate(location.pathname, { replace: true });
   };
 
-  // Filter notes based on search query and selected tags
-  const filteredNotes = notes.filter(note => {
-    // Search query filter — every word must match somewhere (title, body, or tag names)
+  // ── List ───────────────────────────────────────────────────────────────────
+  const notebooks = useMemo(() => notebooksOf(notes), [notes]);
+  // A remembered notebook that no note uses any more falls back to All.
+  const activeNotebook = notebook && notebooks.some(b => b.name === notebook) ? notebook : null;
+  const chooseNotebook = (name: string | null) => { setNotebook(name); writeNotebook(name); };
+
+  const filteredNotes = useMemo(() => notes.filter(note => {
+    // Every word must match somewhere (title, body, or tag names).
     if (searchQuery.trim()) {
       const words = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
       const haystack = [
@@ -1092,445 +992,301 @@ const Notes = () => {
       ].join(' ').toLowerCase();
       if (!words.every(w => haystack.includes(w))) return false;
     }
-
-    // Tag filter
-    if (selectedTags.length > 0) {
-      const noteTagNames = note.tags?.map(t => t.name) || [];
-      const matchesTags = selectedTags.every(tag => noteTagNames.includes(tag));
-      if (!matchesTags) return false;
-    }
-
+    if (activeNotebook && !(note.tags ?? []).some(t => t.name === activeNotebook)) return false;
     return true;
-  });
+  }), [notes, searchQuery, activeNotebook]);
 
-  // Paginate filtered notes
+  // Client-side pages of 50 cap the DOM size (the fetch is still one request).
   const totalPages = Math.ceil(filteredNotes.length / notesPerPage);
-  const paginatedNotes = filteredNotes.slice(
-    (currentPage - 1) * notesPerPage,
-    currentPage * notesPerPage
+  const paginatedNotes = filteredNotes.slice((currentPage - 1) * notesPerPage, currentPage * notesPerPage);
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, activeNotebook]);
+
+  const groups = groupNotes(paginatedNotes, n => sortStampRef.current.get(n.id) ?? n.updated_at);
+  const lastId = readLastNote();
+  // Not offered when it's already the first row (Inbox, usually).
+  const continueNote = isMobileView && !searchQuery && !loading && lastId !== groups[0]?.notes[0]?.id
+    ? notes.find(n => n.id === lastId) ?? null
+    : null;
+
+  // ── Editor ─────────────────────────────────────────────────────────────────
+  // On the phone the editor shows only the note the URL names.
+  const openNote = isMobileView
+    ? (selectedNote && String(selectedNote.id) === noteParam ? selectedNote : null)
+    : selectedNote;
+  const notebookOf = (n: Note | null) => n?.tags?.[0]?.name ?? null;
+  const saveState = isSaving ? 'Saving…' : unsavedCount > 0 ? 'Not saved, retrying' : 'Saved';
+  const hideKeyboard = () => {
+    editor?.commands.blur();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  };
+
+  const formatTools: { icon: LucideIcon; label: string; active?: string; action: () => void; disabled?: boolean }[] = editor ? [
+    { icon: Bold, label: 'Bold', active: 'bold', action: () => editor.chain().focus().toggleBold().run() },
+    { icon: Italic, label: 'Italic', active: 'italic', action: () => editor.chain().focus().toggleItalic().run() },
+    { icon: UnderlineIcon, label: 'Underline', active: 'underline', action: () => editor.chain().focus().toggleUnderline().run() },
+    { icon: List, label: 'Bulleted list', active: 'bulletList', action: () => editor.chain().focus().toggleBulletList().run() },
+    { icon: ListOrdered, label: 'Numbered list', active: 'orderedList', action: () => editor.chain().focus().toggleOrderedList().run() },
+    { icon: Undo, label: 'Undo', action: () => editor.chain().focus().undo().run(), disabled: !editor.can().undo() },
+    { icon: Redo, label: 'Redo', action: () => editor.chain().focus().redo().run(), disabled: !editor.can().redo() },
+  ] : [];
+  const formatBar = (
+    <div className="flex items-center gap-1" role="toolbar" aria-label="Formatting">
+      {formatTools.map(t => {
+        const on = t.active ? editor?.isActive(t.active) : false;
+        return (
+          <button
+            key={t.label}
+            type="button"
+            // Keep the caret in the editor: a tap on the bar must not blur it (or the keyboard drops).
+            onMouseDown={e => e.preventDefault()}
+            onClick={t.action}
+            disabled={t.disabled}
+            aria-label={t.label}
+            aria-pressed={t.active ? !!on : undefined}
+            className={cn(
+              'flex h-11 w-11 items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 md:h-9 md:w-9',
+              on ? 'bg-primary/15 text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+            )}
+          >
+            <t.icon className="h-4 w-4" />
+          </button>
+        );
+      })}
+    </div>
   );
 
-  // Reset to page 1 when search or tags change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, selectedTags]);
+  const editorPane = openNote ? (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Slim bar: Back (phone), where it lives, save state, pin, share, more. */}
+      <div className="flex min-h-14 items-center gap-1 border-b border-border px-2 pt-[env(safe-area-inset-top)] md:min-h-12 md:px-4 md:pt-0">
+        {isMobileView ? (
+          <Button variant="ghost" onClick={backToList} className="h-11 min-w-0 gap-1 px-2 text-primary hover:text-primary">
+            <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden />
+            <span className="truncate">{notebookOf(openNote) ?? 'Notes'}</span>
+          </Button>
+        ) : (
+          <span className="min-w-0 truncate text-sm text-muted-foreground">{notebookOf(openNote) ?? ''}</span>
+        )}
+        <div className="flex-1" />
+        <span className={cn('px-2 text-caption', unsavedCount > 0 && !isSaving ? 'text-warning' : 'text-muted-foreground')} aria-live="polite">
+          {saveState}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 md:h-9 md:w-9"
+          onClick={handleTogglePin}
+          aria-pressed={!!openNote.is_pinned}
+          aria-label={openNote.is_pinned ? 'Unpin note' : 'Pin note'}
+        >
+          <Pin className={cn('h-4 w-4', openNote.is_pinned && 'fill-current text-foreground')} />
+        </Button>
+        <Button variant="ghost" size="icon" className="hidden md:inline-flex md:h-9 md:w-9" onClick={() => handleShareOpenChange(true)} aria-label="Share note">
+          <Share2 className="h-4 w-4" />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-11 w-11 md:h-9 md:w-9" aria-label="More actions">
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem className="md:hidden" onClick={() => handleShareOpenChange(true)}>
+              <Share2 className="mr-2 h-4 w-4" /> Share
+            </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <span className="mr-2 h-3 w-3 rounded-full border border-border-strong" style={{ backgroundColor: NOTE_COLOURS.find(c => c.value === (openNote.background_color ?? null))?.hex ?? 'transparent' }} aria-hidden />
+                Colour
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {NOTE_COLOURS.map(c => (
+                  <DropdownMenuItem key={c.label} onClick={() => handleCategoryChange(c.value)}>
+                    <span className="mr-2 h-3 w-3 rounded-full border border-border-strong" style={{ backgroundColor: c.hex ?? 'transparent' }} aria-hidden />
+                    {c.label}
+                    {(openNote.background_color ?? null) === c.value && <span className="ml-auto text-caption text-muted-foreground">Current</span>}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => confirmDeleteNote(openNote)}>
+              <Trash2 className="mr-2 h-4 w-4" /> Delete note
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* iPad / laptop: formatting sits under the bar. The phone gets it above the keyboard. */}
+      {!isMobileView && <div className="border-b border-border px-3 py-1">{formatBar}</div>}
+
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        style={isMobileView ? { paddingBottom: keyboardInset + 64 } : undefined}
+      >
+        <div className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
+          <input
+            ref={titleInputRef}
+            value={titleValue}
+            onChange={(e) => handleTitleChange(e.target.value)}
+            placeholder="Untitled"
+            aria-label="Title"
+            className="w-full bg-transparent text-h1 font-heading text-foreground placeholder:text-muted-foreground focus:outline-none"
+          />
+          <p className="mt-1 text-caption text-muted-foreground">
+            Edited {formatDistanceToNowStrict(new Date(openNote.updated_at), { addSuffix: true })}
+            {' · '}{wordCount} {wordCount === 1 ? 'word' : 'words'}
+          </p>
+          <div className="mt-3">
+            <CompactTagSelector
+              selectedTags={currentNoteTags}
+              onChange={handleTagsChange}
+              availableTags={availableTags}
+              maxTags={3}
+            />
+          </div>
+          {editor && (
+            <EditorContent
+              editor={editor}
+              className="prose mt-5 min-h-[40vh] max-w-none min-w-0 [overflow-wrap:anywhere] dark:prose-invert focus:outline-none [&_.ProseMirror]:min-h-[40vh] [&_.ProseMirror]:p-0 [&_.ProseMirror]:outline-none"
+            />
+          )}
+        </div>
+      </div>
+
+      {isMobileView && (
+        <div
+          className="fixed inset-x-0 z-40 flex items-center justify-between gap-2 border-t border-border bg-background px-2 pb-[env(safe-area-inset-bottom)]"
+          style={{ bottom: keyboardInset }}
+        >
+          <div className="min-w-0 overflow-x-auto [scrollbar-width:none]">{formatBar}</div>
+          {keyboardInset > 0 && (
+            <Button variant="ghost" className="h-11 shrink-0 px-3" onMouseDown={e => e.preventDefault()} onClick={hideKeyboard}>
+              Done
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  ) : (
+    <div className="flex h-full items-center justify-center">
+      {loading ? (
+        <div className="w-full max-w-3xl space-y-3 px-8" aria-busy="true" aria-label="Loading note">
+          <Skeleton className="h-7 w-1/2" />
+          <Skeleton className="h-3 w-1/4" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
+        </div>
+      ) : isMobileView && noteParam ? (
+        <EmptyState
+          icon={FileText}
+          title="This note isn’t here any more"
+          description="It may have been deleted on another device."
+          action={<Button variant="outline" onClick={backToList}>Back to notes</Button>}
+        />
+      ) : (
+        <EmptyState
+          icon={FileText}
+          title={notes.length === 0 ? 'No notes yet' : 'Pick a note'}
+          description={notes.length === 0 ? 'Jot down anything you want to find again.' : 'Or start a new one.'}
+          action={<Button onClick={createNote} disabled={creating}><Plus className="h-4 w-4" /> New note</Button>}
+        />
+      )}
+    </div>
+  );
 
   return (
     <div className="h-dvh overflow-hidden">
       <div className="flex h-full">
         <AppSidebar />
 
-        <div className="flex-1 lg:ml-0 min-w-0 h-full overflow-hidden flex flex-col">
-          {/* Mobile/tablet header — class-gated (lg:hidden), not isMobileView-gated: at 768–1023px
-              (portrait iPad) the sidebar is off-canvas, so this is the only way to open navigation. */}
-          <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between p-3 sm:p-4 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:pt-[calc(1rem+env(safe-area-inset-top))] border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={toggleSidebar}
-                className="touch-manipulation"
-                aria-label="Main menu"
-                title="Main menu"
-              >
-                <Menu className="h-5 w-5" />
-              </Button>
-              {isMobileView && (
-                <>
-                  <span className="text-muted-foreground text-sm">|</span>
-                  <Button
-                    variant={showNoteList ? "default" : "ghost"}
-                    size="icon"
-                    onClick={() => setShowNoteList(!showNoteList)}
-                    className="touch-manipulation"
-                    aria-label="Toggle notes list"
-                    title="Toggle notes list"
-                  >
-                    <List className="h-5 w-5" />
-                  </Button>
-                </>
-              )}
-            </div>
-            <h1 className="font-heading font-bold text-base sm:text-lg truncate">{showNoteList && isMobileView ? 'All Notes' : (selectedNote?.title || 'Notes')}</h1>
-            <Button
-              size="icon"
-              onClick={createNote}
-              disabled={loading}
-              className="touch-manipulation"
-              aria-label="New note"
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
+        <div className="flex h-full min-w-0 flex-1 overflow-hidden">
+          {/* List pane: the whole screen on a phone (until a note opens), a column from md up. */}
+          <div className={cn(
+            'h-full min-h-0 bg-card',
+            isMobileView ? (phoneEditor ? 'hidden' : 'w-full') : 'w-80 shrink-0 border-r border-border xl:w-96',
+          )}>
+            <NotesList
+              loading={loading}
+              error={error}
+              totalNotes={notes.length}
+              groups={groups}
+              noMatches={!loading && notes.length > 0 && filteredNotes.length === 0}
+              selectedId={isMobileView ? null : selectedNote?.id ?? null}
+              continueNote={continueNote}
+              searchQuery={searchQuery}
+              onSearch={setSearchQuery}
+              notebooks={notebooks}
+              notebook={activeNotebook}
+              onNotebook={chooseNotebook}
+              onOpen={showNote}
+              onCreate={createNote}
+              creating={creating}
+              onMenu={toggleSidebar}
+              formatDate={formatDate}
+              pagination={filteredNotes.length > notesPerPage ? {
+                page: currentPage,
+                totalPages,
+                from: (currentPage - 1) * notesPerPage + 1,
+                to: Math.min(currentPage * notesPerPage, filteredNotes.length),
+                total: filteredNotes.length,
+                onPage: setCurrentPage,
+              } : null}
+            />
           </div>
 
-          <div className="flex flex-1 min-h-0 overflow-hidden">
-            {/* Notes List Pane */}
-            <div className={`
-              ${isMobileView
-                ? (showNoteList ? 'w-full' : 'hidden')
-                : 'w-72 md:w-80 xl:w-96 border-r border-border'
-              }
-              flex flex-col bg-card h-full overflow-hidden
-            `}>
-              {/* List header — search + tag filter render on every size; title/New row is desktop-only
-                  (the mobile top bar already has a New button). */}
-              <div className="p-3 md:p-4 border-b border-border sticky top-0 bg-card z-10">
-                {!isMobileView && (
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 className="text-base md:text-lg font-semibold text-foreground gradient-text-soft">Notes</h2>
-                    <Button
-                      size="sm"
-                      onClick={createNote}
-                      disabled={loading}
-                      className="touch-manipulation"
-                    >
-                      <Plus className="h-4 w-4 md:mr-1" />
-                      <span className="hidden md:inline">New</span>
-                    </Button>
-                  </div>
-                )}
-                {/* Search Bar */}
-                <div className="relative mb-2">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search notes..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-9"
-                  />
-                  {searchQuery && (
-                    <button
-                      onClick={() => setSearchQuery('')}
-                      className="absolute right-0 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
-                      aria-label="Clear search"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                {/* Tag Filter */}
-                <TagFilter
-                  availableTags={availableTags}
-                  selectedTags={selectedTags}
-                  onChange={setSelectedTags}
-                />
-              </div>
-
-              {/* Notes List */}
-              <div className="flex-1 overflow-y-auto">
-                {error && (
-                  <div className="m-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive text-sm">
-                    {error}
-                  </div>
-                )}
-
-                {loading ? (
-                  <div className="p-4 space-y-2">
-                    {Array.from({ length: 6 }).map((_, i) => (
-                      <div key={i} className="p-3 rounded-lg border">
-                        <Skeleton className="h-4 w-40 mb-2" />
-                        <Skeleton className="h-3 w-full mb-1" />
-                        <Skeleton className="h-3 w-5/6" />
-                      </div>
-                    ))}
-                  </div>
-                ) : notes.length === 0 ? (
-                  <div className="p-4 text-center">
-                    <p className="text-muted-foreground mb-4">No notes yet</p>
-                    <Button onClick={createNote} size="sm">
-                      <Plus className="h-4 w-4 mr-1" />
-                      Create your first note
-                    </Button>
-                  </div>
-                ) : filteredNotes.length === 0 ? (
-                  <div className="p-4 text-center">
-                    <Search className="h-12 w-12 mx-auto mb-2 text-muted-foreground/50" />
-                    <p className="text-muted-foreground mb-2">No notes found</p>
-                    <p className="text-sm text-muted-foreground">Try a different search term</p>
-                    <Button onClick={() => setSearchQuery('')} size="sm" variant="ghost" className="mt-2">
-                      Clear search
-                    </Button>
-                  </div>
-                ) : (
-                  <motion.div
-                    className="space-y-1 p-2 w-full"
-                    initial="hidden"
-                    animate="show"
-                    // The list appears at once (UI-RULES §12): the per-note stagger took ~2 s for 50 notes.
-                    variants={{ hidden: { opacity: 0 }, show: { opacity: 1, transition: { duration: 0.12 } } }}
-                  >
-                    {paginatedNotes.map((note) => (
-                      <motion.div
-                        key={note.id}
-                        onClick={() => {
-                          setSelectedNote(note);
-                          if (isMobileView) setShowNoteList(false);
-                        }}
-                        className={`
-                          p-3 rounded-lg cursor-pointer transition-all duration-200 ease-out group
-                          ${selectedNote?.id === note.id ? 'ring-2 ring-primary shadow-md' : 'hover:bg-muted hover:shadow-sm'}
-                          max-w-full overflow-hidden
-                        `}
-                        style={getCategoryStyle(note.background_color)}
-                      >
-                        <div className="font-semibold truncate flex items-center gap-2 min-w-0">
-                          {note.title === 'Inbox' ? (
-                            <Lightbulb className="h-3 w-3 text-warning flex-shrink-0" />
-                          ) : note.is_pinned ? (
-                            <Pin className="h-3 w-3 text-primary flex-shrink-0" />
-                          ) : null}
-                          <span className="truncate min-w-0">{truncateText(note.title || 'Untitled', 80)}</span>
-                        </div>
-                         <div 
-                           className="text-sm mt-1 line-clamp-3 text-foreground/80 prose dark:prose-invert max-w-none break-words overflow-hidden" 
-                           style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
-                           // Sanitized again after masking: the mask edits the string, so it must not be the last step.
-                           dangerouslySetInnerHTML={{ __html: sanitizePreview(maskSecretsInHtml(sanitizePreview(note.content || ''))) }} 
-                         />
-                         {/* Tags (hover-revealed on desktop, always visible on touch) */}
-                         {note.tags && note.tags.length > 0 && (
-                           <div className="mt-2 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity flex flex-wrap gap-1">
-                             {note.tags.map(tag => (
-                               <TagBadge key={tag.id} tag={tag} size="sm" />
-                             ))}
-                           </div>
-                         )}
-                         <div className="text-xs mt-2 text-foreground/60">
-                           {formatDate(note.updated_at)}
-                         </div>
-                       </motion.div>
-                     ))}
-                   </motion.div>
-                 )}
-                
-                {/* Pagination Controls */}
-                {filteredNotes.length > notesPerPage && (
-                  <div className="p-4 border-t border-border flex items-center justify-between text-xs">
-                    <div className="text-muted-foreground">
-                      Showing {((currentPage - 1) * notesPerPage) + 1}-{Math.min(currentPage * notesPerPage, filteredNotes.length)} of {filteredNotes.length}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                        disabled={currentPage === 1}
-                      >
-                        Previous
-                      </Button>
-                      <div className="px-2">
-                        Page {currentPage} of {totalPages}
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                        disabled={currentPage === totalPages}
-                      >
-                        Next
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Note Editor Pane */}
-            <div className={`
-              ${isMobileView 
-                ? (showNoteList ? 'hidden' : 'flex-1') 
-                : 'flex-1'
-              }
-              flex flex-col h-full overflow-hidden
-            `}>
-              {selectedNote ? (
-                <>
-                  {/* Editor Header (title + actions) */}
-                  <div
-                    className="sticky top-0 z-20 p-3 sm:p-4 border-b border-border flex items-center justify-between gap-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <Input
-                        ref={titleInputRef}
-                        value={titleValue}
-                        onChange={(e) => handleTitleChange(e.target.value)}
-                        placeholder="Note title..."
-                        className="text-base sm:text-lg md:text-xl font-semibold border-0 focus-visible:ring-0 px-3 w-full"
-                      />
-                      {/* Tags */}
-                      <div className="mt-2 px-3">
-                        <CompactTagSelector
-                          selectedTags={currentNoteTags}
-                          onChange={handleTagsChange}
-                          availableTags={availableTags}
-                          maxTags={3}
-                        />
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-0.5 sm:gap-1 ml-2 flex-shrink-0">
-                      <div className="flex items-center gap-2 text-xs">
-                        {isSaving && <span>Saving...</span>}
-                      </div>
-                      <Button size="icon" variant="ghost" onClick={handleTogglePin} title={selectedNote.is_pinned ? 'Unpin' : 'Pin note'}>
-                        <Pin className="h-4 w-4" />
-                      </Button>
-                      <Popover open={showPalette} onOpenChange={setShowPalette}>
-                        <PopoverTrigger asChild>
-                          <Button size="icon" variant="ghost" title="Change color">
-                            <Palette className="h-4 w-4" />
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent align="end" className="w-80">
-                          <div className="space-y-2">
-                            <p className="text-sm font-medium">Note Color</p>
-                            <div className="grid grid-cols-3 gap-2">
-                              {noteCategories.map(cat => {
-                                const isDark = document.documentElement.classList.contains('dark');
-                                const isSelected = selectedNote?.background_color === cat.value;
-                                return (
-                                  <button
-                                    key={cat.value || 'default'}
-                                    onClick={() => {
-                                      handleCategoryChange(cat.value);
-                                      setShowPalette(false);
-                                    }}
-                                    className={cn(
-                                      "flex items-center gap-2 px-3 py-2.5 rounded-lg transition-all text-left border-2",
-                                      "hover:scale-105 hover:shadow-md",
-                                      isSelected ? "border-primary ring-2 ring-primary/20 scale-105 shadow-md" : "border-transparent"
-                                    )}
-                                    style={{
-                                      backgroundColor: cat.value ? (isDark ? cat.bgDark : cat.bgLight) : 'transparent',
-                                      borderLeftWidth: '4px',
-                                      borderLeftColor: cat.borderColor
-                                    }}
-                                  >
-                                    <span className="text-xl">{cat.icon}</span>
-                                    <div className="flex-1 min-w-0">
-                                      <p className="text-sm font-medium truncate">{cat.label}</p>
-                                      <p className="text-xs text-muted-foreground truncate">{cat.description}</p>
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => selectedNote && confirmDeleteNote(selectedNote)}
-                        className="hover:text-destructive"
-                        title="Delete note"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                      <Dialog open={shareOpen} onOpenChange={handleShareOpenChange}>
-                        <DialogTrigger asChild>
-                          <Button size="icon" variant="ghost" title="Share note">
-                            <Share2 className="h-4 w-4" />
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent className="sm:max-w-md">
-                          <DialogHeader>
-                            <DialogTitle>Share Note</DialogTitle>
-                          </DialogHeader>
-                          <div className="space-y-4 py-2">
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <p className="text-sm font-medium">Allow editing</p>
-                                <p className="text-xs text-muted-foreground">Others can change this note</p>
-                              </div>
-                              <Switch checked={allowEditShare} onCheckedChange={v => setAllowEditShare(!!v)} />
-                            </div>
-                            <Button size="sm" onClick={generateShareLink} disabled={generatingShare || !selectedNote} className="w-full">
-                              {generatingShare ? 'Generating...' : 'Create / Update Share Link'}
-                            </Button>
-                            {shareLink && (
-                              <div className="space-y-2">
-                                <label className="text-xs font-medium text-muted-foreground">Share URL</label>
-                                <div className="flex gap-2">
-                                  <Input readOnly value={shareLink} className="text-base md:text-xs" />
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                      navigator.clipboard.writeText(shareLink);
-                                      toast({ title: 'Copied link to clipboard' });
-                                    }}
-                                  >
-                                    <Check className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </DialogContent>
-                      </Dialog>
-                    </div>
-                  </div>
-
-                  {/* Editor Content - Tiptap WYSIWYG */}
-                  <div className="flex-1 p-2 sm:p-4 flex flex-col gap-3 overflow-hidden">
-                    <div className="flex-1 flex flex-col border rounded-md overflow-hidden">
-                      <div className="sticky top-0 bg-background z-10 flex items-center gap-0.5 sm:gap-1 flex-wrap border-b border-border p-1 text-xs">
-                        <Button size="sm" variant={editor?.isActive('bold') ? 'default' : 'ghost'} onClick={() => editor?.chain().focus().toggleBold().run()} title="Bold (Ctrl+B)" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><Bold className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                        <Button size="sm" variant={editor?.isActive('italic') ? 'default' : 'ghost'} onClick={() => editor?.chain().focus().toggleItalic().run()} title="Italic (Ctrl+I)" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><Italic className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                        <Button size="sm" variant={editor?.isActive('underline') ? 'default' : 'ghost'} onClick={() => editor?.chain().focus().toggleUnderline().run()} title="Underline (Ctrl+U)" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><UnderlineIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                        <div className="w-px h-4 sm:h-5 bg-border mx-0.5 sm:mx-1" />
-                        <Button size="sm" variant={editor?.isActive('bulletList') ? 'default' : 'ghost'} onClick={() => editor?.chain().focus().toggleBulletList().run()} title="Bullet List" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><List className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                        <Button size="sm" variant={editor?.isActive('orderedList') ? 'default' : 'ghost'} onClick={() => editor?.chain().focus().toggleOrderedList().run()} title="Ordered List" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><ListOrdered className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                        <div className="w-px h-4 sm:h-5 bg-border mx-0.5 sm:mx-1" />
-                        <Button size="sm" variant="ghost" onClick={() => editor?.chain().focus().undo().run()} disabled={!editor?.can().undo()} title="Undo (Ctrl+Z)" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><Undo className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                        <Button size="sm" variant="ghost" onClick={() => editor?.chain().focus().redo().run()} disabled={!editor?.can().redo()} title="Redo (Ctrl+Y)" className="h-10 w-10 sm:h-9 sm:w-9 p-0 touch-manipulation"><Redo className="h-3.5 w-3.5 sm:h-4 sm:w-4" /></Button>
-                      </div>
-                      <div className="flex-1 overflow-y-auto p-3 sm:p-4 flex">
-                        {editor && (
-                          <EditorContent
-                            editor={editor}
-                            className="prose max-w-none focus:outline-none flex-1 min-w-0 [overflow-wrap:anywhere] dark:prose-invert"
-                          />
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex-none flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1 sm:gap-2 pt-2 border-t border-border text-xs text-muted-foreground">
-                      <div className="flex items-center gap-2"><span className={cn('hidden sm:inline', unsavedCount > 0 && !isSaving && 'text-warning')}>{isSaving ? 'Saving…' : unsavedCount > 0 ? 'Unsaved changes — retrying' : 'Autosaved'}</span><span className={cn('sm:hidden', unsavedCount > 0 && !isSaving && 'text-warning')}>{isSaving ? 'Saving…' : unsavedCount > 0 ? 'Unsaved' : 'Saved'}</span></div>
-                      <div className="px-2 tabular-nums select-none">Words: {wordCount}<span className="hidden sm:inline"> | Lines: {lineCount}</span></div>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex-1 flex items-center justify-center">
-                  <div className="text-center">
-                    <p className="text-muted-foreground mb-4">
-                      {notes.length === 0 
-                        ? 'Create your first note to get started'
-                        : 'Select a note to start editing'
-                      }
-                    </p>
-                    {notes.length === 0 && (
-                      <Button onClick={createNote}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        Create Note
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+          {/* Editor pane */}
+          <div className={cn('h-full min-h-0 min-w-0 flex-1', isMobileView && !phoneEditor && 'hidden')}>
+            {editorPane}
           </div>
         </div>
       </div>
-      
-      {/* Delete Confirmation Dialog */}
+
+      <Dialog open={shareOpen} onOpenChange={handleShareOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Share note</DialogTitle>
+            <DialogDescription>Anyone with the link can read this note.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">Allow editing</p>
+                <p className="text-caption text-muted-foreground">People with the link can change it</p>
+              </div>
+              <Switch checked={allowEditShare} onCheckedChange={v => setAllowEditShare(!!v)} aria-label="Allow editing" />
+            </div>
+            {shareLink && (
+              <div className="flex gap-2">
+                <Input readOnly value={shareLink} aria-label="Share link" className="text-base md:text-sm" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-10 w-10 shrink-0"
+                  aria-label="Copy link"
+                  onClick={() => {
+                    navigator.clipboard.writeText(shareLink);
+                    toast({ title: 'Link copied' });
+                  }}
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+            <Button onClick={generateShareLink} disabled={generatingShare || !selectedNote} className="w-full">
+              {generatingShare ? 'Saving…' : shareLink ? 'Update link' : 'Create link'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Note?</AlertDialogTitle>
+            <AlertDialogTitle>Delete note</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete "{noteToDelete?.title || 'Untitled'}"? This action cannot be undone.
+              Delete “{noteToDelete?.title || 'Untitled'}”? This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -1,0 +1,121 @@
+/**
+ * Pure helpers for the Notes list (no Supabase import: tests load this directly).
+ * Notebooks are the tags on his notes; the list groups into Pinned, This week, Earlier.
+ */
+
+export interface NoteLike {
+  id: number;
+  title: string;
+  content: string;
+  updated_at: string;
+  is_pinned?: boolean;
+  tags?: { id: number; name: string }[];
+}
+
+export interface NoteGroup<N> {
+  key: 'pinned' | 'week' | 'earlier';
+  label: string;
+  notes: N[];
+}
+
+const ENTITIES: Record<string, string> = {
+  '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&#x27;': "'",
+};
+
+/** Stored note HTML → one line of plain text for a preview (rendered as text, never as HTML). */
+export function htmlToPlain(html: string): string {
+  if (!html) return '';
+  return html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(nbsp|amp|lt|gt|quot|#39|#x27);/g, (m) => ENTITIES[m] ?? m)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Word count of stored note HTML. */
+export function wordCountOf(html: string): number {
+  const text = htmlToPlain(html);
+  return text ? text.split(' ').length : 0;
+}
+
+/**
+ * Notebooks = tag names used on at least one note, most-used first, then by name.
+ */
+export function notebooksOf(notes: NoteLike[]): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const n of notes) for (const t of n.tags ?? []) counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Split notes into Pinned / This week / Earlier, keeping the order they arrive in.
+ * `stamp` gives the time a note is grouped by (the caller passes the time as loaded,
+ * so a note being typed in doesn't hop between groups mid-sentence). Inbox counts as pinned.
+ * Empty groups are dropped.
+ */
+export function groupNotes<N extends NoteLike>(
+  notes: N[],
+  stamp: (n: N) => string = (n) => n.updated_at,
+  now: number = Date.now(),
+): NoteGroup<N>[] {
+  const pinned: N[] = [];
+  const week: N[] = [];
+  const earlier: N[] = [];
+  for (const n of notes) {
+    if (n.is_pinned || n.title === 'Inbox') pinned.push(n);
+    else if (now - new Date(stamp(n)).getTime() < WEEK_MS) week.push(n);
+    else earlier.push(n);
+  }
+  const groups: NoteGroup<N>[] = [
+    { key: 'pinned', label: 'Pinned', notes: pinned },
+    { key: 'week', label: 'This week', notes: week },
+    { key: 'earlier', label: 'Earlier', notes: earlier },
+  ];
+  return groups.filter((g) => g.notes.length > 0);
+}
+
+// localStorage: the last note he opened and the notebook chip he picked (this device only).
+const LAST_KEY = 'notesLast:v1';
+const NOTEBOOK_KEY = 'notesNotebook:v1';
+
+export function readLastNote(): number | null {
+  try {
+    const v = Number(localStorage.getItem(LAST_KEY));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch { return null; }
+}
+export function writeLastNote(id: number | null): void {
+  try {
+    if (id == null) localStorage.removeItem(LAST_KEY);
+    else localStorage.setItem(LAST_KEY, String(id));
+  } catch { /* storage blocked: the pick just isn't remembered */ }
+}
+export function readNotebook(): string | null {
+  try { return localStorage.getItem(NOTEBOOK_KEY) || null; } catch { return null; }
+}
+export function writeNotebook(name: string | null): void {
+  try {
+    if (name == null) localStorage.removeItem(NOTEBOOK_KEY);
+    else localStorage.setItem(NOTEBOOK_KEY, name);
+  } catch { /* storage blocked */ }
+}
+
+/** Note colours (stored in `notes.background_color`); shown as a small dot. Data colours, not theme tokens. */
+export const NOTE_COLOURS: { label: string; value: string | null; hex: string | null }[] = [
+  { label: 'None', value: null, hex: null },
+  { label: 'Yellow', value: 'yellow', hex: '#F59E0B' },
+  { label: 'Green', value: 'green', hex: '#10B981' },
+  { label: 'Blue', value: 'blue', hex: '#3B82F6' },
+  { label: 'Purple', value: 'purple', hex: '#A855F7' },
+  { label: 'Pink', value: 'pink', hex: '#EC4899' },
+  { label: 'Red', value: 'red', hex: '#EF4444' },
+  { label: 'Orange', value: 'orange', hex: '#F97316' },
+  { label: 'Gray', value: 'gray', hex: '#6B7280' },
+];
+export const noteColourHex = (value: string | null | undefined): string | null =>
+  NOTE_COLOURS.find((c) => c.value === value)?.hex ?? null;
