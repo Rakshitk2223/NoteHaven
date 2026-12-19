@@ -24,19 +24,17 @@ import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useWallLibrary, wallLoadError, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
-import { useProgressMutation, type ProgressResult } from '@/hooks/media/useProgressMutation';
+import { useQuickLog } from '@/hooks/media/useQuickLog';
 import { runUpdatePass, watchTitleChecks } from '@/components/media/update-pass';
-import { behindCount, boundsFor, latestOf } from '@/components/media/progress-view';
-import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
+import { behindCount, latestOf } from '@/components/media/progress-view';
+import { progressFieldOf, type MediaItem } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
 import { upNext } from '@/components/media/next-up';
 import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
-import { moveLine, positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
-import { useStatusSetter } from '@/hooks/media/useStatusSetter';
 import { AddSheet } from '@/components/media/wall/AddSheet';
 import { CategorySheet } from '@/components/media/wall/CategorySheet';
 import { CategoriesList } from '@/components/media/wall/CategoriesList';
@@ -57,10 +55,9 @@ import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, wallSortLabel, wallStatusLabel, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, wallSortLabel, wallStatusLabel, TAP_PAUSE_MS, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
-import type { ProgressPosition } from '@/lib/media-progress';
 
 // 16 px search text at every width (1rem is 14 px here): iOS zooms into a smaller field.
 // The status and sort triggers under the chips: plain words with a chevron, no pill (pick A).
@@ -105,9 +102,7 @@ function useCheckingIds(): ReadonlySet<number> {
 
 export default function MediaNext() {
   const queryClient = useQueryClient();
-  const { toast, toasts } = useToast();
-  const toastsNow = useRef(toasts);
-  toastsNow.current = toasts;
+  const { toast } = useToast();
   const tabletUp = useMediaQuery('(min-width: 768px)');
   const { items, loaded: hasLoaded, fresh, fetching, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
   // His list is on screen (fresh, or the saved copy while offline): counts are true.
@@ -186,7 +181,6 @@ export default function MediaNext() {
   // A link landing anywhere (add, link to yours, tap to link, Retry) refreshes the wall and an open sheet in place.
   useEffect(() => watchLinked((key) => { void queryClient.invalidateQueries({ queryKey: [key] }); }), [queryClient]);
 
-  const { apply, applyPatch, undo } = useProgressMutation({ setUpdatingIds });
 
   // Read a few seconds after the page settles (it walks recent batches and their titles), so the
   // ⋯ menu has its answer when he opens it; and again when the menu opens on a stale answer.
@@ -311,75 +305,6 @@ export default function MediaNext() {
     return () => io.disconnect();
   }, [shown, view.length]);
 
-  // A status that rode along with a +1 (D1: a Completed title with something new goes back to
-  // Reading / Watching): set and put back quietly, the burst's toast says so and its Undo covers it.
-  const statusSetter = useStatusSetter();
-  // ONE toast for a burst of taps, across titles: one title reads "Ch 12 → Ch 15"; several read
-  // "Logged 5 titles" with the last change under it, and "Undo all". Shorter-lived than other Undo
-  // toasts (5 s; a later tap starts a fresh one), so a run of +1s never stacks toasts over the wall.
-  type BurstEntry = { item: MediaItem; first: ProgressResult; merged: ProgressResult; reopened: { from: string; to: string } | null; set: boolean };
-  const burst = useRef<{ handle: ReturnType<typeof toast>; last: number; titles: Map<number, BurstEntry> } | null>(null);
-  const putBack = useCallback((e: { item: MediaItem; reopened: BurstEntry['reopened'] }) => {
-    if (e.reopened) void statusSetter.set({ id: e.item.id, status: e.reopened.to }, e.reopened.from, { quiet: true });
-  }, [statusSetter]);
-  const toastResult = useCallback((item: MediaItem, r: ProgressResult | null, reopened: { from: string; to: string } | null = null, set = false) => {
-    if (!r) return;
-    const now = Date.now();
-    const b = burst.current;
-    const live = b && now - b.last < TAP_PAUSE_MS + 2000 && toastsNow.current.some((t) => t.id === b.handle.id && t.open !== false) ? b : null;
-    const titles = live?.titles ?? new Map<number, BurstEntry>();
-    const had = titles.get(item.id);
-    const merged = burstResult(had?.first ?? null, r);
-    const back = had?.reopened ?? reopened;
-    titles.delete(item.id); // re-added last: the newest change is the one shown
-    if (JSON.stringify(merged.before) === JSON.stringify(merged.after)) {
-      // +1 then −1: back where he started, nothing to undo (a status the +1 changed goes back too).
-      putBack({ item, reopened: back });
-    } else {
-      titles.set(item.id, { item, first: had?.first ?? r, merged, reopened: back, set: had?.set ?? set });
-    }
-    if (titles.size === 0) {
-      if (live) live.handle.dismiss();
-      burst.current = null;
-      return;
-    }
-    const lineOf = (e: BurstEntry) => {
-      const pos = (p: ProgressResult['before']) => positionText(e.merged.field, p, e.merged.rolledOver, e.item.status);
-      return moveLine(pos(e.merged.before), pos(e.merged.after), e.set);
-    };
-    const entries = [...titles.values()];
-    const newest = entries[entries.length - 1];
-    const many = entries.length > 1;
-    const props = {
-      title: many ? `Logged ${entries.length} titles` : lineOf(newest),
-      description: many
-        ? `${newest.item.title} · ${lineOf(newest)}`
-        : newest.reopened ? `${newest.item.title} · back to ${newest.reopened.to}` : newest.item.title,
-      duration: 5000,
-      action: <ToastAction altText={many ? 'Undo all' : 'Undo'} onClick={() => {
-        burst.current = null;
-        for (const e of entries) { void undo(e.item, e.merged); putBack(e); }
-      }}>{many ? 'Undo all' : 'Undo'}</ToastAction>,
-    };
-    if (live) {
-      live.handle.update({ ...props, id: live.handle.id, open: true });
-      live.last = now;
-    } else {
-      burst.current = { handle: toast(props), last: now, titles };
-    }
-  }, [toast, undo, putBack]);
-
-  /** D1: flip a Completed title that grew back to Reading / Watching as he logs on; put back if the log didn't land. */
-  const reopen = useCallback((item: MediaItem): { from: string; to: string } | null => {
-    const to = reopenStatus(item);
-    if (!to) return null;
-    void statusSetter.set(item, to, { quiet: true });
-    return { from: item.status, to };
-  }, [statusSetter]);
-  const unlessSaved = useCallback((item: MediaItem, flip: { from: string; to: string } | null, r: ProgressResult | null) => {
-    if (flip && !r) void statusSetter.set({ id: item.id, status: flip.to }, flip.from, { quiet: true });
-  }, [statusSetter]);
-
   // While he taps, the wall keeps its order (a +1 would fly the title to the top under his thumb);
   // it re-sorts after a pause, a filter change or the next load.
   const [held, setHeld] = useState<number[] | null>(null);
@@ -394,18 +319,8 @@ export default function MediaNext() {
   viewNow.current = view;
   const shownView = useMemo(() => holdOrder(view, held), [view, held]);
 
-  const onStep = useCallback((item: MediaItem, delta: 1 | -1, field?: ProgressField) => {
-    const f = field ?? progressFieldOf(item);
-    if (!f) return;
-    holdWall();
-    const flip = delta === 1 && f !== 'current_season' ? reopen(item) : null;
-    void apply(item, f, { delta }, { bounds: boundsFor(item, null) }).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip); });
-  }, [apply, toastResult, holdWall, reopen, unlessSaved]);
-  const onSet = useCallback((item: MediaItem, patch: Partial<ProgressPosition>, opts: { reopen?: boolean } = {}) => {
-    holdWall();
-    const flip = opts.reopen ? reopen(item) : null;
-    void applyPatch(item, patch).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip, true); });
-  }, [applyPatch, toastResult, holdWall, reopen, unlessSaved]);
+  // +1 / −1 and set positions: the shared quick log (bounds, D1 reopen, one burst toast with ⌘K's taps).
+  const { step: onStep, set: onSet } = useQuickLog({ onTap: holdWall, setUpdatingIds });
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
   const editItem = useMemo(() => (editPos ? items.find((i) => i.id === editPos.id) ?? null : null), [editPos, items]);
