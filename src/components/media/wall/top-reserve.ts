@@ -1,9 +1,9 @@
-// The space the hero and "New for you" took last time, per device and width
-// (localStorage, guarded). The wall reserves it from first paint, so the library
-// doesn't drop when they mount above it. A list that showed no New for you last
-// time reserves nothing for it. PURE apart from the guarded storage calls.
+// The space the hero took last time, per device and width (localStorage, guarded).
+// The wall reserves it from first paint, so the library doesn't drop when it mounts
+// above it. PURE apart from the guarded storage calls. (An old copy's `row`, from the
+// retired New for you row, is ignored.)
 
-export type TopBlock = 'hero' | 'row';
+export type TopBlock = 'hero';
 /** Height in px per block; a missing block = it wasn't shown last time. */
 export type TopMemo = Partial<Record<TopBlock, number>>;
 
@@ -18,7 +18,7 @@ export function parseTopMemo(raw: unknown, width: string): TopMemo {
   const all = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const v = all[width] && typeof all[width] === 'object' ? (all[width] as Record<string, unknown>) : {};
   const out: TopMemo = {};
-  for (const k of ['hero', 'row'] as const) {
+  for (const k of ['hero'] as const) {
     const n = v[k];
     if (typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= MAX_PX) out[k] = Math.round(n);
   }

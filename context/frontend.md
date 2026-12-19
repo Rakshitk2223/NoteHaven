@@ -116,11 +116,15 @@ items appended automatically.
   *Commands* (`components/library/CommandsTab.tsx`): grouped by project folder, then by free-text
   category; reordered within a category via `reorderCommands`.
 - **Media** (`pages/MediaNext.tsx`, the poster wall; the old page `/media/classic` was retired
-  2026-12-02 and its address redirects to `/media`). Hero, "New for you", category chips, status and
-  sort, search with typo-tolerant close matches; a title opens `wall/TitleSheet` (progress, status,
-  category, Edit details…, cover, link, History). The ⋯ menu: Library (Reader import, Link your library,
-  Check my links, category moves, categories) · Covers (Move to my storage, Restore my old covers, Wrong
-  covers) · History · Library stats · Undo last bulk change. The wall's queries persist on the device
+  2026-12-02 and its address redirects to `/media`). Pick A: the wall is for looking, updating happens in
+  one place. Hero = the title he updated last (`wall/hero-pick.ts`); Up next (`wall/UpNext.tsx`: a rail on
+  a laptop, a bottom tray on a phone / iPad; `next-up.ts` `upNext`, its "N new this week" is `newThisWeek`,
+  the same count as the Dashboard door); category chips ("All" pinned), status and sort named once
+  ("Reading · 287", "Last read"); poster cards are one tap target (`wall/WallPoster.tsx`); search with
+  typo-tolerant close matches. A title opens `wall/TitleSheet` (+1, Catch up, Set place, status,
+  category, History by day, Next through Up next; ⋯: Edit details, cover, link, remove). The page ⋯ menu:
+  History · Categories (`wall/CategoriesList.tsx`) · Library tools (`wall/LibraryTools.tsx`: links,
+  covers, category moves, stats, Undo) · "Undo last import" when there is one. The wall's queries persist on the device
   (`lib/query-persist.ts`); link proposals and the bulk-undo lookup load only when the menu or a link
   sheet opens; lazy covers load near the screen only (`media/near-viewport.ts`).
 - **Calendar:** Month, Week and Agenda (rolling 30 days, phone-first) views over `get_calendar_events`,
@@ -327,7 +331,7 @@ before an automatic update reload so the toast shows once).
 | `library-active-tab` | `Library`, `settings/BehaviorSection` |
 | `mediaLinkRun:v1` (`running` / `paused`) | `media/link/useLinkRun.ts` (this device's Link-your-library intent; the progress itself is on the server) |
 | `mediaCoverCopyFailed:v1` | `media/copy-failures.ts` (image URLs whose cover copy failed for a lasting reason, 7 days) |
-| `notehaven.wallTop:v1` | `media/wall/top-reserve.ts` (per width class: the px height the hero and New for you took last time, reserved on the next load) |
+| `notehaven.wallTop:v1` | `media/wall/top-reserve.ts` (per width class: the px height the hero took last time, reserved on the next load) |
 | `notehaven.queryCache` (IndexedDB, not localStorage) | `lib/query-persist.ts` (the Media wall's queries between visits: listed keys only, tied to his user id, deleted on sign-out, dropped when `PERSIST_SHAPE` changes) |
 | `mediaImportCategoryMap:v1` | `media/import/import-inputs.ts` (reader shelf → status; device-only, never synced) |
 | `mediaImportShelfRules:v1` / `mediaImportTies:v1` | `media/import/import-inputs.ts` (weekly import: each shelf's rule — category / list / don't sync, plus a status for new titles — and remembered skips; device-only) |
