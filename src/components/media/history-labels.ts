@@ -1,6 +1,6 @@
 // History row labels. PURE; Vitest-covered.
 
-import { logValueText } from '@/components/media/wall/wall-view';
+import { logValueText, statusName } from '@/components/media/wall/wall-view';
 
 /** Who wrote a History row besides him (media_progress_log.origin, migration 29). Null = logged by hand. */
 const ORIGIN_LABEL: Record<string, string> = { tachimanga: 'via Tachimanga' };
@@ -55,7 +55,7 @@ export function historyLines<T extends HistRow>(rows: readonly T[]): HistLine<T>
       continue;
     }
     if (a.field === 'status') {
-      out.push({ ...a, fromText: a.from_status || 'No status', toText: a.to_status || 'No status' });
+      out.push({ ...a, fromText: statusName(a.from_status), toText: statusName(a.to_status) });
       continue;
     }
     out.push({ ...a, fromText: logValueText(a.field, a.from_value, a.season), toText: logValueText(a.field, a.to_value, a.season) });
@@ -114,6 +114,62 @@ export function collapseRuns<T extends HistRow>(lines: readonly HistLine<T>[]): 
       from_value: oldest.from_value,
       fromText: logValueText(newest.field, oldest.from_value, newest.season),
       toText: logValueText(newest.field, newest.to_value, newest.season),
+    });
+  }
+  return out;
+}
+
+/** One History row on the title sheet (pick A, rules #8): one per day per kind of step. */
+export interface DayRow { key: string; day: string; text: string; count: string | null; via: string | null }
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const localDay = (ms: number) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+
+/** "Today", "Yesterday", else "Mon 15 Dec" (his local calendar). */
+export function dayLabel(ms: number, now = Date.now()): string {
+  const days = Math.round((localDay(now) - localDay(ms)) / 86_400_000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const d = new Date(ms);
+  return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+/**
+ * One title's History, one row per day (pure; the log stays append-only): a day's
+ * steps on the same counter read "Ch 131 → 134 · 4 chapters"; a day that ends where
+ * it began shows nothing. Status changes and season + episode jumps keep their own row.
+ * `lines` are newest first and already collapsed (collapseRuns).
+ */
+export function dayRows<T extends HistRow>(lines: readonly HistLine<T>[], now = Date.now()): DayRow[] {
+  const out: DayRow[] = [];
+  const steppable = (l: HistLine<T>) => !l.pair && (l.field === 'current_chapter' || l.field === 'current_episode');
+  for (let i = 0; i < lines.length; i++) {
+    const newest = lines[i];
+    const at = Date.parse(newest.created_at);
+    const day = dayLabel(at, now);
+    const via = originLabel(newest.origin);
+    if (!steppable(newest)) {
+      out.push({ key: String(newest.id), day, text: `${newest.fromText} → ${newest.toText}`, count: null, via });
+      continue;
+    }
+    let oldest = newest;
+    while (i + 1 < lines.length) {
+      const o = lines[i + 1];
+      if (!steppable(o) || o.field !== newest.field || (o.season ?? null) !== (newest.season ?? null)
+        || (o.origin ?? null) !== (newest.origin ?? null) || localDay(Date.parse(o.created_at)) !== localDay(at)) break;
+      oldest = o;
+      i++;
+    }
+    const from = oldest.from_value ?? 0, to = newest.to_value ?? 0;
+    if (from === to) continue;
+    const n = to - from;
+    const unit = newest.field === 'current_chapter' ? 'chapter' : 'episode';
+    out.push({
+      key: String(newest.id), day, via,
+      // "Ch 131 → 134": the unit is said once.
+      text: `${oldest.fromText} → ${oldest.fromText.startsWith('Ch ') && newest.toText.startsWith('Ch ') ? newest.toText.slice(3) : newest.toText}`,
+      count: n > 0 ? `${n} ${unit}${n === 1 ? '' : 's'}` : `${-n} back`,
     });
   }
   return out;

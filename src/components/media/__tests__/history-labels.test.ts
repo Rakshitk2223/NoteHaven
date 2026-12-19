@@ -24,7 +24,7 @@ describe('historyLines: one write, one line', async () => {
   });
   it('a film marked Watched (field status, migration 33) reads as its statuses', () => {
     const row = { id: 20, media_id: 7, field: 'status', from_value: null, to_value: null, season: null, kind: 'log', from_status: 'Plan to Watch', to_status: 'Completed', created_at: at };
-    expect(historyLines([row]).map((l) => `${l.fromText} → ${l.toText}`)).toEqual(['Plan to Watch → Completed']);
+    expect(historyLines([row]).map((l) => `${l.fromText} → ${l.toText}`)).toEqual(['Not started → Finished']); // one name per state (pick A #9)
     expect(historyLines([{ ...row, from_status: null }])[0].fromText).toBe('No status');
   });
   it('rows from different writes stay separate lines', () => {

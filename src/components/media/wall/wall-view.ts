@@ -7,7 +7,6 @@
 //   cardLine(item)      the card's status line: "Ch 134 · 148 new", "Not started", "Finished", "Paused · Ch 40"
 //   posterLabel(item)   "Ch 134 · 2 new", "S4 · E20 · E21 out", "Completed · S4 out"
 //   heroActions(item)   "+1 · Ch 135" and "Caught up · 136", or "Start S4" on a returning show
-//   barPercent(item)    the thin progress bar under a poster (null: no bar)
 
 import type { ProgressPosition } from '@/lib/media-progress';
 import { behindCount, latestOf, numLabel } from '@/components/media/progress-view';
@@ -88,6 +87,14 @@ function extraFor(item: MediaItem): string | null {
   return behind === 1 && latest != null ? `E${latest} out` : `${behind} new`;
 }
 
+/** His status in the rules panel's words (#9): the stored value stays, only the name he sees changes. */
+export function statusName(status: string | null | undefined): string {
+  if (isPlanTo(status)) return 'Not started';
+  if (status === 'Completed') return 'Finished';
+  if (status === 'On Hold') return 'Paused';
+  return status || 'No status';
+}
+
 /**
  * The card's one status line (pick A, rules panel #9): one name per state, everywhere.
  *   Reading / Watching  → where he is ("Ch 134", "S4 · E20"), else "Reading" / "Watching";
@@ -153,15 +160,6 @@ export function heroActions(item: MediaItem): HeroActions {
     return { plus: { label: `+1 · E${next}` }, caughtUp, startSeason: null };
   }
   return { plus: null, caughtUp: null, startSeason: null };
-}
-
-/** How far along, 0–100, against the latest known; null when there's no honest bar. */
-export function barPercent(item: MediaItem): number | null {
-  if (!isReadable(item) && !isWatchable(item)) return null;
-  const latest = latestOf(item, null);
-  const at = isReadable(item) ? item.current_chapter ?? 0 : item.current_episode ?? 0;
-  if (latest == null || latest <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((at / latest) * 100)));
 }
 
 /**

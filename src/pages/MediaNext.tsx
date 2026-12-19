@@ -258,6 +258,20 @@ export default function MediaNext() {
     return Object.fromEntries(WALL_STATUSES.map((s) => [s.id, inCat.filter((i) => statusMatches(i.status, s.id)).length])) as Record<WallStatus, number>;
   }, [items, filter.category]);
   const openItem = useMemo(() => (openId == null ? null : items.find((i) => i.id === openId) ?? null), [items, openId]);
+  // The sheet's "Up next · 2 of 7" and "Next: …": Up next's order as it was when the sheet opened,
+  // so a +1 inside the sheet (which re-sorts Up next) never renumbers what he's looking at.
+  const [sheetOrder, setSheetOrder] = useState<number[] | null>(null);
+  useEffect(() => {
+    if (openId == null) setSheetOrder(null);
+    else setSheetOrder((o) => o ?? (upNextList?.entries.map((e) => e.item.id) ?? null));
+  }, [openId, upNextList]);
+  const sheetUpNext = useMemo(() => {
+    const order = sheetOrder ?? upNextList?.entries.map((e) => e.item.id) ?? [];
+    if (openId == null || order.length === 0) return undefined;
+    const k = order.indexOf(openId);
+    const nextId = k >= 0 ? order[k + 1] : order[0];
+    return { pos: k >= 0 ? k + 1 : null, total: order.length, next: nextId == null ? null : items.find((i) => i.id === nextId) ?? null };
+  }, [sheetOrder, upNextList, openId, items]);
   const ownSelected = categories.find((c) => c.name.toLowerCase() === filter.category.toLowerCase()) ?? null;
   const unlinked = linkRun.unlinked;
   useEffect(() => { setShown(PAGE); setHeld(null); }, [filter]);
@@ -695,7 +709,8 @@ export default function MediaNext() {
         </AlertDialogContent>
       </AlertDialog>
       <TitleSheet item={openItem} checking={checking} busy={openItem ? updatingIds.has(openItem.id) : false}
-        onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink} />
+        onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink}
+        upNext={sheetUpNext} onNext={(next) => setOpenId(next.id)} />
       <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items}
         onClose={() => { setAddOpen(false); setLinkItem(null); }}
         onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }}

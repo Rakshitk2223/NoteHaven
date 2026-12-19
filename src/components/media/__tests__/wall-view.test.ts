@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, canMarkWatched, cardLine, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
+import { canMarkWatched, cardLine, statusName, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -21,6 +21,13 @@ describe('posterLabel', () => {
   });
   it('a finished show that came back says so', () => {
     expect(posterLabel(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }))).toEqual({ main: 'Completed', extra: 'S4 out' });
+  });
+});
+
+describe('statusName (one name per state)', () => {
+  it('renames only the four the panel replaces', () => {
+    expect(['Reading', 'Watching', 'Plan to Read', 'Plan to Watch', 'Completed', 'On Hold', 'Dropped', null].map(statusName))
+      .toEqual(['Reading', 'Watching', 'Not started', 'Not started', 'Finished', 'Paused', 'Dropped', 'No status']);
   });
 });
 
@@ -91,12 +98,7 @@ describe('heroActions (an updating page: no "Read chapter")', () => {
   });
 });
 
-describe('barPercent / newSeasonOf', () => {
-  it('against the latest known; no bar when unknown', () => {
-    expect(barPercent(item({ current_chapter: 50, last_known_latest_chapter: 100 }))).toBe(50);
-    expect(barPercent(item({ current_chapter: 50 }))).toBeNull();
-    expect(barPercent(item({ type: 'Movie' }))).toBeNull();
-  });
+describe('newSeasonOf', () => {
   it('newSeasonOf only for watch titles past their season', () => {
     expect(newSeasonOf(item({ type: 'Series', current_season: 2, last_known_latest_season: 3 }))).toBe(3);
     expect(newSeasonOf(item({ type: 'Series', current_season: 3, last_known_latest_season: 3 }))).toBeNull();

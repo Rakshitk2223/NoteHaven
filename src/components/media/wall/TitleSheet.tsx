@@ -8,12 +8,12 @@
 // casProgressWrite). Status is his own field, saved straight to his row.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, FolderInput, History as HistoryIcon, ImageIcon, ImageOff, Link2, Minus, MoreHorizontal, Pencil, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
+import { Check, ChevronRight, ExternalLink, FolderInput, History as HistoryIcon, ImageIcon, ImageOff, Link2, Minus, MoreHorizontal, Pencil, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
 import { removeAdded } from '@/lib/media-add';
 import { moveTitles } from '@/lib/media-category-move';
 import { kindOf, typeNames } from '@/lib/media-types';
 import { logStatusChange } from '@/lib/media-progress-write';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
-import { collapseRuns, historyLines, isMissingColumn, originLabel, STATUS_COLS } from '@/components/media/history-labels';
+import { collapseRuns, dayRows, historyLines, isMissingColumn, STATUS_COLS } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
 import { EditDetailsSheet } from './EditDetailsSheet';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalk, type WalkState } from '@/components/media/update-pass';
@@ -36,7 +36,7 @@ import { aheadOfLatest } from '@/lib/media-update';
 import { absoluteEpisode } from '@/lib/show-parts';
 import { updateTruth, agoText, latestBy } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
-import { barPercent, canMarkWatched, categoryMoveNote, heroActions, isPlanTo, posterLabel, suspectLink } from './wall-view';
+import { canMarkWatched, cardLine, categoryMoveNote, heroActions, isPlanTo, progressText, statusName, suspectLink } from './wall-view';
 import { WALL_KEY } from '@/hooks/media/useWallLibrary';
 import { createStatusWriter } from '@/hooks/media/status-writer';
 import { ShowParts } from './ShowParts';
@@ -59,12 +59,20 @@ interface TitleSheetProps {
   /** reopen: a Completed title that grew goes back to Reading / Watching (D1). */
   onSet: (item: MediaItem, patch: Partial<ProgressPosition>, opts?: { reopen?: boolean }) => void;
   onLink: (item: MediaItem) => void;
+  /** Where this title sits in Up next ("Up next · 2 of 7"), and the one after it ("Next: …"). */
+  upNext?: { pos: number | null; total: number; next: MediaItem | null };
+  onNext?: (item: MediaItem) => void;
+}
+
+function NextLine({ item }: { item: MediaItem }) {
+  const l = cardLine(item);
+  return <span className="block truncate text-caption text-muted-foreground">{l.main}{l.extra && <> · <span className="font-semibold text-foreground">{l.extra}</span></>}</span>;
 }
 
 interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; from_status?: string | null; to_status?: string | null; created_at: string }
 
 
-export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink }: TitleSheetProps) {
+export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink, upNext, onNext }: TitleSheetProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const id = item?.id;
@@ -125,7 +133,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     queryFn: async () => {
       const BASE = 'id, field, from_value, to_value, season, kind, origin, created_at';
       const run = (cols: string) => supabase.from('media_progress_log').select(cols as never)
-        .eq('media_id', id!).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(8);
+        .eq('media_id', id!).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(60);
       // The status columns arrive with migration 33; without them History reads as before.
       let { data, error } = await run(`${BASE}, ${STATUS_COLS}`);
       if (error && isMissingColumn(error)) ({ data, error } = await run(BASE));
@@ -135,15 +143,13 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   });
 
   if (!item) return null;
-  // A run of taps reads as one line; a +1 and its −1 as none (the log itself keeps every row).
-  const histLines = history.data ? collapseRuns(historyLines(history.data)) : [];
+  // One row per day: a run of taps reads as one line, a +1 and its −1 as none (the log itself keeps every row).
+  const histDays = history.data ? dayRows(collapseRuns(historyLines(history.data))).slice(0, 6) : [];
   const reading = isReadable(item);
   const watching = isWatchable(item);
   const truth = updateTruth(item, { checking });
-  const label = posterLabel(item);
   const actions = heroActions(item);
   const latest = latestOf(item, null);
-  const bar = barPercent(item);
   const resume = cleanResumeUrl(item.resume_url);
   const value = reading ? item.current_chapter ?? 0 : item.current_episode ?? 0;
   const season = item.current_season || 1;
@@ -168,7 +174,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     },
     notify: (n) => {
       if (n.kind === 'saved') {
-        toast({ title: `${n.from} → ${n.to}`, description: item.title, action: <ToastAction altText="Undo" onClick={() => { void n.undo(); }}>Undo</ToastAction> });
+        toast({ title: `${statusName(n.from)} → ${statusName(n.to)}`, description: item.title, action: <ToastAction altText="Undo" onClick={() => { void n.undo(); }}>Undo</ToastAction> });
       } else if (n.kind === 'failed') {
         toast({ title: n.text, description: 'The status is as it was.', variant: 'destructive', action: <ToastAction altText="Retry" onClick={() => { void n.retry(); }}>Retry</ToastAction> });
       } else {
@@ -280,68 +286,88 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     }
   };
 
-  const stepBtn = 'grid h-14 w-14 shrink-0 place-items-center rounded-2xl border text-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+  // Edit details REPLACES the sheet (rules #21): never a dialog stacked on this one. Closing it comes back here.
+  if (detailsOpen) return <EditDetailsSheet item={item} onClose={() => setDetailsOpen(false)} />;
+
+  // The sheet's line is the card's, with his place on a finished title and "of 282" where it helps.
+  const card = cardLine(item);
+  const place = progressText({ ...item, status: 'Watching' });
+  const line = item.status === 'Completed' && place ? { ...card, main: `Finished · ${place}` } : card;
+  const ofLatest = (reading || watching) && latest != null && value > 0 && latest > value && !isPlanTo(item.status) && line.main.endsWith(place) ? ` of ${latest}` : '';
+  const steppable = (reading || watching) && !hasParts && !partsPending;
+  const catchUp = actions.caughtUp && latest != null ? latest - value : null;
+  const menuItem = 'min-h-[44px]';
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent {...keepOpenOnToast}>
-        <div className="flex gap-4 pr-10">
-          <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl ring-1 ring-border sm:w-28">
+        <div className="-mt-1 flex min-h-[44px] items-center gap-2 pr-12">
+          {upNext?.pos != null && (
+            <p className="truncate text-caption text-muted-foreground">Up next · {upNext.pos} of {upNext.total}</p>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" className="ml-auto h-[44px] w-[44px] shrink-0 rounded-full px-0" aria-label={`More for ${item.title}`}>
+                <MoreHorizontal className="h-5 w-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuItem className={menuItem} onSelect={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit details</DropdownMenuItem>
+              <DropdownMenuItem className={menuItem} onSelect={() => setCoverOpen(true)}><ImageIcon className="h-4 w-4" /> Change cover</DropdownMenuItem>
+              <DropdownMenuItem className={menuItem} onSelect={() => onLink(item)}><Link2 className="h-4 w-4" /> {linked ? 'Change link' : 'Link to source'}</DropdownMenuItem>
+              <DropdownMenuItem className={cn(menuItem, 'text-destructive focus:text-destructive')} onSelect={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Remove from Media</DropdownMenuItem>
+              {/* Only when they apply: never a disabled row. */}
+              {(prevCover.data || item.cover_pinned || item.cover_image || linked) && <DropdownMenuSeparator />}
+              {prevCover.data && (
+                <DropdownMenuItem className={menuItem} onSelect={() => void restorePrevCover()}><HistoryIcon className="h-4 w-4" /> Restore previous cover</DropdownMenuItem>
+              )}
+              {item.cover_pinned && (
+                <DropdownMenuItem className={menuItem} onSelect={() => void unpinCover()}><Pin className="h-4 w-4" /> Unpin cover</DropdownMenuItem>
+              )}
+              {item.cover_image && (
+                <DropdownMenuItem className={menuItem} onSelect={() => void removeCover()}><ImageOff className="h-4 w-4" /> Remove cover</DropdownMenuItem>
+              )}
+              {linked && (
+                <DropdownMenuItem className={cn(menuItem, 'text-destructive focus:text-destructive')} onSelect={() => setConfirmUnlink(true)}><Unlink className="h-4 w-4" /> Remove link</DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <div className="flex gap-4">
+          <div className="relative aspect-[2/3] w-24 shrink-0 self-start overflow-hidden rounded-md ring-1 ring-border sm:w-28">
             <CoverArt src={shownPart?.cover ?? item.cover_image} title={item.title} initials={1} letterClassName="text-4xl" />
           </div>
           <div className="flex min-w-0 flex-col gap-2">
+            <DialogTitle className="text-xl font-bold leading-tight text-foreground">{item.title}</DialogTitle>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => setMoveTo(item.type)} aria-label={`Category ${item.type}. Change category`}
-                className="h-8 rounded-full border border-border bg-secondary px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{item.type}</button>
+              {/* Status is a chip under the title (rules #6); category is the one next to it. */}
               <Select value={item.status} onValueChange={(v) => void setStatus(v)}>
-                <SelectTrigger aria-label="Status" className="h-8 w-auto gap-1.5 rounded-full border-primary/50 bg-primary/15 px-3 text-xs font-semibold"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Status" className="h-[36px] w-auto gap-2 rounded-sm border-border bg-secondary px-3 text-label font-medium touch:min-h-[44px]"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {/* A status outside this kind's list (an old cross-kind move) still shows, never a blank pill. */}
                   {[...statusOptionsFor(reading, true), ...(item.status && !statusOptionsFor(reading, true).includes(item.status) ? [item.status] : [])]
-                    .map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    .map((s) => <SelectItem key={s} value={s}>{statusName(s)}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" className="h-10 w-10 rounded-full border-border bg-secondary px-0" aria-label={`More for ${item.title}`}>
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-60">
-                  <DropdownMenuItem className="min-h-11" onSelect={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit details…</DropdownMenuItem>
-                  <DropdownMenuItem className="min-h-11" onSelect={() => setCoverOpen(true)}><ImageIcon className="h-4 w-4" /> Change cover…</DropdownMenuItem>
-                  {prevCover.data && (
-                    <DropdownMenuItem className="min-h-11" onSelect={() => void restorePrevCover()}><HistoryIcon className="h-4 w-4" /> Restore previous cover</DropdownMenuItem>
-                  )}
-                  {item.cover_image && (
-                    <DropdownMenuItem className="min-h-11" onSelect={() => void removeCover()}><ImageOff className="h-4 w-4" /> Remove cover</DropdownMenuItem>
-                  )}
-                  {item.cover_pinned && (
-                    <DropdownMenuItem className="min-h-11" onSelect={() => void unpinCover()}><Pin className="h-4 w-4" /> Unpin cover</DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem className="min-h-11" onSelect={() => onLink(item)}><Link2 className="h-4 w-4" /> {linked ? 'Change link' : 'Link…'}</DropdownMenuItem>
-                  {linked && (
-                    <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive" onSelect={() => setConfirmUnlink(true)}><Unlink className="h-4 w-4" /> Remove link</DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem className="min-h-11" onSelect={() => setMoveTo(item.type)}><FolderInput className="h-4 w-4" /> Change category…</DropdownMenuItem>
-                  <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive" onSelect={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /> Delete title…</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <button type="button" onClick={() => setMoveTo(item.type)} aria-label={`Category ${item.type}. Change category`}
+                className="flex h-[36px] items-center gap-2 rounded-sm border border-border px-3 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-[44px]">
+                <FolderInput className="h-4 w-4" aria-hidden="true" /> {item.type}
+              </button>
             </div>
-            <DialogTitle className="text-2xl font-bold leading-tight text-foreground">{item.title}</DialogTitle>
+            {(reading || watching) && (
+              <p className="text-sm text-muted-foreground">
+                {line.main}{ofLatest}{line.extra && <> · <span className="font-semibold text-foreground">{line.extra}</span></>}
+              </p>
+            )}
             <DialogDescription asChild>
-              <div className={cn('flex items-center gap-1.5 text-xs', truth.canLink ? 'text-warning' : 'text-muted-foreground')}>
-                {truth.kind === 'checking' ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  : truth.canLink ? <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-                <span>{truth.text}{truth.kind === 'checked' && latestBy(item) ? ` · updated by ${latestBy(item)}` : ''}</span>
+              <div className={cn('flex items-center gap-2 text-caption', truth.canLink ? 'text-warning' : 'text-muted-foreground')}>
+                {truth.kind === 'checking' ? <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  : truth.canLink ? <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  : <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                <span>{truth.text}{truth.kind === 'checked' && latestBy(item) ? ` · updated by ${latestBy(item)}` : ''}{truth.canLink ? ' · Link it from ⋯' : ''}</span>
               </div>
             </DialogDescription>
-            {truth.canLink && (
-              <Button type="button" size="sm" variant="outline" className="h-9 w-fit border-warning/60 text-warning" onClick={() => onLink(item)}>
-                <Link2 className="h-4 w-4" aria-hidden="true" /> Link it so it updates
-              </Button>
-            )}
           </div>
         </div>
 
@@ -350,15 +376,12 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
         )}
 
         {suspectLink(item) ? (
-          <div className="flex flex-col gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
+          <div className="flex flex-col gap-1 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
             <p className="font-semibold text-foreground">This link may be the wrong title</p>
-            <p className="text-muted-foreground">You’re on chapter {item.current_chapter}; the linked source lists {item.last_known_latest_chapter}. Your number stays as it is.</p>
-            <Button type="button" size="sm" variant="outline" className="h-10 w-fit border-warning/60 text-warning" onClick={() => onLink(item)}>
-              <Link2 className="h-4 w-4" aria-hidden="true" /> Change link
-            </Button>
+            <p className="text-muted-foreground">You’re on chapter {item.current_chapter}; the linked source lists {item.last_known_latest_chapter}. Your number stays as it is. Change it from ⋯ → Change link.</p>
           </div>
         ) : ahead && (
-          <div className="flex gap-2.5 rounded-xl border border-accent-2/40 bg-accent-2/10 p-3 text-sm">
+          <div className="flex gap-2 rounded-md border border-accent-2/40 bg-accent-2/10 p-3 text-sm">
             <RefreshCw className={cn('mt-0.5 h-4 w-4 shrink-0 text-accent-2', truth.kind === 'checking' && 'animate-spin')} aria-hidden="true" />
             <div>
               <p className="font-semibold text-foreground">{truth.kind === 'checking' ? 'Checking the source now' : 'You’re ahead of the source'}</p>
@@ -380,93 +403,76 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
         )}
 
         {loadingSeasons && (
-          <p className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2 rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the seasons…
           </p>
         )}
         {seasonsFailed && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
             <span>Couldn’t load the seasons. Your own season and episode below still work.</span>
-            <Button type="button" variant="outline" className="h-10" onClick={retryWalk}>Retry</Button>
+            <Button type="button" variant="outline" className="h-[44px]" onClick={retryWalk}>Retry</Button>
           </div>
         )}
         {noSeasons && (
-          <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          <p className="rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
             The source doesn’t list this show’s seasons. Your own season and episode below still work.
           </p>
         )}
 
-        {(reading || watching) && !hasParts && !partsPending && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-medium text-muted-foreground">{reading ? 'Chapter' : value === 0 ? (isPlanTo(item.status) ? `Season ${season} · not started` : `Season ${season}`) : `Season ${season} · Episode`}</span>
-              {label.extra && (
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-2">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent-2" />
-                  {latest != null ? `Latest ${latest} · ${label.extra}` : label.extra}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <button type="button" disabled={value <= 0} onClick={() => onStep(item, -1)} aria-label="One less"
-                className={cn(stepBtn, 'border-border-strong bg-secondary text-muted-foreground hover:text-foreground')}>
-                <Minus className="h-5 w-5" />
-              </button>
-              {/* Tap the number to type where he is (starting midway is the normal case). */}
-              <button type="button" onClick={() => setEditing(true)} aria-label={`${reading ? 'Chapter' : `Season ${season}, episode`} ${value}. Type where you are.`}
-                className="min-h-14 min-w-20 rounded-xl px-2 text-5xl font-extrabold tabular-nums text-foreground underline decoration-border-strong decoration-dotted underline-offset-8 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <span aria-live="polite">{value}</span>
-              </button>
-              <button type="button" onClick={() => onStep(item, 1)} aria-label="One more"
-                className={cn(stepBtn, 'border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}>
-                <Plus className="h-5 w-5" />
-              </button>
-            </div>
-            {bar != null && (
-              <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-foreground/15">
-                <div className="h-full rounded-full bg-gradient-brand" style={{ width: `${bar}%` }} />
-              </div>
-            )}
-            {watching && (
-              <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
-                <span className="text-muted-foreground">Season</span>
-                <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" size="icon" className="h-11 w-11" disabled={season <= 1} onClick={() => onStep(item, -1, 'current_season')} aria-label="Previous season">
-                    <Minus className="h-4 w-4" />
-                  </Button>
-                  <span className="w-8 text-center font-bold tabular-nums">{season}</span>
-                  {/* A season the source doesn't list yet is his to add: never blocked. */}
-                  <Button type="button" variant="outline" size="icon" className="h-11 w-11" disabled={busy} onClick={() => onSet(item, { current_season: season + 1, current_episode: 0 })} aria-label="Next season">
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
+        {/* The one accent on the sheet: the +1 he's about to make (56 px, full width). Never disabled: taps queue. */}
         {canMarkWatched(item) ? (
-          // A film: one button. Completed, with Undo (the status toast).
-          <Button type="button" className="h-12 w-full text-base" onClick={() => setStatus('Completed')}>
-            <Check className="h-4 w-4" aria-hidden="true" /> Watched
+          <Button type="button" className="h-[56px] w-full text-base font-semibold" onClick={() => setStatus('Completed')}>
+            <Check className="h-5 w-5" aria-hidden="true" /> Watched
           </Button>
-        ) : hasParts || partsPending ? null : actions.startSeason ? (
-          <Button type="button" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch, { reopen: true })}>
-            <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
+        ) : steppable && actions.startSeason ? (
+          <Button type="button" className="h-[56px] w-full text-base font-semibold" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch, { reopen: true })}>
+            <Play className="h-5 w-5" aria-hidden="true" /> {actions.startSeason.label}
           </Button>
-        ) : actions.caughtUp ? (
-          <Button type="button" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch, { reopen: true })}>
-            <Check className="h-4 w-4" aria-hidden="true" /> {actions.caughtUp.label}
+        ) : steppable && actions.plus ? (
+          <Button type="button" className="h-[56px] w-full text-base font-semibold tabular-nums" onClick={() => onStep(item, 1)}>
+            {actions.plus.label}
           </Button>
         ) : null}
 
+        {steppable && (
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" disabled={value <= 0} onClick={() => onStep(item, -1)} aria-label={`One less for ${item.title}`}
+              className="h-[44px] w-[44px] shrink-0 rounded-sm px-0">
+              <Minus className="h-5 w-5" aria-hidden="true" />
+            </Button>
+            {catchUp != null && catchUp > 0 && (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch, { reopen: true })}
+                aria-label={`Catch up to ${latest}`} className="h-[44px] flex-1 rounded-sm font-semibold tabular-nums">
+                Catch up · +{catchUp}
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={() => setEditing(true)} className={cn('h-[44px] rounded-sm font-semibold', catchUp != null && catchUp > 0 ? 'shrink-0' : 'ml-auto')}>
+              <Pencil className="h-4 w-4" aria-hidden="true" /> Set place
+            </Button>
+          </div>
+        )}
+
+        {steppable && watching && (
+          <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
+            <span className="text-muted-foreground">Season {season}</span>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" className="h-[44px] w-[44px] rounded-sm px-0" disabled={season <= 1} onClick={() => onStep(item, -1, 'current_season')} aria-label="Previous season">
+                <Minus className="h-4 w-4" />
+              </Button>
+              {/* A season the source doesn't list yet is his to add: never blocked. */}
+              <Button type="button" variant="outline" className="h-[44px] w-[44px] rounded-sm px-0" disabled={busy} onClick={() => onSet(item, { current_season: season + 1, current_episode: 0 })} aria-label="Next season">
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        )}
+
         {resume && (
-          <Button asChild variant="outline" className="h-11 w-full">
+          <Button asChild variant="ghost" className="h-[44px] w-full justify-start rounded-sm px-2 text-muted-foreground">
             <a href={resume} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Open where you {reading ? 'read' : 'watch'}</a>
           </Button>
         )}
 
-        {detailsOpen && <EditDetailsSheet item={item} onClose={() => setDetailsOpen(false)} />}
         {coverOpen && (
           <Suspense fallback={null}>
             <ChangeCover item={item} onOpenChange={(o) => { if (!o) setCoverOpen(false); }} onChanged={() => refreshLists()} />
@@ -529,26 +535,42 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             onSave={(patch) => onSet(item, patch)} onClose={() => setEditing(false)} />
         )}
 
-        <section aria-label="History" className="flex flex-col gap-2">
-            <h3 className="text-base font-bold text-foreground">History</h3>
-            {history.isLoading ? (
-              <div className="loading-shimmer h-12 rounded-xl" aria-busy="true" />
-            ) : !histLines.length ? (
-              <p className="rounded-xl border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">Nothing logged yet. Every +1, import and undo shows up here.</p>
-            ) : (
-            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-              {histLines.map((h) => (
-                <li key={h.id} className="flex items-center gap-3 px-3.5 py-3 text-sm">
-                  {h.origin ? <Upload className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : h.kind === 'undo' ? <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : <Plus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
-                  <span className="font-semibold text-foreground">{h.fromText} → {h.toText}</span>
-                  <span className="ml-auto truncate text-xs text-muted-foreground">
-                    {originLabel(h.origin) ?? (h.kind === 'undo' ? 'Undone' : 'You')} · {agoText(Date.parse(h.created_at), Date.now())}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            )}
+        <section aria-labelledby="sheet-history" className="flex flex-col gap-2 border-t border-border pt-4">
+          <h3 id="sheet-history" className="text-base font-bold text-foreground">History</h3>
+          {history.isLoading ? (
+            <div className="loading-shimmer h-12 rounded-md" aria-busy="true" />
+          ) : !histDays.length ? (
+            <p className="text-sm text-muted-foreground">Nothing logged yet. Every +1, import and undo shows up here.</p>
+          ) : (
+            <>
+              <ul className="flex flex-col">
+                {histDays.map((h) => (
+                  <li key={h.key} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-baseline gap-3 py-2 text-sm">
+                    <span className="text-muted-foreground">{h.day}</span>
+                    <span className="truncate font-medium text-foreground">{h.text}</span>
+                    <span className="text-caption text-muted-foreground">{[h.count, h.via].filter(Boolean).join(' · ')}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-caption text-muted-foreground">A +1 you undid straight away is not listed.</p>
+            </>
+          )}
         </section>
+
+        {upNext?.next && onNext && (
+          // Steps through Up next without closing: the next title opens in place of this one.
+          <button type="button" onClick={() => onNext(upNext.next!)}
+            className="-mx-2 flex min-h-[56px] items-center gap-3 rounded-md border-t border-border px-2 pt-3 text-left hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="relative block h-[48px] w-[32px] shrink-0 overflow-hidden rounded-sm ring-1 ring-border">
+              <CoverArt src={upNext.next.cover_image} title={upNext.next.title} initials={1} letterClassName="text-sm" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-foreground">Next: {upNext.next.title}</span>
+              <NextLine item={upNext.next} />
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+        )}
       </DialogContent>
     </Dialog>
   );
