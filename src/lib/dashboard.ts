@@ -63,12 +63,11 @@ export interface WidgetProps {
   onRetry?: () => void;
 }
 
-// The grid has two columns (lib/dashboard-pack): ¼ and ½ are one column, ¾ and Full
-// are both. The four stored values stay so saved layouts keep working.
+// The grid has two columns (lib/dashboard-pack): ¼ ½ ¾ are one column, Full is both. The four stored values stay so saved layouts keep working.
 export const sizeLabels: Record<WidgetSize, string> = {
   quarter: 'Half',
   half: 'Half',
-  'three-quarters': 'Full',
+  'three-quarters': 'Half',
   full: 'Full'
 };
 

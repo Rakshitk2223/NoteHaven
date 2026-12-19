@@ -3,12 +3,12 @@
 //
 // He picks a width per widget; four widths (¼ ½ ¾ full) on a four-column grid
 // left gaps beside short rows that read as random placement. Now there are two:
-// narrow (one column) and wide (both). A narrow widget left alone in its row
+// narrow (one column: ¼ ½ ¾) and wide (both: Full only, for widgets that need it). A narrow widget left alone in its row
 // pulls the next narrow one up beside it; with none left, it widens to fill.
 
 export type PackSize = 'quarter' | 'half' | 'three-quarters' | 'full';
 
-export const isWideSize = (size: PackSize) => size === 'three-quarters' || size === 'full';
+export const isWideSize = (size: PackSize) => size === 'full';
 
 export interface Packed<T> {
   item: T;

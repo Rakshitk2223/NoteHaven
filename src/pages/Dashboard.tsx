@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Settings2, LayoutDashboard, Lock, ListChecks, CalendarDays, Wallet, ChevronDown } from 'lucide-react';
+import { Settings2, LayoutDashboard, Lock, ListChecks, CalendarDays, Wallet, ChevronDown, CheckCircle2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { PageShell } from '@/components/PageShell';
@@ -134,6 +134,20 @@ const rollRenewalsForward = (
 };
 
 /** A note still called "New Note" (or untitled) is usually an empty one: don't feature it. */
+/** What each widget says in the "All clear" line when it has nothing to show. */
+const ALL_CLEAR: Record<string, { text: string; to: string }> = {
+  today: { text: 'Nothing due today', to: '/calendar' },
+  tasks: { text: 'No open tasks', to: '/tasks' },
+  subscriptions: { text: 'No renewals in 30 days', to: '/subscriptions' },
+  birthdays: { text: 'No birthdays saved', to: '/birthdays' },
+  notes: { text: 'No notes yet', to: '/notes' },
+  media: { text: 'Nothing in progress', to: '/media' },
+  prompts: { text: 'No favourite prompts', to: '/library' },
+  pinned: { text: 'Nothing pinned', to: '/notes' },
+  tags: { text: 'No tags yet', to: '/tags' },
+  ledger: { text: 'No money in or out this month', to: '/ledger' },
+};
+
 const isPlaceholderTitle = (title: string | null) => !title?.trim() || /^new note$/i.test(title.trim());
 
 /** Union of two task lists by id, first list wins (keeps due-date order first). */
@@ -957,9 +971,10 @@ const Dashboard = () => {
       .sort((a, b) => a.position - b.position);
   }, [widgets, widgetsLoaded]);
 
-  // Which widgets have nothing to show right now. Empty ones go after the rest and
-  // take half a row, so two quiet cards share a short row instead of one empty card
-  // stretching to its neighbour's height (butler, 2026-12-19).
+  // Which widgets have nothing to show right now. Empty ones leave the grid and
+  // become one quiet "All clear" line under it; a widget gets its card back the
+  // moment it has content (butler, 2026-12-19). Countdowns keeps its card: its Add
+  // button lives there.
   const isWidgetEmpty = (w: DashboardWidget): boolean => {
     if (loading) return false;
     const todayYMD = dateToYMD(new Date());
@@ -981,12 +996,8 @@ const Dashboard = () => {
       default: return false;
     }
   };
-  const gridWidgets = (() => {
-    const full = visibleWidgets.filter((w) => !isWidgetEmpty(w));
-    const empty = visibleWidgets.filter((w) => isWidgetEmpty(w)).map((w) => ({ ...w, size: 'half' as const }));
-    // Packed apart: a lone empty card never pairs with a tall full one.
-    return [...packTwoColumns(full), ...packTwoColumns(empty)];
-  })();
+  const emptyWidgets = visibleWidgets.filter((w) => w.type !== 'countdowns' && isWidgetEmpty(w));
+  const gridWidgets = packTwoColumns(visibleWidgets.filter((w) => !emptyWidgets.includes(w)));
 
   const toggleMore = () =>
     setMoreOpen((v) => {
@@ -1119,6 +1130,7 @@ const Dashboard = () => {
           ))}
         </div>
       ) : (
+        <>
         <Stagger
           className={cn(
             // Two columns from the iPad up, packed so no row has a hole (lib/dashboard-pack).
@@ -1132,6 +1144,28 @@ const Dashboard = () => {
             </MasonryItem>
           ))}
         </Stagger>
+        {emptyWidgets.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" role="group" aria-label="All clear">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+            {emptyWidgets.map((w, i) => {
+              const clear = ALL_CLEAR[w.type];
+              if (!clear) return null;
+              return (
+                <span key={w.id} className="flex items-center gap-2">
+                  {i > 0 && <span aria-hidden>·</span>}
+                  <button
+                    type="button"
+                    onClick={() => navigate(clear.to)}
+                    className="inline-flex h-10 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8"
+                  >
+                    {clear.text}
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+        </>
       )}
 
       <WidgetManager

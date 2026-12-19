@@ -29,8 +29,8 @@ describe('packTwoColumns', () => {
     expect(layout([w('a', 'half'), w('b', 'half'), w('c', 'quarter')])).toBe('a b c=');
   });
 
-  it('treats three-quarters as wide', () => {
-    expect(layout([w('a', 'three-quarters'), w('b', 'half'), w('c', 'half')])).toBe('a= b c');
+  it('treats three-quarters as narrow: only Full spans both columns', () => {
+    expect(layout([w('a', 'three-quarters'), w('b', 'half'), w('c', 'full')])).toBe('a b c=');
   });
 
   it('leaves no holes in a mixed layout', () => {
