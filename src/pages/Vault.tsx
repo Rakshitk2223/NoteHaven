@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useListQuery, optimistic } from "@/hooks/use-list-query";
 import {
@@ -43,7 +43,10 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stagger } from "@/components/ui/motion";
-import { useToast } from "@/components/ui/use-toast";
+import { useToast, toast as showToast } from "@/components/ui/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { UNDO_TOAST_MS } from "@/components/ui/toast-duration";
+import { holdReload } from "@/lib/app-update";
 import { TAG_COLORS } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import {
@@ -60,7 +63,6 @@ import {
   moveFile,
   moveFiles,
   toggleStar,
-  deleteFile,
   deleteFiles,
   downloadFile,
   downloadFolderAsZip,
@@ -77,11 +79,34 @@ import { VaultFileCard } from "@/components/vault/VaultFileCard";
 import { FilePreviewModal, FilePreviewPane } from "@/components/vault/FilePreviewModal";
 import { MoveToFolderDialog } from "@/components/vault/MoveToFolderDialog";
 import { DuplicateResolveDialog } from "@/components/vault/DuplicateResolveDialog";
-import { quotedList } from '@/components/confirm-copy';
 
 const VIEW_KEY = "vault-view";
 const VAULT_FOLDERS_KEY = ['vault', 'folders'] as const;
 const VAULT_FILES_KEY = ['vault', 'files'] as const;
+
+// ── Deleting with Undo ───────────────────────────────────────────────────────
+// A deleted file leaves the list at once; its row and stored object are removed only
+// when the Undo toast runs out (or the page is hidden or closed), and Undo cancels it.
+// Module scope, so a delete started here still completes after a route change.
+type PendingDelete = { files: VaultFile[]; timer: ReturnType<typeof setTimeout>; commit: () => void };
+const pendingDeletes = new Map<number, PendingDelete>();
+const pendingListeners = new Set<() => void>();
+let pendingIds: ReadonlySet<number> = new Set();
+let pendingSeq = 0;
+function emitPending() {
+  pendingIds = new Set([...pendingDeletes.values()].flatMap((p) => p.files.map((f) => f.id)));
+  holdReload("vault-delete", pendingDeletes.size > 0); // an app update must not reload them away
+  pendingListeners.forEach((l) => l());
+}
+const subscribePending = (l: () => void) => { pendingListeners.add(l); return () => { pendingListeners.delete(l); }; };
+const pendingSnapshot = () => pendingIds;
+function flushPendingDeletes() {
+  for (const p of [...pendingDeletes.values()]) { clearTimeout(p.timer); p.commit(); }
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPendingDeletes);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushPendingDeletes(); });
+}
 
 const Vault = () => {
   const { toast } = useToast();
@@ -93,8 +118,13 @@ const Vault = () => {
   const foldersQuery = useListQuery<VaultFolder>(VAULT_FOLDERS_KEY, fetchFolders);
   const filesQuery = useListQuery<VaultFile>(VAULT_FILES_KEY, fetchFiles);
   const folders = foldersQuery.data;
-  const files = filesQuery.data;
   const setFiles = filesQuery.setData;
+  // Files waiting out their Undo stay hidden, even if a refetch brings them back.
+  const hiddenIds = useSyncExternalStore(subscribePending, pendingSnapshot);
+  const files = useMemo(
+    () => (hiddenIds.size ? filesQuery.data.filter((f) => !hiddenIds.has(f.id)) : filesQuery.data),
+    [filesQuery.data, hiddenIds],
+  );
   const loading = foldersQuery.isPending || filesQuery.isPending;
   const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
@@ -122,7 +152,6 @@ const Vault = () => {
   // Multi-select: ticking a checkbox starts it; while anything is ticked a tap ticks.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkDownloading, setBulkDownloading] = useState(false);
 
   // Dialog state
@@ -148,10 +177,6 @@ const Vault = () => {
     open: false,
     id: null,
     name: "",
-  });
-  const [deleteFileState, setDeleteFileState] = useState<{ open: boolean; file: VaultFile | null }>({
-    open: false,
-    file: null,
   });
 
   const loadFailed = !!(foldersQuery.error || filesQuery.error);
@@ -459,19 +484,35 @@ const Vault = () => {
     }
   };
 
-  const confirmDeleteFile = async () => {
-    const file = deleteFileState.file;
-    if (!file) return;
-    try {
-      await deleteFile(file);
-      setFiles((prev) => prev.filter((f) => f.id !== file.id));
-      if (previewFile?.id === file.id) setPreviewFile(null);
-      toast({ title: "File deleted" });
-    } catch {
-      toast({ title: "Error", description: "Could not delete the file.", variant: "destructive" });
-    } finally {
-      setDeleteFileState({ open: false, file: null });
-    }
+  /** Delete with Undo, no confirm (UI-RULES §6). One toast for a bulk delete. */
+  const deleteWithUndo = (toDelete: VaultFile[]) => {
+    if (toDelete.length === 0) return;
+    const key = ++pendingSeq;
+    const ids = new Set(toDelete.map((f) => f.id));
+    const commit = () => {
+      if (!pendingDeletes.delete(key)) return;
+      setFiles((prev) => prev.filter((f) => !ids.has(f.id)));
+      emitPending();
+      deleteFiles(toDelete).catch(() => {
+        // Nothing was removed (rows go first): put them back and say so.
+        setFiles((prev) => [...prev.filter((f) => !ids.has(f.id)), ...toDelete]);
+        showToast({ title: toDelete.length === 1 ? "Couldn’t delete the file" : "Couldn’t delete the files", description: "It’s back in your vault. Check your connection and try again.", variant: "destructive" });
+      });
+    };
+    pendingDeletes.set(key, { files: toDelete, timer: setTimeout(commit, UNDO_TOAST_MS), commit });
+    emitPending();
+    if (previewFile && ids.has(previewFile.id)) setPreviewFile(null);
+    const undo = () => {
+      const p = pendingDeletes.get(key);
+      if (!p) { showToast({ title: "Already deleted", description: "Undo ran out before this tap." }); return; }
+      clearTimeout(p.timer);
+      pendingDeletes.delete(key);
+      emitPending();
+    };
+    toast({
+      title: toDelete.length === 1 ? "File deleted" : `Deleted ${toDelete.length} files`,
+      action: <ToastAction altText="Undo delete" onClick={undo}>Undo</ToastAction>,
+    });
   };
 
   const doMove = async (destId: number | null) => {
@@ -520,19 +561,9 @@ const Vault = () => {
     }
   };
 
-  const doBulkDelete = async () => {
-    const selected = files.filter((f) => selectedIds.has(f.id));
-    if (selected.length === 0) return;
-    try {
-      await deleteFiles(selected);
-      setFiles((prev) => prev.filter((f) => !selectedIds.has(f.id)));
-      exitSelectMode();
-      toast({ title: `Deleted ${selected.length} file${selected.length > 1 ? "s" : ""}` });
-    } catch {
-      toast({ title: "Error", description: "Could not delete the selected files.", variant: "destructive" });
-    } finally {
-      setBulkDeleteOpen(false);
-    }
+  const doBulkDelete = () => {
+    deleteWithUndo(files.filter((f) => selectedIds.has(f.id)));
+    exitSelectMode();
   };
 
   // Folders that can't be a move destination (the folder itself + its subtree).
@@ -613,7 +644,7 @@ const Vault = () => {
     onRename: () => setRenameModal({ open: true, id: file.id, name: file.name }),
     onMove: () => setMoveState({ kind: "file", id: file.id, name: file.name, location: file.folder_id ?? null }),
     onToggleStar: () => handleToggleStar(file),
-    onDelete: () => setDeleteFileState({ open: true, file }),
+    onDelete: () => deleteWithUndo([file]),
   });
 
   const folderProps = (f: VaultFolder) => ({
@@ -635,7 +666,7 @@ const Vault = () => {
     onToggleStar: handleToggleStar,
     onRename: (f: VaultFile) => setRenameModal({ open: true, id: f.id, name: f.name }),
     onMove: (f: VaultFile) => setMoveState({ kind: "file" as const, id: f.id, name: f.name, location: f.folder_id ?? null }),
-    onDelete: (f: VaultFile) => setDeleteFileState({ open: true, file: f }),
+    onDelete: (f: VaultFile) => deleteWithUndo([f]),
   };
 
   const bulkBusy = bulkDownloading;
@@ -765,7 +796,7 @@ const Vault = () => {
             <Button variant="outline" size="sm" onClick={() => setBulkMoveOpen(true)}>
               <FolderInput className="h-4 w-4 mr-2" /> Move
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setBulkDeleteOpen(true)} className="text-destructive hover:text-destructive">
+            <Button variant="outline" size="sm" onClick={doBulkDelete} className="text-destructive hover:text-destructive">
               <Trash2 className="h-4 w-4 mr-2" /> Delete
             </Button>
           </div>
@@ -915,14 +946,15 @@ const Vault = () => {
             </Button>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium tabular-nums text-foreground">{selectedCount} selected</p>
-              <button type="button" onClick={toggleAll} className="text-xs font-medium text-primary">
+              {/* The 14 px line keeps its look; the ::after gives it a 44 px tap area. */}
+              <button type="button" onClick={toggleAll} className="relative text-xs font-medium text-primary after:absolute after:-inset-x-2 after:-inset-y-[15px] after:content-['']">
                 {allShownSelected ? "Select none" : `Select all ${shownFiles.length}`}
               </button>
             </div>
             {[
               { label: bulkBusy ? "Preparing" : "Download", icon: bulkBusy ? Loader2 : Download, spin: bulkBusy, onClick: doBulkDownload, disabled: bulkBusy, danger: false },
               { label: "Move", icon: FolderInput, spin: false, onClick: () => setBulkMoveOpen(true), disabled: false, danger: false },
-              { label: "Delete", icon: Trash2, spin: false, onClick: () => setBulkDeleteOpen(true), disabled: false, danger: true },
+              { label: "Delete", icon: Trash2, spin: false, onClick: doBulkDelete, disabled: false, danger: true },
             ].map(({ label, icon: Icon, spin, onClick, disabled, danger }) => (
               <button
                 key={label}
@@ -1056,22 +1088,6 @@ const Vault = () => {
         title="Delete folder"
         description={`"${deleteFolderState.name}" and everything inside it (sub-folders and files) will be permanently deleted. This cannot be undone.`}
         confirmText="Delete folder"
-      />
-      <ConfirmDialog
-        open={deleteFileState.open}
-        onOpenChange={(open) => setDeleteFileState((s) => ({ ...s, open }))}
-        onConfirm={confirmDeleteFile}
-        title="Delete file"
-        description={`"${deleteFileState.file?.name ?? ""}" will be permanently deleted. This cannot be undone.`}
-        confirmText="Delete file"
-      />
-      <ConfirmDialog
-        open={bulkDeleteOpen}
-        onOpenChange={setBulkDeleteOpen}
-        onConfirm={doBulkDelete}
-        title={`Delete ${selectedIds.size} file${selectedIds.size > 1 ? "s" : ""}`}
-        description={`${quotedList(files.filter((f) => selectedIds.has(f.id)).map((f) => f.name), 'The selected files')} will be permanently deleted. This cannot be undone.`}
-        confirmText="Delete"
       />
 
       <DuplicateResolveDialog
