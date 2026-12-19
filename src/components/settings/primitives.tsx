@@ -77,11 +77,14 @@ interface SegmentedProps<T extends string> {
   onChange: (value: T) => void;
   options: { value: T; label: React.ReactNode; icon?: React.ElementType }[];
   className?: string;
+  /** The visible label that names the group (a Label's id). */
+  'aria-labelledby'?: string;
 }
 
-export function Segmented<T extends string>({ value, onChange, options, className }: SegmentedProps<T>) {
+/** A choice of two to four (UI-RULES §7): one row of toggle buttons, the chosen one raised. */
+export function Segmented<T extends string>({ value, onChange, options, className, 'aria-labelledby': labelledBy }: SegmentedProps<T>) {
   return (
-    <div className={cn('inline-flex items-center gap-1 rounded-xl bg-secondary/60 p-1', className)}>
+    <div role="group" aria-labelledby={labelledBy} className={cn('inline-flex items-center gap-1 rounded-sm bg-secondary p-1', className)}>
       {options.map((opt) => {
         const Icon = opt.icon;
         const active = opt.value === value;
@@ -92,11 +95,11 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
             onClick={() => onChange(opt.value)}
             aria-pressed={active}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-              active ? 'bg-background text-foreground shadow-sm ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
+              'inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-sm px-3 md:h-8 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              active ? 'bg-background text-foreground ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {Icon && <Icon className="h-4 w-4" />}
+            {Icon && <Icon className="h-4 w-4" aria-hidden />}
             {opt.label}
           </button>
         );

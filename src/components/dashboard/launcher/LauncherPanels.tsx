@@ -7,7 +7,7 @@ import { Check, ChevronRight, Copy, FileText, Library, PenLine, Plus, Search, ty
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
-import { maskSecretsInText } from '@/lib/secret-mask';
+import { maskPreviewText, maskSecretsInText } from '@/lib/secret-mask';
 import { useLauncherCommands, useNoteBody, type LauncherCommandsKind } from './useLauncherData';
 
 const KIND_LABEL: Record<LauncherCommandsKind, string> = {
@@ -91,7 +91,7 @@ export function PinnedCommands() {
                 {c.kind === 'command' ? (
                   <code className="truncate font-mono text-label text-foreground">{maskSecretsInText(c.command)}</code>
                 ) : (
-                  <span className="truncate text-label text-foreground">{maskSecretsInText(c.command.split('\n')[0])}</span>
+                  <span className="truncate text-label text-foreground">{maskPreviewText(c.command.split('\n')[0])}</span>
                 )}
               </div>
               <Button
@@ -122,7 +122,7 @@ export interface NotesDoorNote {
 }
 
 /**
- * The first few lines of a note as plain text, secrets masked. DOMParser builds an
+ * The first few lines of a note as plain text, secrets and account numbers masked. DOMParser builds an
  * inert document (no scripts run, no images load), and only text leaves it.
  */
 function noteLines(html: string, n = 3): string[] {
@@ -136,7 +136,8 @@ function noteLines(html: string, n = 3): string[] {
     .map((t) => t.trim())
     .filter(Boolean)
     .slice(0, n)
-    .map(maskSecretsInText);
+    // Preview masking: also hides card, account and PAN-shaped numbers.
+    .map(maskPreviewText);
 }
 
 export function NotesDoor({ note, loading }: { note?: NotesDoorNote; loading: boolean }) {

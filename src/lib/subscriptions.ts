@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import { dateToYMD, addMonthsClamped, formatDateDDMMYYYY as formatDateDDMMYYYYUtil } from '@/lib/date-utils';
+import { dateToYMD, addMonthsClamped } from '@/lib/date-utils';
 import { formatCurrency } from '@/lib/ledger';
 import type {
   Subscription,
@@ -206,21 +206,6 @@ export function formatAmount(amount: number, cycle: BillingCycle): string {
   return cycle === 'monthly' ? `${formatted}/month` : `${formatted}/year`;
 }
 
-export function getStatusBadgeColor(status: string): string {
-  switch (status) {
-    case 'active':
-      return '#10B981'; // Green
-    case 'renew':
-      return '#3B82F6'; // Blue
-    case 'cancel':
-      return '#F59E0B'; // Yellow/Orange
-    case 'cancelled':
-      return '#EF4444'; // Red
-    default:
-      return '#6B7280'; // Gray
-  }
-}
-
 export function getStatusLabel(status: string): string {
   switch (status) {
     case 'active':
@@ -228,7 +213,7 @@ export function getStatusLabel(status: string): string {
     case 'renew':
       return 'Renew';
     case 'cancel':
-      return 'Will Cancel';
+      return 'Will cancel';
     case 'cancelled':
       return 'Cancelled';
     default:
@@ -236,8 +221,3 @@ export function getStatusLabel(status: string): string {
   }
 }
 
-// Date formatting utility - dd/mm/yyyy
-export function formatDateDDMMYYYY(dateString: string | null): string {
-  if (!dateString) return '-';
-  return formatDateDDMMYYYYUtil(dateString);
-}

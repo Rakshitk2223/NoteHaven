@@ -73,13 +73,18 @@ export async function createLedgerEntry(
 export async function updateLedgerEntry(
   id: number,
   updates: Partial<Omit<LedgerEntry, 'id' | 'user_id' | 'created_at' | 'updated_at' | 'category'>>
-): Promise<void> {
-  const { error } = await supabase
+): Promise<LedgerEntry> {
+  // Returns the saved row (with its category) so the page patches it in place
+  // instead of refetching the whole ledger.
+  const { data, error } = await supabase
     .from('ledger_entries')
     .update(updates)
-    .eq('id', id);
+    .eq('id', id)
+    .select('*, category:ledger_categories(*)')
+    .single();
 
   if (error) throw error;
+  return data as unknown as LedgerEntry;
 }
 
 export async function deleteLedgerEntry(id: number): Promise<void> {

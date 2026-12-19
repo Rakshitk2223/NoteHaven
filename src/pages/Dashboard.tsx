@@ -41,6 +41,8 @@ import { useVaultCount } from '@/components/dashboard/launcher/useLauncherData';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MasonryItem } from '@/components/dashboard/MasonryItem';
 import { packTwoColumns } from '@/lib/dashboard-pack';
+// The same "untitled" rule as the Notes list.
+import { isPlaceholderTitle } from '@/lib/notes-view';
 import { cn } from '@/lib/utils';
 import { quoted } from '@/components/confirm-copy';
 
@@ -148,7 +150,6 @@ const ALL_CLEAR: Record<string, { text: string; to: string }> = {
   ledger: { text: 'No money in or out this month', to: '/ledger' },
 };
 
-const isPlaceholderTitle = (title: string | null) => !title?.trim() || /^new note$/i.test(title.trim());
 
 /** Union of two task lists by id, first list wins (keeps due-date order first). */
 const mergeTasks = (first: Task[], second: Task[]): Task[] => {

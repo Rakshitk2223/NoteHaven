@@ -1,16 +1,28 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Plus, CreditCard, Trash2, Edit2, TrendingUp, Bell, CheckCircle } from 'lucide-react';
+import { format } from 'date-fns';
+import { Plus, CreditCard, Trash2, Pencil, TrendingUp, Bell, CheckCircle, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { DatePicker } from '@/components/ui/DatePicker';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useToast } from '@/components/ui/use-toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { quoted } from '@/components/confirm-copy';
 import { PageShell } from '@/components/PageShell';
-import { Stagger, StaggerItem } from '@/components/ui/motion';
+import { StatTile } from '@/components/StatTile';
+import { Segmented } from '@/components/settings/primitives';
 import {
   fetchSubscriptions,
   createSubscription,
@@ -19,102 +31,91 @@ import {
   calculateSubscriptionSummary,
   calculateNextRenewalDate,
   formatAmount,
-  getStatusBadgeColor,
   getStatusLabel,
-  formatDateDDMMYYYY,
   type Subscription,
   type SubscriptionCategory
 } from '@/lib/subscriptions';
 import { ensureSubscriptionCategoriesExist } from '@/lib/category-init';
 import { TagBadge } from '@/components/TagBadge';
-import { formatCurrency, pinCancelEndDate } from '@/lib/ledger';
+import { currencySymbol, formatCurrency, isInactiveSubStatus, pinCancelEndDate } from '@/lib/ledger';
 import { dateToYMD, parseYMD } from '@/lib/date-utils';
+
+type FormStatus = 'active' | 'renew' | 'cancel';
+
+/** "19 Dec", or "19 Dec 2027" outside this year. */
+const shortDate = (ymd: string) => {
+  const d = parseYMD(ymd);
+  return format(d, d.getFullYear() === new Date().getFullYear() ? 'd MMM' : 'd MMM yyyy');
+};
+
+const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
+  active: 'success',
+  renew: 'neutral',
+  cancel: 'warning',
+  cancelled: 'danger',
+};
+
+const emptyForm = () => ({
+  name: '',
+  amount: '',
+  billing_cycle: 'monthly' as 'monthly' | 'yearly',
+  category_id: '',
+  // dateToYMD: toISOString() is UTC, so before 05:30 IST it defaulted to yesterday.
+  start_date: dateToYMD(new Date()),
+  end_date: '',
+  status: 'active' as FormStatus,
+  notes: ''
+});
 
 const Subscriptions = () => {
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [categories, setCategories] = useState<SubscriptionCategory[]>([]);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [editingSubscription, setEditingSubscription] = useState<Subscription | null>(null);
-  // Deleting a subscription was a single unguarded click — the only list in the
-  // app without a confirm step.
+  // Deleting a subscription also removes its derived charges from the ledger, so it
+  // keeps a confirm step.
   const [pendingDelete, setPendingDelete] = useState<Subscription | null>(null);
-  
-  const [formData, setFormData] = useState({
-    name: '',
-    amount: '',
-    billing_cycle: 'monthly' as 'monthly' | 'yearly',
-    category_id: '',
-    // dateToYMD, matching resetForm below. toISOString() is UTC, so before
-    // 05:30 IST this defaulted the start date to yesterday.
-    start_date: dateToYMD(new Date()),
-    end_date: '',
-    status: 'active' as 'active' | 'renew' | 'cancel',
-    notes: ''
-  });
+  const [formData, setFormData] = useState(emptyForm);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
   }, []);
 
-  // quiet: refresh after a save without blanking the page to skeletons.
-  const loadData = async ({ quiet = false }: { quiet?: boolean } = {}) => {
+  const loadData = async () => {
     try {
-      if (!quiet) setLoading(true);
-      
-      // Fetch subscriptions and ensure categories exist
+      setLoading(true);
+      setLoadFailed(false);
       const [subsData, catsData] = await Promise.all([
         fetchSubscriptions(),
         ensureSubscriptionCategoriesExist()
       ]);
-      
       setSubscriptions(subsData);
       setCategories(catsData);
     } catch (error) {
       console.error('Error loading subscriptions:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to load subscriptions',
-        variant: 'destructive'
-      });
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   };
-  
-  // Refresh categories (reload from server)
-  const refreshCategories = async () => {
-    try {
-      const categoriesData = await ensureSubscriptionCategoriesExist();
-      setCategories(categoriesData);
-      toast({ title: 'Categories refreshed' });
-    } catch (error) {
-      console.error('Error refreshing categories:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to refresh categories',
-        variant: 'destructive'
-      });
-    }
-  };
 
-  // Null-safe: subscriptions without a renewal date (or with a malformed one)
-  // must not throw during render. Returns null when no valid date is present.
-  // Declared before the memos below that use it (const isn't hoisted → TDZ).
+  // Null-safe: a missing or malformed renewal date must not throw during render.
   const getDaysUntilRenewal = (date: string | null | undefined): number | null => {
     if (!date) return null;
     const renewal = parseYMD(date);
     if (isNaN(renewal.getTime())) return null;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const diffTime = renewal.getTime() - today.getTime();
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    return Math.ceil((renewal.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   };
 
-  // A subscription whose end_date has passed has ENDED: it must read "Ended", not
-  // "Overdue", and drop out of the costs, Active count and Renews-soon (F-L03 / UX-33).
+  // A subscription whose end_date has passed has ENDED: it reads "Ended", not
+  // "Overdue", and drops out of the costs, Active count and Renews soon (F-L03 / UX-33).
   // An end date of today still counts as running today.
   const todayYMD = dateToYMD(new Date());
   const isEnded = (sub: Subscription) => !!sub.end_date && sub.end_date < todayYMD;
@@ -124,24 +125,30 @@ const Subscriptions = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subscriptions, todayYMD]);
 
-  // next_renewal_date is only computed when a subscription is saved — nothing rolls
-  // it forward, so one billing cycle later every sub read "Overdue" forever (audit
-  // F-L03). Derive the effective next renewal ON READ; never written back. Ended
-  // (past end_date) and inactive subs keep their stored date.
+  // next_renewal_date is only computed when a subscription is saved; nothing rolls it
+  // forward, so a cycle later every sub read "Overdue" (F-L03). Derive the effective
+  // next renewal ON READ; never written back.
   const displaySubscriptions = useMemo(() => {
-    const today = dateToYMD(new Date());
     const effective = (sub: Subscription): string | null => {
       const stored = sub.next_renewal_date;
-      if (!stored || stored >= today) return stored;
+      if (!stored || stored >= todayYMD) return stored;
       if (sub.status !== 'active' && sub.status !== 'renew') return stored;
       if (sub.billing_cycle !== 'monthly' && sub.billing_cycle !== 'yearly') return stored;
       const rolled = calculateNextRenewalDate(stored, sub.billing_cycle);
       return sub.end_date && rolled > sub.end_date ? stored : rolled;
     };
     return subscriptions
-      .map((sub) => ({ ...sub, next_renewal_date: effective(sub) as Subscription['next_renewal_date'], ended: isEnded(sub) }))
+      .map((sub) => ({
+        ...sub,
+        next_renewal_date: effective(sub) as Subscription['next_renewal_date'],
+        ended: isEnded(sub),
+        // Cancelled or paused: it won't renew, whatever next_renewal_date says.
+        stopping: isInactiveSubStatus(sub.status),
+      }))
       .sort((a, b) => {
-        if (a.ended !== b.ended) return a.ended ? 1 : -1;
+        const ra = a.ended ? 2 : a.stopping ? 1 : 0;
+        const rb = b.ended ? 2 : b.stopping ? 1 : 0;
+        if (ra !== rb) return ra - rb;
         if (!a.next_renewal_date) return b.next_renewal_date ? 1 : 0;
         if (!b.next_renewal_date) return -1;
         return a.next_renewal_date.localeCompare(b.next_renewal_date);
@@ -149,11 +156,9 @@ const Subscriptions = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subscriptions, todayYMD]);
 
-  // Count subscriptions (active/renew) renewing within the next 7 days
   const renewsSoonCount = useMemo(() => {
     return displaySubscriptions.filter((sub) => {
-      if (sub.ended) return false;
-      if (sub.status !== 'active' && sub.status !== 'renew') return false;
+      if (sub.ended || sub.stopping) return false;
       const days = getDaysUntilRenewal(sub.next_renewal_date);
       return days !== null && days >= 0 && days <= 7;
     }).length;
@@ -163,112 +168,89 @@ const Subscriptions = () => {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (savingRef.current) return;
+    if (!formData.name.trim()) return setFormError('Enter a name.');
+    // "abc" parsed to NaN and "-9" made a negative recurring charge.
+    const amount = parseFloat(formData.amount);
+    if (!formData.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
+      return setFormError('Enter an amount above 0.');
+    }
+    if (!formData.category_id) return setFormError('Pick a category.');
+    if (!formData.start_date && !formData.end_date) return setFormError('Add a start or an end date.');
+    if (formData.start_date && formData.end_date && formData.end_date < formData.start_date) {
+      return setFormError('The end date is before the start date.');
+    }
+    setFormError(null);
+
+    const refDate = formData.start_date || formData.end_date;
+    const subscriptionData = {
+      name: formData.name.trim(),
+      amount,
+      billing_cycle: formData.billing_cycle,
+      category_id: parseInt(formData.category_id),
+      start_date: formData.start_date || null,
+      // Cancelling or pausing pins the end date (today), so a later edit can't move
+      // the charges in Money Ledger.
+      end_date: pinCancelEndDate(
+        { status: formData.status, end_date: formData.end_date || null, start_date: formData.start_date || null },
+        editingSubscription,
+        todayYMD,
+      ),
+      next_renewal_date: calculateNextRenewalDate(refDate, formData.billing_cycle),
+      status: formData.status,
+      notes: formData.notes || null,
+      ledger_category_id: null
+    };
+
+    savingRef.current = true;
+    setSaving(true);
     try {
-      if (!formData.name.trim() || !formData.category_id) {
-        toast({
-          title: 'Missing fields',
-          description: 'Please fill in all required fields',
-          variant: 'destructive'
-        });
-        return;
-      }
-
-      // The old check was `!formData.amount`, which let "abc" through as NaN and
-      // "-9" through as a negative recurring charge.
-      const amount = parseFloat(formData.amount);
-      if (!formData.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
-        toast({
-          title: 'Invalid amount',
-          description: 'Enter a number greater than zero.',
-          variant: 'destructive'
-        });
-        return;
-      }
-
-      // Validation: Either start_date or end_date must be provided
-      if (!formData.start_date && !formData.end_date) {
-        toast({
-          title: 'Date required',
-          description: 'Please provide either a start date or an end date',
-          variant: 'destructive'
-        });
-        return;
-      }
-
-      if (formData.start_date && formData.end_date && formData.end_date < formData.start_date) {
-        toast({
-          title: 'Dates out of order',
-          description: 'The end date is before the start date.',
-          variant: 'destructive'
-        });
-        return;
-      }
-
-      const refDate = formData.start_date || formData.end_date;
-      const subscriptionData = {
-        name: formData.name.trim(),
-        amount,
-        billing_cycle: formData.billing_cycle,
-        category_id: parseInt(formData.category_id),
-        start_date: formData.start_date || null,
-        // Cancelling or pausing pins the end date (today), so a later edit can't
-        // move the charges in Money Ledger.
-        end_date: pinCancelEndDate(
-          { status: formData.status, end_date: formData.end_date || null, start_date: formData.start_date || null },
-          editingSubscription,
-          dateToYMD(new Date()),
-        ),
-        next_renewal_date: calculateNextRenewalDate(refDate, formData.billing_cycle),
-        status: formData.status,
-        notes: formData.notes || null,
-        ledger_category_id: null
-      };
-
-      savingRef.current = true;
-      setSaving(true);
       if (editingSubscription) {
         await updateSubscription(editingSubscription.id, subscriptionData);
-        toast({ title: 'Subscription updated' });
+        // Patch the row in place: no refetch, no flash.
+        const category = categories.find((c) => c.id === subscriptionData.category_id) ?? null;
+        setSubscriptions((list) => list.map((s) => (s.id === editingSubscription.id
+          ? { ...s, ...subscriptionData, category, updated_at: new Date().toISOString() } as Subscription
+          : s)));
+        toast({ title: 'Subscription saved' });
       } else {
-        // Migration 15 retired the subscription->ledger triggers; the ledger now
-        // *derives* charges from the subscription instead of materialising a row.
-        // This toast used to promise a ledger entry that is never written.
-        await createSubscription(subscriptionData);
-        toast({ title: 'Subscription added', description: 'Its charges now show in Money Ledger' });
+        // No ledger row is written: the ledger derives each charge from the subscription.
+        const created = await createSubscription(subscriptionData);
+        setSubscriptions((list) => [...list, created]);
+        toast({ title: 'Subscription added', description: 'Its charges now show in Money Ledger.' });
       }
-
-      setIsAddDialogOpen(false);
-      setEditingSubscription(null);
-      resetForm();
-      await loadData({ quiet: true });
+      closeDialog();
     } catch (error) {
       console.error('Error saving subscription:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to save subscription',
-        variant: 'destructive'
-      });
+      // Keep what he typed; say what failed.
+      setFormError('Couldn’t save. Check your connection and try again.');
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: number) => {
+  // Gone from the list at once; put back if the delete fails.
+  const handleDelete = async (sub: Subscription) => {
+    const before = subscriptions;
+    setSubscriptions((list) => list.filter((s) => s.id !== sub.id));
     try {
-      await deleteSubscription(id);
+      await deleteSubscription(sub.id);
       toast({ title: 'Subscription deleted' });
-      loadData({ quiet: true });
     } catch (error) {
       console.error('Error deleting subscription:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to delete subscription',
-        variant: 'destructive'
-      });
+      setSubscriptions(before);
+      toast({ title: 'Couldn’t delete it', description: 'It’s back in the list. Try again.', variant: 'destructive' });
     }
+  };
+
+  const openAdd = () => {
+    setEditingSubscription(null);
+    setFormData(emptyForm());
+    setFormError(null);
+    setIsAddDialogOpen(true);
   };
 
   const handleEdit = (subscription: Subscription) => {
@@ -280,359 +262,292 @@ const Subscriptions = () => {
       category_id: subscription.category_id?.toString() || '',
       start_date: subscription.start_date,
       end_date: subscription.end_date || '',
-      status: subscription.status as 'active' | 'renew' | 'cancel',
+      status: (['active', 'renew', 'cancel'].includes(subscription.status) ? subscription.status : 'cancel') as FormStatus,
       notes: subscription.notes || ''
     });
+    setFormError(null);
     setIsAddDialogOpen(true);
   };
 
-  const resetForm = () => {
-    setFormData({
-      name: '',
-      amount: '',
-      billing_cycle: 'monthly',
-      category_id: '',
-    start_date: dateToYMD(new Date()),
-      end_date: '',
-      status: 'active',
-      notes: ''
-    });
+  const closeDialog = () => {
+    setIsAddDialogOpen(false);
+    setEditingSubscription(null);
+    setFormData(emptyForm());
+    setFormError(null);
+  };
+
+  /** What the row says on the right: when it renews, or when it stops. */
+  const whenLines = (sub: (typeof displaySubscriptions)[number]): [string, string | null] => {
+    if (sub.ended) return [sub.end_date ? `Ended ${shortDate(sub.end_date)}` : 'Ended', null];
+    if (sub.stopping) {
+      // A cancelled or paused sub never "renews in 31 days" (nh-test, 2026-12-19).
+      return sub.end_date ? [`Ends ${shortDate(sub.end_date)}`, null] : ['Won’t renew', null];
+    }
+    const days = getDaysUntilRenewal(sub.next_renewal_date);
+    const main = days === null ? 'No renewal date'
+      : days === 0 ? 'Renews today'
+      : days === 1 ? 'Renews tomorrow'
+      : days < 0 ? 'Overdue'
+      : `Renews in ${days} days`;
+    const date = sub.next_renewal_date ? shortDate(sub.next_renewal_date) : null;
+    const ends = sub.end_date ? `ends ${shortDate(sub.end_date)}` : null;
+    return [main, [date, ends].filter(Boolean).join(' · ') || null];
   };
 
   return (
     <PageShell
       title="Subscriptions"
       icon={CreditCard}
-      subtitle="Track your recurring payments"
+      subtitle="What you pay for, and when it renews"
       actions={
-        <Button variant="gradient" onClick={() => setIsAddDialogOpen(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          Add Subscription
+        <Button onClick={openAdd}>
+          <Plus className="h-4 w-4" aria-hidden />
+          Add subscription
         </Button>
       }
       mobileActions={
-        <Button variant="gradient" size="icon-sm" onClick={() => setIsAddDialogOpen(true)} aria-label="Add subscription">
-          <Plus className="h-4 w-4" />
+        <Button size="icon" className="h-11 w-11" onClick={openAdd} aria-label="Add subscription">
+          <Plus className="h-4 w-4" aria-hidden />
         </Button>
       }
     >
-      <div>
-            <Dialog open={isAddDialogOpen} onOpenChange={(open) => {
-              setIsAddDialogOpen(open);
-              if (!open) {
-                setEditingSubscription(null);
-                resetForm();
-              }
-            }}>
-              <DialogContent className="sm:max-w-[425px]">
-                <DialogHeader>
-                  <DialogTitle>{editingSubscription ? 'Edit Subscription' : 'Add New Subscription'}</DialogTitle>
-                </DialogHeader>
-                <div className="grid gap-4 py-4">
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Name *</label>
-                    <Input
-                      placeholder="e.g., Netflix, Spotify"
-                      value={formData.name}
-                      onChange={(e) => setFormData({...formData, name: e.target.value})}
-                    />
-                  </div>
-                  
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Amount (₹) *</label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={formData.amount}
-                      onChange={(e) => setFormData({...formData, amount: e.target.value})}
-                    />
-                  </div>
-                  
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Billing Cycle *</label>
-                    <Select 
-                      value={formData.billing_cycle} 
-                      onValueChange={(v: 'monthly' | 'yearly') => setFormData({...formData, billing_cycle: v})}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="monthly">Monthly</SelectItem>
-                        <SelectItem value="yearly">Yearly</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Category *</label>
-                    <Select 
-                      value={formData.category_id} 
-                      onValueChange={(v) => setFormData({...formData, category_id: v})}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories.map(category => (
-                          <SelectItem key={category.id} value={category.id.toString()}>
-                            {category.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Start Date (Optional)</label>
-                    <Input
-                      type="date"
-                      value={formData.start_date}
-                      onChange={(e) => setFormData({...formData, start_date: e.target.value})}
-                    />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">End Date (Optional)</label>
-                    <Input
-                      type="date"
-                      value={formData.end_date}
-                      onChange={(e) => setFormData({...formData, end_date: e.target.value})}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      At least one date (start or end) is required
-                    </p>
-                  </div>
-                  
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Status *</label>
-                    <Select 
-                      value={formData.status} 
-                      onValueChange={(v: 'active' | 'renew' | 'cancel') => setFormData({...formData, status: v})}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="active">Active</SelectItem>
-                        <SelectItem value="renew">Renew</SelectItem>
-                        <SelectItem value="cancel">Cancel</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      Set to "Renew" if you plan to continue, "Cancel" if you plan to cancel
-                    </p>
-                  </div>
-                  
-                  <div className="grid gap-2">
-                    <label className="text-sm font-medium">Notes (optional)</label>
-                    <Input
-                      placeholder="Additional notes..."
-                      value={formData.notes}
-                      onChange={(e) => setFormData({...formData, notes: e.target.value})}
-                    />
-                  </div>
-                </div>
-                <Button onClick={handleSubmit} disabled={saving} className="w-full">
-                  {saving ? 'Saving…' : editingSubscription ? 'Update Subscription' : 'Add Subscription'}
-                </Button>
-              </DialogContent>
-            </Dialog>
-
-          {/* Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Monthly Cost</CardTitle>
-                <CreditCard className="h-4 w-4 text-primary" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold tabular-nums">
-                  {loading ? <Skeleton className="h-8 w-24" /> : formatCurrency(summary.monthlyTotal)}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">Active & Renew only</p>
-              </CardContent>
-            </Card>
-            
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Yearly Cost</CardTitle>
-                <TrendingUp className="h-4 w-4 text-accent-2" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold tabular-nums">
-                  {loading ? <Skeleton className="h-8 w-24" /> : formatCurrency(summary.yearlyTotal)}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">Active & Renew only</p>
-              </CardContent>
-            </Card>
-            
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Active</CardTitle>
-                <CheckCircle className="h-4 w-4 text-success" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold tabular-nums">
-                  {loading ? <Skeleton className="h-8 w-12" /> : summary.activeCount}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">Active + Renew</p>
-              </CardContent>
-            </Card>
-            
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Renews Soon</CardTitle>
-                <Bell className="h-4 w-4 text-warning" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold tabular-nums">
-                  {loading ? <Skeleton className="h-8 w-12" /> : renewsSoonCount}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">Within the next 7 days</p>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Show loading state while categories are being initialized */}
-          {!loading && categories.length === 0 && (
-            <div className="mb-6 p-4 border border-border rounded-lg bg-muted">
-              <p className="text-sm mb-2">Loading categories...</p>
-              <Button onClick={refreshCategories} variant="outline">
-                <Plus className="h-4 w-4 mr-2" />
-                Refresh Categories
-              </Button>
+      <Dialog open={isAddDialogOpen} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingSubscription ? 'Edit subscription' : 'Add subscription'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="sub-name">Name</Label>
+              <Input
+                id="sub-name"
+                autoFocus
+                placeholder="e.g. Netflix"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              />
             </div>
-          )}
 
-          {/* Subscriptions List */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Your Subscriptions ({subscriptions.length})</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <div className="space-y-2">
-                  {[...Array(5)].map((_, i) => (
-                    <Skeleton key={i} className="h-16 w-full" />
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="sub-amount">Amount ({currencySymbol()})</Label>
+                <Input
+                  id="sub-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={formData.amount}
+                  onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label id="sub-cycle-label">Billed</Label>
+                <Segmented
+                  aria-labelledby="sub-cycle-label"
+                  className="w-full"
+                  value={formData.billing_cycle}
+                  onChange={(v) => setFormData({ ...formData, billing_cycle: v })}
+                  options={[{ value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }]}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="sub-category">Category</Label>
+              <Select value={formData.category_id} onValueChange={(v) => setFormData({ ...formData, category_id: v })}>
+                <SelectTrigger id="sub-category">
+                  <SelectValue placeholder="Pick a category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {categories.map((category) => (
+                    <SelectItem key={category.id} value={category.id.toString()}>
+                      {category.name}
+                    </SelectItem>
                   ))}
-                </div>
-              ) : subscriptions.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  <CreditCard className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                  <p>No subscriptions yet</p>
-                  <Button onClick={() => setIsAddDialogOpen(true)} className="mt-4">
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add Your First Subscription
-                  </Button>
-                </div>
-              ) : (
-                <Stagger className="space-y-3">
-                  {displaySubscriptions.map((sub) => {
-                    const daysUntil = getDaysUntilRenewal(sub.next_renewal_date);
-                    const statusColor = getStatusBadgeColor(sub.status);
-                    const statusVariant =
-                      sub.status === 'active' ? 'success'
-                      : sub.status === 'cancel' ? 'warning'
-                      : sub.status === 'cancelled' ? 'danger'
-                      : 'neutral';
+                </SelectContent>
+              </Select>
+            </div>
 
-                    return (
-                      <StaggerItem
-                        key={sub.id}
-                        hover={false}
-                        className="flex flex-col gap-3 p-4 border rounded-lg hover:bg-muted/50 transition-colors sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="flex items-center gap-3 flex-1 min-w-0 flex-wrap sm:gap-4">
-                          <div
-                            className="w-3 h-3 rounded-full flex-shrink-0"
-                            style={{ backgroundColor: statusColor }}
-                          />
-                          
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-semibold truncate">{sub.name}</h3>
-                              {sub.category && (
-                                <TagBadge 
-                                  tag={{
-                                    id: sub.category.id,
-                                    user_id: sub.category.user_id,
-                                    name: sub.category.name,
-                                    color: sub.category.color,
-                                    usage_count: 0,
-                                    created_at: sub.category.created_at
-                                  }} 
-                                  size="sm"
-                                  clickable={false}
-                                />
-                              )}
-                            </div>
-                            <p className="text-sm text-muted-foreground">
-                              {formatAmount(sub.amount, sub.billing_cycle)}
-                            </p>
-                          </div>
-                          
-                          <div className="text-left flex-shrink-0 sm:text-right">
-                            <p className="text-sm font-medium">
-                              {sub.ended ? 'Ended' :
-                               daysUntil === null ? 'No renewal date' :
-                               daysUntil === 0 ? 'Renews today' :
-                               daysUntil === 1 ? 'Renews tomorrow' :
-                               daysUntil < 0 ? 'Overdue' :
-                               `Renews in ${daysUntil} days`}
-                            </p>
-                            {!sub.ended && (
-                              <p className="text-xs text-muted-foreground">
-                                {formatDateDDMMYYYY(sub.next_renewal_date)}
-                              </p>
-                            )}
-                            {sub.end_date && (
-                              <p className="text-xs text-muted-foreground">
-                                Ends: {formatDateDDMMYYYY(sub.end_date)}
-                              </p>
-                            )}
-                          </div>
-                          
-                          <Badge variant={sub.ended ? 'neutral' : statusVariant}>
-                            {sub.ended ? 'Ended' : getStatusLabel(sub.status)}
-                          </Badge>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Start date (optional)</Label>
+                <DatePicker
+                  date={formData.start_date ? parseYMD(formData.start_date) : undefined}
+                  setDate={(d) => setFormData({ ...formData, start_date: d ? dateToYMD(d) : '' })}
+                  placeholder="No start date"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>End date (optional)</Label>
+                <DatePicker
+                  date={formData.end_date ? parseYMD(formData.end_date) : undefined}
+                  setDate={(d) => setFormData({ ...formData, end_date: d ? dateToYMD(d) : '' })}
+                  placeholder="No end date"
+                />
+              </div>
+              <p className="text-caption text-muted-foreground sm:col-span-2">Add a start or an end date.</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label id="sub-status-label">Status</Label>
+              <Segmented
+                aria-labelledby="sub-status-label"
+                className="w-full"
+                value={formData.status}
+                onChange={(v) => setFormData({ ...formData, status: v })}
+                options={[
+                  { value: 'active', label: 'Active' },
+                  { value: 'renew', label: 'Renew' },
+                  { value: 'cancel', label: 'Will cancel' },
+                ]}
+              />
+              <p className="text-caption text-muted-foreground">
+                “Will cancel” stops its charges from today.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="sub-notes">Notes (optional)</Label>
+              <Input
+                id="sub-notes"
+                value={formData.notes}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+              />
+            </div>
+
+            {formError && <p className="text-sm text-destructive" role="alert">{formError}</p>}
+
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={closeDialog}>Cancel</Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Saving…' : editingSubscription ? 'Save' : 'Add subscription'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <StatTile label="Monthly cost" icon={CreditCard} value={formatCurrency(summary.monthlyTotal)} hint="Active and Renew" loading={loading} />
+          <StatTile label="Yearly cost" icon={TrendingUp} value={formatCurrency(summary.yearlyTotal)} hint="Active and Renew" loading={loading} />
+          <StatTile label="Active" icon={CheckCircle} value={summary.activeCount} hint="Still running" loading={loading} />
+          <StatTile
+            label="Renews soon"
+            icon={Bell}
+            value={renewsSoonCount}
+            hint="In the next 7 days"
+            tone={renewsSoonCount > 0 ? 'warning' : 'default'}
+            loading={loading}
+          />
+        </div>
+
+        <section aria-labelledby="subs-heading" className="rounded-md border border-border bg-card">
+          <header className="flex items-center gap-2 border-b border-border px-4 py-3 md:px-6">
+            <h2 id="subs-heading" className="text-h2 text-foreground">All subscriptions</h2>
+            {!loading && !loadFailed && (
+              <span className="text-caption tabular-nums text-muted-foreground">{subscriptions.length}</span>
+            )}
+          </header>
+
+          {loading ? (
+            <div className="space-y-2 p-4 md:p-6">
+              {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : loadFailed ? (
+            <div className="flex items-center justify-between gap-4 p-4 md:p-6">
+              <p className="text-sm text-muted-foreground">Subscriptions didn’t load.</p>
+              <Button variant="outline" onClick={() => void loadData()}>Retry</Button>
+            </div>
+          ) : subscriptions.length === 0 ? (
+            <EmptyState
+              icon={CreditCard}
+              title="No subscriptions yet"
+              description="Add one and its charges show up in Money Ledger."
+              action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add subscription</Button>}
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {displaySubscriptions.map((sub) => {
+                const [when, whenSub] = whenLines(sub);
+                // Active is the norm, and Ended is already in the date column: only the
+                // other states get a badge.
+                const badge = sub.ended || sub.status === 'active' ? null : getStatusLabel(sub.status);
+                return (
+                  <li key={sub.id} className="flex items-center gap-2 pr-2 transition-colors hover:bg-secondary/60 md:pr-4">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(sub)}
+                      className="flex min-h-14 min-w-0 flex-1 items-center gap-4 py-3 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:pl-6"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={sub.ended ? 'truncate font-medium text-muted-foreground' : 'truncate font-medium text-foreground'}>
+                            {sub.name}
+                          </span>
+                          {sub.category && (
+                            <span className="hidden shrink-0 sm:inline-flex">
+                              <TagBadge
+                                tag={{
+                                  id: sub.category.id,
+                                  user_id: sub.category.user_id,
+                                  name: sub.category.name,
+                                  color: sub.category.color,
+                                  usage_count: 0,
+                                  created_at: sub.category.created_at
+                                }}
+                                size="sm"
+                                clickable={false}
+                              />
+                            </span>
+                          )}
                         </div>
-                        
-                        <div className="flex items-center gap-1 self-end flex-shrink-0 sm:self-auto sm:ml-4">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleEdit(sub)}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setPendingDelete(sub)}
-                            className="text-destructive hover:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </StaggerItem>
-                    );
-                  })}
-                </Stagger>
-              )}
-            </CardContent>
-          </Card>
+                        <p className="text-caption tabular-nums text-muted-foreground">{formatAmount(sub.amount, sub.billing_cycle)}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm text-foreground">{when}</p>
+                        {whenSub && <p className="text-caption tabular-nums text-muted-foreground">{whenSub}</p>}
+                      </div>
+                      <span className="hidden w-24 shrink-0 justify-end sm:flex">
+                        {badge && <Badge variant={STATUS_VARIANT[sub.status] ?? 'neutral'}>{badge}</Badge>}
+                      </span>
+                    </button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="shrink-0" aria-label={`More actions for ${sub.name}`}>
+                          <MoreHorizontal className="h-4 w-4" aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => handleEdit(sub)}>
+                          <Pencil className="h-4 w-4" aria-hidden />
+                          Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => setPendingDelete(sub)} className="text-destructive focus:text-destructive">
+                          <Trash2 className="h-4 w-4" aria-hidden />
+                          Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </div>
-          <ConfirmDialog
+
+      <ConfirmDialog
         open={!!pendingDelete}
         onOpenChange={(o) => { if (!o) setPendingDelete(null); }}
-        onConfirm={() => { if (pendingDelete) handleDelete(pendingDelete.id); setPendingDelete(null); }}
-        title="Delete this subscription?"
-        description={pendingDelete ? `"${pendingDelete.name}" will be removed permanently, along with its derived charges in the ledger.` : ''}
+        onConfirm={() => { if (pendingDelete) void handleDelete(pendingDelete); setPendingDelete(null); }}
+        title={`Delete ${quoted(pendingDelete?.name, 'this subscription')}?`}
+        description="Its past charges leave Money Ledger too."
+        confirmText="Delete subscription"
       />
-
-</PageShell>
+    </PageShell>
   );
 };
 

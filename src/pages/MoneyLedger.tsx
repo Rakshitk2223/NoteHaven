@@ -1,25 +1,27 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { format } from 'date-fns';
 import {
-  Plus, Download, TrendingUp, TrendingDown, Wallet, Calendar, Filter, Trash2, Edit2,
-  ArrowLeftRight, ChevronDown, Landmark, Banknote, CreditCard, Settings2, Repeat, Search,
+  Plus, Download, Wallet, Trash2, Pencil, ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight,
+  Landmark, Banknote, CreditCard, Settings2, Repeat, Search, MoreHorizontal, TrendingUp, TrendingDown, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { PageShell } from '@/components/PageShell';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { Stagger, StaggerItem } from '@/components/ui/motion';
+import { StatTile } from '@/components/StatTile';
+import { Segmented } from '@/components/settings/primitives';
 import { cn } from '@/lib/utils';
 import { parseYMD, dateToYMD } from '@/lib/date-utils';
 import {
   fetchLedgerEntries, createLedgerEntry, updateLedgerEntry, deleteLedgerEntry,
-  formatCurrency, formatDateDDMMYYYY, getMonthName, exportToCSV, exportToJSON, downloadFile,
+  formatCurrency, getMonthName, exportToCSV, exportToJSON, downloadFile,
   deriveSubscriptionCharges, sumSubscriptionCharges,
   type LedgerEntry, type LedgerCategory, type SubscriptionLike,
 } from '@/lib/ledger';
@@ -29,11 +31,9 @@ import {
 } from '@/lib/accounts';
 import { ensureLedgerCategoriesExist } from '@/lib/category-init';
 import { fetchSubscriptions } from '@/lib/subscriptions';
-import { TagBadge } from '@/components/TagBadge';
 import { LedgerEntryForm, type LedgerEntryFormData } from '@/components/ledger/LedgerEntryForm';
 import { LedgerCharts } from '@/components/ledger/LedgerCharts';
 import { AccountsManager } from '@/components/ledger/AccountsManager';
-import { quoted } from '@/components/confirm-copy';
 
 const KIND_ICON: Record<AccountKind, typeof Landmark> = { bank: Landmark, cash: Banknote, card: CreditCard };
 
@@ -64,17 +64,28 @@ const emptyForm = (): LedgerEntryFormData => ({
   account_id: readStored(LAST_ACCOUNT_KEY), to_account_id: '',
 });
 
+/** "Today", "Yesterday", or "Wed 17 Dec". */
+const dayLabel = (ymd: string) => {
+  const today = dateToYMD(new Date());
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (ymd === today) return 'Today';
+  if (ymd === dateToYMD(y)) return 'Yesterday';
+  return format(parseYMD(ymd), 'EEE d MMM');
+};
+
+type TypeFilter = 'all' | 'income' | 'expense';
+
 const MoneyLedger = () => {
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [categories, setCategories] = useState<LedgerCategory[]>([]);
   const [accounts, setAccounts] = useState<LedgerAccount[]>([]);
   const [subs, setSubs] = useState<SubscriptionLike[]>([]);
 
-  // The month/year snapped back to today on every visit, so reviewing an earlier
-  // month meant re-picking two dropdowns each time you navigated away and back.
+  // The month survives navigating away and back within the session.
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const stored = Number(readSession(MONTH_KEY));
     return stored >= 1 && stored <= 12 ? stored : new Date().getMonth() + 1;
@@ -83,13 +94,11 @@ const MoneyLedger = () => {
     const stored = Number(readSession(YEAR_KEY));
     return stored >= 1970 && stored <= 2200 ? stored : new Date().getFullYear();
   });
-  // Free-text search over the note/description of the month's entries.
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
+  const [filterType, setFilterType] = useState<TypeFilter>('all');
   useEffect(() => { writeSession(MONTH_KEY, String(selectedMonth)); }, [selectedMonth]);
   useEffect(() => { writeSession(YEAR_KEY, String(selectedYear)); }, [selectedYear]);
-  // Lets you find the entries that sit in the "Unassigned + subs" tile instead
-  // of any account — otherwise they are invisible in the transaction list.
+  // Lists the entries behind the "Unassigned + subs" tile, which belong to no account.
   const [unassignedOnly, setUnassignedOnly] = useState(false);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -98,8 +107,8 @@ const MoneyLedger = () => {
   const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
   const [newEntry, setNewEntry] = useState<LedgerEntryFormData>(emptyForm);
   const [editForm, setEditForm] = useState<LedgerEntryFormData>(emptyForm);
-  const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
-  // One save at a time: a double tap on Add Entry saved the entry twice.
+  const [formError, setFormError] = useState<string | null>(null);
+  // One save at a time: a double tap on Add entry saved the entry twice.
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const beginSave = () => { if (savingRef.current) return false; savingRef.current = true; setSaving(true); return true; };
@@ -107,10 +116,10 @@ const MoneyLedger = () => {
 
   useEffect(() => { loadData(); }, []);
 
-  // quiet: refresh after a save without blanking the page to skeletons.
+  // quiet: refresh after an accounts change without blanking the page to skeletons.
   const loadData = async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      if (!quiet) setLoading(true);
+      if (!quiet) { setLoading(true); setLoadFailed(false); }
       const [entriesData, cats, accs, subscriptions] = await Promise.all([
         fetchLedgerEntries(),
         ensureLedgerCategoriesExist(),
@@ -132,15 +141,15 @@ const MoneyLedger = () => {
         updated_at: (s.updated_at as string) ?? null,
         created_at: (s.created_at as string) ?? null,
       })));
+      setLoadFailed(false);
     } catch (error) {
       console.error('Error loading ledger data:', error);
-      toast({ title: 'Error', description: 'Failed to load ledger data', variant: 'destructive' });
+      if (quiet) toast({ title: 'Couldn’t refresh the ledger', description: 'Reload the page to see the latest.', variant: 'destructive' });
+      else setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   };
-
-  const refreshCategories = async () => { try { setCategories(await ensureLedgerCategoriesExist()); toast({ title: 'Categories refreshed' }); } catch { /* ignore */ } };
 
   // ---- derived (cumulative) ----
   const subCharges = useMemo(() => deriveSubscriptionCharges(subs), [subs]);
@@ -156,7 +165,9 @@ const MoneyLedger = () => {
     return d.getMonth() + 1 === selectedMonth && d.getFullYear() === selectedYear;
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const monthEntries = useMemo(() => entries.filter((e) => inMonth(e.transaction_date)), [entries, selectedMonth, selectedYear]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const monthSubs = useMemo(() => subCharges.filter((c) => inMonth(c.date)), [subCharges, selectedMonth, selectedYear]);
   const monthIncome = monthEntries.filter((e) => e.type === 'income').reduce((s, e) => s + Number(e.amount), 0);
   const monthExpense = monthEntries.filter((e) => e.type === 'expense').reduce((s, e) => s + Number(e.amount), 0)
@@ -169,10 +180,10 @@ const MoneyLedger = () => {
     const entryRows: Row[] = monthEntries
       .filter((e) => filterType === 'all' || e.type === filterType)
       .filter((e) => !unassignedOnly || (e.account_id == null && e.to_account_id == null))
-      .filter((e) => !q || (e.description || '').toLowerCase().includes(q))
+      .filter((e) => !q || (e.description || '').toLowerCase().includes(q) || (e.category?.name || '').toLowerCase().includes(q))
       .map((e) => ({ kind: 'entry', date: e.transaction_date, entry: e }));
-    // Subscription charges are derived, not rows — they belong to no account by
-    // definition, so they stay visible while filtering for unassigned.
+    // Subscription charges belong to no account by definition, so they stay
+    // visible while filtering for unassigned.
     const subRows: Row[] = filterType === 'income'
       ? []
       : monthSubs
@@ -180,6 +191,30 @@ const MoneyLedger = () => {
           .map((c) => ({ kind: 'sub', date: c.date, charge: c }));
     return [...entryRows, ...subRows].sort((a, b) => b.date.localeCompare(a.date));
   }, [monthEntries, monthSubs, filterType, unassignedOnly, searchTerm]);
+
+  // Rows grouped by day, newest first.
+  const days = useMemo(() => {
+    const out: { date: string; rows: Row[] }[] = [];
+    for (const r of rows) {
+      const last = out[out.length - 1];
+      if (last && last.date === r.date) last.rows.push(r);
+      else out.push({ date: r.date, rows: [r] });
+    }
+    return out;
+  }, [rows]);
+
+  const filtering = !!searchTerm.trim() || filterType !== 'all' || unassignedOnly;
+  const clearFilters = () => { setSearchTerm(''); setFilterType('all'); setUnassignedOnly(false); };
+
+  // ---- month ----
+  const now = new Date();
+  const isCurrentMonth = selectedMonth === now.getMonth() + 1 && selectedYear === now.getFullYear();
+  const stepMonth = (delta: number) => {
+    const d = new Date(selectedYear, selectedMonth - 1 + delta, 1);
+    setSelectedMonth(d.getMonth() + 1);
+    setSelectedYear(d.getFullYear());
+  };
+  const goToday = () => { setSelectedMonth(now.getMonth() + 1); setSelectedYear(now.getFullYear()); };
 
   // ---- mutations ----
   const buildPayload = (f: LedgerEntryFormData) => {
@@ -193,39 +228,23 @@ const MoneyLedger = () => {
       is_recurring: false,
       recurring_interval: null,
       notes: null,
-      // bucket_id / from_bucket_id are gone as of migration 20 — the
-      // envelope-budgeting feature was removed and nothing referenced them.
       account_id: f.account_id ? parseInt(f.account_id) : null,
       to_account_id: isTransfer && f.to_account_id ? parseInt(f.to_account_id) : null,
     };
   };
 
-  const validate = (f: LedgerEntryFormData) => {
-    // A bare truthiness check let "abc" through as NaN, and "-500" through as a
-    // negative expense — which *raises* money in hand. Both write junk into a
-    // financial record, so parse properly.
+  /** What's wrong with the form, in words; null when it can be saved. */
+  const problem = (f: LedgerEntryFormData): string | null => {
+    // "abc" parsed to NaN and "-500" as a negative expense *raised* money in hand.
     const amount = parseFloat(f.amount);
-    if (!f.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
-      toast({
-        title: 'Invalid amount',
-        description: 'Enter a number greater than zero.',
-        variant: 'destructive',
-      });
-      return false;
-    }
+    if (!f.amount.trim() || !Number.isFinite(amount) || amount <= 0) return 'Enter an amount above 0.';
     if (f.type === 'transfer') {
-      if (!f.account_id || !f.to_account_id || f.account_id === f.to_account_id) {
-        toast({ title: 'Invalid transfer', description: 'Pick two different accounts.', variant: 'destructive' });
-        return false;
-      }
-    } else if (!f.category_id) {
-      toast({ title: 'Missing category', description: 'Pick a category.', variant: 'destructive' });
-      return false;
-    }
-    return true;
+      if (!f.account_id || !f.to_account_id || f.account_id === f.to_account_id) return 'Pick two different accounts.';
+    } else if (!f.category_id) return 'Pick a category.';
+    return null;
   };
 
-  // Show the month a saved entry landed in, so it is visible right away.
+  // Show the month a saved entry landed in, so it's visible right away.
   const showMonthOf = (ymd: string) => {
     if (!ymd) return;
     const d = parseYMD(ymd);
@@ -233,18 +252,25 @@ const MoneyLedger = () => {
     setSelectedYear(d.getFullYear());
   };
 
-  const handleAdd = async () => {
-    if (!validate(newEntry) || !beginSave()) return;
+  const openAdd = () => { setNewEntry(emptyForm()); setFormError(null); setIsAddOpen(true); };
+
+  const handleAdd = async (ev?: React.FormEvent) => {
+    ev?.preventDefault();
+    const p = problem(newEntry);
+    if (p) { setFormError(p); return; }
+    if (!beginSave()) return;
     try {
-      await createLedgerEntry(buildPayload(newEntry));
+      const created = await createLedgerEntry(buildPayload(newEntry));
+      // In place: no refetch, no flash.
+      setEntries((list) => [created, ...list]);
       toast({ title: 'Entry added' });
       if (newEntry.account_id) writeStored(LAST_ACCOUNT_KEY, newEntry.account_id);
       showMonthOf(newEntry.transaction_date);
       setIsAddOpen(false);
       setNewEntry(emptyForm());
-      await loadData({ quiet: true });
-    } catch { toast({ title: 'Error', description: 'Failed to add entry', variant: 'destructive' }); }
-    finally { endSave(); }
+    } catch {
+      setFormError('Couldn’t save. Check your connection and try again.');
+    } finally { endSave(); }
   };
 
   const handleEdit = (entry: LedgerEntry) => {
@@ -258,332 +284,351 @@ const MoneyLedger = () => {
       account_id: entry.account_id?.toString() || '',
       to_account_id: entry.to_account_id?.toString() || '',
     });
+    setFormError(null);
     setIsEditOpen(true);
   };
 
-  const handleUpdate = async () => {
-    if (!editingEntry || !validate(editForm) || !beginSave()) return;
+  const handleUpdate = async (ev?: React.FormEvent) => {
+    ev?.preventDefault();
+    if (!editingEntry) return;
+    const p = problem(editForm);
+    if (p) { setFormError(p); return; }
+    if (!beginSave()) return;
     try {
-      await updateLedgerEntry(editingEntry.id, buildPayload(editForm));
-      toast({ title: 'Entry updated' });
+      const saved = await updateLedgerEntry(editingEntry.id, buildPayload(editForm));
+      setEntries((list) => list.map((e) => (e.id === saved.id ? saved : e)));
+      toast({ title: 'Entry saved' });
       showMonthOf(editForm.transaction_date);
       setIsEditOpen(false);
       setEditingEntry(null);
-      await loadData({ quiet: true });
-    } catch { toast({ title: 'Error', description: 'Failed to update entry', variant: 'destructive' }); }
-    finally { endSave(); }
+    } catch {
+      setFormError('Couldn’t save. Check your connection and try again.');
+    } finally { endSave(); }
   };
 
-  // Deleting a financial record is irreversible, so it goes through the same
-  // ConfirmDialog every other destructive action in the app uses (audit BUG-07).
-  const confirmDelete = async () => {
-    const id = deleteConfirm.id;
-    if (id == null) return;
+  // Delete at once, with Undo (UI-RULES §6): Undo writes the same entry back.
+  const handleDelete = async (entry: LedgerEntry) => {
+    setEntries((list) => list.filter((e) => e.id !== entry.id));
     try {
-      await deleteLedgerEntry(id);
-      toast({ title: 'Entry deleted' });
-      loadData({ quiet: true });
+      await deleteLedgerEntry(entry.id);
     } catch {
-      toast({ title: 'Error', description: 'Failed to delete entry', variant: 'destructive' });
-    } finally {
-      setDeleteConfirm({ open: false, id: null });
+      setEntries((list) => [entry, ...list]);
+      toast({ title: 'Couldn’t delete the entry', description: 'It’s back in the list. Try again.', variant: 'destructive' });
+      return;
     }
+    const undo = async () => {
+      try {
+        const restored = await createLedgerEntry({
+          type: entry.type, amount: entry.amount, category_id: entry.category_id, description: entry.description,
+          transaction_date: entry.transaction_date, is_recurring: entry.is_recurring, recurring_interval: entry.recurring_interval,
+          notes: entry.notes, account_id: entry.account_id, to_account_id: entry.to_account_id,
+        });
+        setEntries((list) => [restored, ...list]);
+      } catch {
+        toast({ title: 'Couldn’t bring it back', description: 'Add the entry again by hand.', variant: 'destructive' });
+      }
+    };
+    toast({
+      title: 'Entry deleted',
+      description: entry.description || entry.category?.name || undefined,
+      action: <ToastAction altText="Undo" onClick={() => void undo()}>Undo</ToastAction>,
+    });
   };
 
   const handleExportCSV = () => { downloadFile(exportToCSV(monthEntries, (e) => accountsById.get(e.account_id ?? -1)?.name ?? ''), `ledger_${selectedYear}_${selectedMonth}.csv`, 'text/csv'); toast({ title: 'CSV exported' }); };
   const handleExportJSON = () => { downloadFile(exportToJSON(monthEntries), `ledger_${selectedYear}_${selectedMonth}.json`, 'application/json'); toast({ title: 'JSON exported' }); };
 
-  const months = Array.from({ length: 12 }, (_, i) => i + 1);
-
-  // The year list used to be a fixed current±2 window, which made anything older
-  // unreachable even though it still counted toward the balance (audit BUG-08).
-  // Now it spans from the earliest entry (or subscription start) to next year.
-  const years = useMemo(() => {
-    const current = new Date().getFullYear();
-    const dates = [
-      ...entries.map((e) => e.transaction_date),
-      ...subs.map((s) => s.start_date),
-    ].filter(Boolean);
-    const earliest = dates.length
-      ? Math.min(...dates.map((d) => parseYMD(d).getFullYear()))
-      : current;
-    const from = Math.min(earliest, current - 2);
-    const to = current + 1;
-    return Array.from({ length: to - from + 1 }, (_, i) => from + i);
-  }, [entries, subs]);
-
   const actions = (
     <>
-      <Button variant="outline" size="sm" onClick={() => setAccountsOpen(true)}>
-        <Settings2 className="h-4 w-4 mr-2" /> Accounts
+      <Button variant="outline" onClick={() => setAccountsOpen(true)}>
+        <Settings2 className="h-4 w-4" aria-hidden /> Accounts
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm"><Download className="h-4 w-4 mr-2" /> Export <ChevronDown className="h-4 w-4 ml-1 opacity-70" /></Button>
+          <Button variant="outline"><Download className="h-4 w-4" aria-hidden /> Export <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={handleExportCSV}>Export as CSV</DropdownMenuItem>
-          <DropdownMenuItem onClick={handleExportJSON}>Export as JSON</DropdownMenuItem>
+          <DropdownMenuItem onClick={handleExportCSV}>Export month as CSV</DropdownMenuItem>
+          <DropdownMenuItem onClick={handleExportJSON}>Export month as JSON</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button variant="gradient" size="sm" onClick={() => { setNewEntry(emptyForm()); setIsAddOpen(true); }}>
-        <Plus className="h-4 w-4 mr-2" /> Add Entry
+      <Button onClick={openAdd}>
+        <Plus className="h-4 w-4" aria-hidden /> Add entry
       </Button>
     </>
   );
 
-  // Accounts and Export used to exist only in the desktop header (audit F-X08).
+  // Phone: the primary as one icon, everything else in ⋯ (UI-RULES §5).
   const mobileActions = (
     <div className="flex items-center gap-2">
-      <Button variant="outline" size="icon-sm" onClick={() => setAccountsOpen(true)} aria-label="Accounts">
-        <Settings2 className="h-4 w-4" />
-      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon-sm" aria-label="Export">
-            <Download className="h-4 w-4" />
+          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="More actions">
+            <MoreHorizontal className="h-5 w-5" aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={handleExportCSV}>Export as CSV</DropdownMenuItem>
-          <DropdownMenuItem onClick={handleExportJSON}>Export as JSON</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setAccountsOpen(true)}><Settings2 className="h-4 w-4" aria-hidden /> Accounts</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={handleExportCSV}><Download className="h-4 w-4" aria-hidden /> Export month as CSV</DropdownMenuItem>
+          <DropdownMenuItem onClick={handleExportJSON}><Download className="h-4 w-4" aria-hidden /> Export month as JSON</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        variant="gradient"
-        size="icon-sm"
-        onClick={() => { setNewEntry(emptyForm()); setIsAddOpen(true); }}
-        aria-label="Add entry"
-      >
-        <Plus className="h-4 w-4" />
+      <Button size="icon" className="h-11 w-11" onClick={openAdd} aria-label="Add entry">
+        <Plus className="h-5 w-5" aria-hidden />
       </Button>
     </div>
   );
 
+  const entryDialog = (mode: 'add' | 'edit') => {
+    const isAdd = mode === 'add';
+    return (
+      <Dialog
+        open={isAdd ? isAddOpen : isEditOpen}
+        onOpenChange={(o) => { if (isAdd) setIsAddOpen(o); else setIsEditOpen(o); if (!o) setFormError(null); }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>{isAdd ? 'Add entry' : 'Edit entry'}</DialogTitle></DialogHeader>
+          <form onSubmit={isAdd ? handleAdd : handleUpdate} className="space-y-4">
+            <LedgerEntryForm
+              value={isAdd ? newEntry : editForm}
+              onChange={isAdd ? setNewEntry : setEditForm}
+              categories={categories}
+              accounts={accounts}
+              autoFocusAmount
+            />
+            {formError && <p className="text-sm text-destructive" role="alert">{formError}</p>}
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => (isAdd ? setIsAddOpen(false) : setIsEditOpen(false))}>Cancel</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Saving…' : isAdd ? 'Add entry' : 'Save'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
   return (
-    <PageShell title="Money Ledger" subtitle="Your real money in hand — income in, expenses out, cumulative" icon={Wallet} actions={actions} mobileActions={mobileActions}>
-      {/* Add / Edit dialogs */}
-      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader><DialogTitle>Add Entry</DialogTitle></DialogHeader>
-          <LedgerEntryForm value={newEntry} onChange={setNewEntry} categories={categories} accounts={accounts} onCreateCategories={refreshCategories} onSubmitShortcut={handleAdd} autoFocusAmount />
-          <Button onClick={handleAdd} disabled={saving} className="w-full">{saving ? 'Saving…' : 'Add Entry'}</Button>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader><DialogTitle>Edit Entry</DialogTitle></DialogHeader>
-          <LedgerEntryForm value={editForm} onChange={setEditForm} categories={categories} accounts={accounts} onSubmitShortcut={handleUpdate} autoFocusAmount />
-          <Button onClick={handleUpdate} disabled={saving} className="w-full">{saving ? 'Saving…' : 'Update Entry'}</Button>
-        </DialogContent>
-      </Dialog>
-
+    <PageShell title="Money Ledger" subtitle="Money in hand, and where it went" icon={Wallet} actions={actions} mobileActions={mobileActions}>
+      {entryDialog('add')}
+      {entryDialog('edit')}
       <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={() => loadData({ quiet: true })} />
 
-      {/* Money in hand hero */}
-      <Card className="aurora-card mb-4">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">Money in hand</CardTitle>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary"><Wallet className="h-4 w-4" /></div>
-        </CardHeader>
-        <CardContent>
-          {loading ? <Skeleton className="h-10 w-48" /> : (
-            <div className={cn('text-3xl font-extrabold tabular-nums sm:text-4xl', moneyInHand < 0 ? 'text-destructive' : 'gradient-text')}>
-              {formatCurrency(moneyInHand)}
+      <div className="space-y-6">
+        {/* Money in hand: the app's one display number (UI-RULES §2). */}
+        <section aria-labelledby="mih-label" className="rounded-md border border-border bg-card p-4 md:p-6">
+          <p id="mih-label" className="text-label text-muted-foreground">Money in hand</p>
+          {loading ? <Skeleton className="mt-2 h-10 w-48" /> : (
+            // Not cn(): tailwind-merge reads text-display as a colour and drops it.
+            <p className={`mt-1 text-display ${moneyInHand < 0 ? 'text-destructive' : 'text-foreground'}`}>
+              {loadFailed ? '—' : formatCurrency(moneyInHand)}
+            </p>
+          )}
+          <p className="mt-1 text-caption text-muted-foreground">
+            Opening balances + all income − all expenses{subTotal > 0 ? <> − {formatCurrency(subTotal)} in subscriptions</> : null}
+          </p>
+
+          {!loading && !loadFailed && (accountBalances.length > 0 || Math.abs(otherBalance) >= 0.01) && (
+            <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border pt-4 sm:grid-cols-3 lg:grid-cols-5">
+              {accountBalances.map(({ account, balance }) => {
+                const Icon = KIND_ICON[(account.kind as AccountKind)] || Landmark;
+                return (
+                  <button
+                    key={account.id}
+                    type="button"
+                    onClick={() => setAccountsOpen(true)}
+                    className="rounded-md bg-secondary p-3 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`${account.name}, ${formatCurrency(balance)}. Manage accounts`}
+                  >
+                    <span className="flex items-center gap-2 text-caption text-muted-foreground">
+                      {/* His own account colour, stored with the account. */}
+                      <Icon className="h-4 w-4 shrink-0" style={account.color ? { color: account.color } : undefined} aria-hidden />
+                      <span className="truncate">{account.name}</span>
+                    </span>
+                    <span className={cn('mt-1 block truncate font-semibold tabular-nums', balance < 0 ? 'text-destructive' : 'text-foreground')}>
+                      {formatCurrency(balance)}
+                    </span>
+                  </button>
+                );
+              })}
+              {Math.abs(otherBalance) >= 0.01 && (
+                <button
+                  type="button"
+                  onClick={() => setUnassignedOnly((v) => !v)}
+                  aria-pressed={unassignedOnly}
+                  className={cn(
+                    'rounded-md p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    unassignedOnly ? 'bg-primary/10 ring-1 ring-primary' : 'bg-secondary hover:bg-secondary/60',
+                  )}
+                >
+                  <span className="flex items-center gap-2 text-caption text-muted-foreground">
+                    <Repeat className="h-4 w-4 shrink-0" aria-hidden /><span className="truncate">No account + subscriptions</span>
+                  </span>
+                  <span className={cn('mt-1 block truncate font-semibold tabular-nums', otherBalance < 0 ? 'text-destructive' : 'text-foreground')}>
+                    {formatCurrency(otherBalance)}
+                  </span>
+                  <span className="block text-caption text-muted-foreground">{unassignedOnly ? 'Listed below' : 'Show these'}</span>
+                </button>
+              )}
             </div>
           )}
-          <p className="mt-1 text-xs text-muted-foreground">
-            opening balances + all income − all expenses{subTotal > 0 ? <> − {formatCurrency(subTotal)} subscriptions</> : null}
-          </p>
-        </CardContent>
-      </Card>
+        </section>
 
-      {/* Account tiles */}
-      {!loading && (
-        <Stagger className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {accountBalances.map(({ account, balance }) => {
-            const Icon = KIND_ICON[(account.kind as AccountKind)] || Landmark;
-            return (
-              <StaggerItem key={account.id} hover={false}>
-                <button type="button" onClick={() => setAccountsOpen(true)} className="zen-card w-full p-3 text-left transition-all hover:-translate-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Icon className="h-3.5 w-3.5" style={account.color ? { color: account.color } : undefined} />
-                    <span className="truncate">{account.name}</span>
-                  </div>
-                  <div className={cn('mt-1 text-lg font-bold tabular-nums', balance < 0 ? 'text-destructive' : 'text-foreground')}>
-                    {formatCurrency(balance)}
-                  </div>
-                </button>
-              </StaggerItem>
-            );
-          })}
-          {Math.abs(otherBalance) >= 0.01 && (
-            <StaggerItem hover={false}>
+        {/* The month: steps one at a time, back as far as he likes. */}
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="icon" onClick={() => stepMonth(-1)} aria-label="Previous month">
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </Button>
+          <h2 className="min-w-0 text-h2 tabular-nums text-foreground" aria-live="polite">
+            {getMonthName(selectedMonth)} {selectedYear}
+          </h2>
+          <Button variant="ghost" size="icon" onClick={() => stepMonth(1)} aria-label="Next month">
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </Button>
+          {!isCurrentMonth && (
+            <Button variant="ghost" size="sm" onClick={goToday} className="ml-auto">This month</Button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <StatTile label="Income" icon={TrendingUp} value={formatCurrency(monthIncome)} tone="success" loading={loading} />
+          <StatTile label="Spent" icon={TrendingDown} value={formatCurrency(monthExpense)} tone="destructive" loading={loading}
+            hint={monthSubs.length ? `${formatCurrency(monthSubs.reduce((s, c) => s + c.amount, 0))} of it subscriptions` : undefined} />
+        </div>
+
+        {!loading && (entries.length > 0 || subCharges.length > 0) && (
+          <LedgerCharts entries={entries} subCharges={subCharges} year={selectedYear} month={selectedMonth} onSelectMonth={setSelectedMonth} />
+        )}
+
+        <section aria-labelledby="tx-heading" className="rounded-md border border-border bg-card">
+          <header className="space-y-3 border-b border-border px-4 py-3 md:px-6">
+            <div className="flex items-center gap-2">
+              <h2 id="tx-heading" className="text-h2 text-foreground">Transactions</h2>
+              {!loading && !loadFailed && <span className="text-caption tabular-nums text-muted-foreground">{rows.length}</span>}
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search notes, categories and subscriptions"
+                  aria-label="Search transactions"
+                  className="pl-9"
+                />
+              </div>
+              <Segmented
+                className="w-full sm:w-auto"
+                value={filterType}
+                onChange={(v) => setFilterType(v as TypeFilter)}
+                options={[{ value: 'all', label: 'All' }, { value: 'income', label: 'Income' }, { value: 'expense', label: 'Spent' }]}
+              />
+            </div>
+            {unassignedOnly && (
               <button
                 type="button"
-                onClick={() => setUnassignedOnly((v) => !v)}
-                aria-pressed={unassignedOnly}
-                className={cn(
-                  'zen-card w-full p-3 text-left transition-colors',
-                  unassignedOnly ? 'ring-1 ring-primary' : 'hover:border-border-strong',
-                )}
-                title="Money not attributed to any account, plus derived subscription charges. Click to list the entries."
+                onClick={() => setUnassignedOnly(false)}
+                className="inline-flex h-8 items-center gap-2 rounded-sm border border-primary/30 bg-primary/15 px-3 text-caption text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Repeat className="h-3.5 w-3.5" /><span>Unassigned + subs</span></div>
-                <div className={cn('mt-1 text-lg font-bold tabular-nums', otherBalance < 0 ? 'text-destructive' : 'text-foreground')}>{formatCurrency(otherBalance)}</div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">
-                  {unassignedOnly ? 'Showing these below' : 'Click to review'}
-                </div>
+                No account only <X className="h-3 w-3" aria-hidden /><span className="sr-only">Clear</span>
               </button>
-            </StaggerItem>
-          )}
-          <StaggerItem hover={false}>
-            <button type="button" onClick={() => setAccountsOpen(true)} className="zen-card flex h-full w-full items-center justify-center gap-2 border-dashed p-3 text-sm text-muted-foreground transition-colors hover:text-foreground">
-              <Plus className="h-4 w-4" /> Manage accounts
-            </button>
-          </StaggerItem>
-        </Stagger>
-      )}
+            )}
+          </header>
 
-      {/* This month */}
-      <div className="mb-6 grid grid-cols-2 gap-3">
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div><p className="text-xs text-muted-foreground">Income · {getMonthName(selectedMonth)}</p><p className="text-xl font-bold tabular-nums text-success">{loading ? '—' : formatCurrency(monthIncome)}</p></div>
-            <TrendingUp className="h-5 w-5 text-success" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div><p className="text-xs text-muted-foreground">Spent · {getMonthName(selectedMonth)}</p><p className="text-xl font-bold tabular-nums text-destructive">{loading ? '—' : formatCurrency(monthExpense)}</p></div>
-            <TrendingDown className="h-5 w-5 text-destructive" />
-          </CardContent>
-        </Card>
-      </div>
-
-      {!loading && (entries.length > 0 || subCharges.length > 0) && <LedgerCharts entries={entries} subCharges={subCharges} year={selectedYear} month={selectedMonth} />}
-
-      {/* Filters */}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Calendar className="h-4 w-4 text-muted-foreground" />
-          <Select value={selectedMonth.toString()} onValueChange={(v) => setSelectedMonth(parseInt(v))}>
-            <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
-            <SelectContent>{months.map((m) => <SelectItem key={m} value={m.toString()}>{getMonthName(m)}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={selectedYear.toString()} onValueChange={(v) => setSelectedYear(parseInt(v))}>
-            <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
-            <SelectContent>{years.map((y) => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-muted-foreground" />
-          <Select value={filterType} onValueChange={(v) => setFilterType(v as 'all' | 'income' | 'expense')}>
-            <SelectTrigger className="w-[130px]"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All entries</SelectItem>
-              <SelectItem value="income">Income only</SelectItem>
-              <SelectItem value="expense">Expenses only</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        {/* "Where did that 4,000 go" was unanswerable: the month/type selects
-            were the only way to narrow the table. */}
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search notes…"
-            className="pl-9"
-          />
-        </div>
-      </div>
-
-      {/* Transactions */}
-      <Card>
-        <CardHeader><CardTitle>Transactions ({rows.length})</CardTitle></CardHeader>
-        <CardContent>
           {loading ? (
-            <div className="space-y-2">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-          ) : rows.length === 0 ? (
-            <div className="py-8 text-center text-muted-foreground">
-              <Wallet className="mx-auto mb-3 h-12 w-12 opacity-50" />
-              <p>No transactions for {getMonthName(selectedMonth)} {selectedYear}</p>
-              <Button onClick={() => { setNewEntry(emptyForm()); setIsAddOpen(true); }} className="mt-4"><Plus className="h-4 w-4 mr-2" /> Add an entry</Button>
+            <div className="space-y-2 p-4 md:p-6">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+          ) : loadFailed ? (
+            <div className="flex items-center justify-between gap-4 p-4 md:p-6">
+              <p className="text-sm text-muted-foreground">The ledger didn’t load.</p>
+              <Button variant="outline" onClick={() => void loadData()}>Retry</Button>
             </div>
+          ) : rows.length === 0 ? (
+            filtering ? (
+              <div className="flex items-center justify-between gap-4 p-4 md:p-6">
+                <p className="text-sm text-muted-foreground">No transactions match.</p>
+                <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
+              </div>
+            ) : (
+              <EmptyState
+                icon={Wallet}
+                title={`Nothing in ${getMonthName(selectedMonth)} ${selectedYear}`}
+                description="Add what came in or went out, and money in hand keeps up."
+                action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden /> Add entry</Button>}
+              />
+            )
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[44rem]">
-                <thead><tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="py-2 px-3 font-medium">Date</th>
-                  <th className="py-2 px-3 font-medium">Category</th>
-                  <th className="py-2 px-3 font-medium">Note</th>
-                  <th className="py-2 px-3 font-medium">Account</th>
-                  <th className="py-2 px-3 text-right font-medium">Amount</th>
-                  <th className="py-2 px-3 text-right font-medium">Actions</th>
-                </tr></thead>
-                <tbody>
-                  {rows.map((row) => {
-                    if (row.kind === 'sub') {
-                      const c = row.charge;
+            <div>
+              {days.map((day) => (
+                <div key={day.date}>
+                  <p className="bg-secondary/40 px-4 py-2 text-caption text-muted-foreground md:px-6">{dayLabel(day.date)}</p>
+                  <ul className="divide-y divide-border">
+                    {day.rows.map((row) => {
+                      if (row.kind === 'sub') {
+                        const c = row.charge;
+                        return (
+                          <li key={`sub-${c.subscription_id}-${c.date}`} className="flex min-h-14 items-center gap-4 py-2 pl-4 pr-2 md:pl-6 md:pr-4">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium text-foreground">{c.name}</p>
+                              <p className="flex items-center gap-1 text-caption text-muted-foreground">
+                                <Repeat className="h-3 w-3" aria-hidden /> Subscription · charged automatically
+                              </p>
+                            </div>
+                            <span className="shrink-0 font-medium tabular-nums text-destructive">−{formatCurrency(c.amount)}</span>
+                            {/* Keeps amounts lined up with the rows that have a ⋯ menu. */}
+                            <span className="h-10 w-10 shrink-0" aria-hidden />
+                          </li>
+                        );
+                      }
+                      const e = row.entry;
+                      const fromAcc = e.account_id ? accountsById.get(e.account_id)?.name : undefined;
+                      const toAcc = e.to_account_id ? accountsById.get(e.to_account_id)?.name : undefined;
+                      const isTransfer = e.type === 'transfer';
+                      const title = e.description || (isTransfer ? 'Transfer' : e.category?.name) || 'Entry';
+                      const meta = isTransfer
+                        ? `${fromAcc || 'No account'} → ${toAcc || 'No account'}`
+                        : [e.description ? e.category?.name : null, fromAcc].filter(Boolean).join(' · ') || 'No account';
                       return (
-                        <tr key={`sub-${c.subscription_id}-${c.date}`} className="border-b hover:bg-muted/40">
-                          <td className="py-3 px-3">{formatDateDDMMYYYY(c.date)}</td>
-                          <td className="py-3 px-3"><Badge variant="secondary" className="gap-1"><Repeat className="h-3 w-3" /> Subscription</Badge></td>
-                          <td className="py-3 px-3 text-muted-foreground">{c.name}</td>
-                          <td className="py-3 px-3 text-xs text-muted-foreground">auto</td>
-                          <td className="py-3 px-3 text-right font-medium tabular-nums text-destructive">-{formatCurrency(c.amount)}</td>
-                          <td className="py-3 px-3 text-right text-xs text-muted-foreground">—</td>
-                        </tr>
+                        <li key={e.id} className="flex items-center gap-2 pr-2 transition-colors hover:bg-secondary/60 md:pr-4">
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(e)}
+                            className="flex min-h-14 min-w-0 flex-1 items-center gap-4 py-2 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:pl-6"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium text-foreground">{title}</p>
+                              <p className="flex items-center gap-1 truncate text-caption text-muted-foreground">
+                                {isTransfer && <ArrowLeftRight className="h-3 w-3 shrink-0" aria-hidden />}
+                                {meta}
+                              </p>
+                            </div>
+                            <span className={cn('shrink-0 font-medium tabular-nums', e.type === 'income' ? 'text-success' : isTransfer ? 'text-muted-foreground' : 'text-destructive')}>
+                              {e.type === 'income' ? '+' : isTransfer ? '' : '−'}{formatCurrency(Number(e.amount))}
+                            </span>
+                          </button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="shrink-0" aria-label={`More actions for ${title}`}>
+                                <MoreHorizontal className="h-4 w-4" aria-hidden />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => handleEdit(e)}><Pencil className="h-4 w-4" aria-hidden /> Edit</DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={() => void handleDelete(e)} className="text-destructive focus:text-destructive">
+                                <Trash2 className="h-4 w-4" aria-hidden /> Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </li>
                       );
-                    }
-                    const e = row.entry;
-                    const fromAcc = e.account_id ? accountsById.get(e.account_id)?.name : undefined;
-                    const toAcc = e.to_account_id ? accountsById.get(e.to_account_id)?.name : undefined;
-                    return (
-                      <tr key={e.id} className="border-b hover:bg-muted/50">
-                        <td className="py-3 px-3">{formatDateDDMMYYYY(e.transaction_date)}</td>
-                        <td className="py-3 px-3">
-                          {e.type === 'transfer' ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><ArrowLeftRight className="h-3 w-3" /> Transfer</span>
-                          ) : e.category ? (
-                            <TagBadge tag={{ id: e.category.id, user_id: e.category.user_id, name: e.category.name, color: e.category.color, usage_count: 0, created_at: e.category.created_at }} size="sm" clickable={false} />
-                          ) : null}
-                        </td>
-                        <td className="py-3 px-3">{e.description || '-'}</td>
-                        <td className="py-3 px-3 text-xs text-muted-foreground">
-                          {e.type === 'transfer' ? `${fromAcc || '?'} → ${toAcc || '?'}` : (fromAcc || '—')}
-                        </td>
-                        <td className={cn('py-3 px-3 text-right font-medium tabular-nums', e.type === 'income' ? 'text-success' : e.type === 'transfer' ? 'text-muted-foreground' : 'text-destructive')}>
-                          {e.type === 'income' ? '+' : e.type === 'transfer' ? '' : '-'}{formatCurrency(Number(e.amount))}
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <Button variant="ghost" size="sm" onClick={() => handleEdit(e)} className="mr-1"><Edit2 className="h-4 w-4" /></Button>
-                          <Button variant="ghost" size="sm" onClick={() => setDeleteConfirm({ open: true, id: e.id })} className="text-destructive hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    })}
+                  </ul>
+                </div>
+              ))}
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      <ConfirmDialog
-        open={deleteConfirm.open}
-        onOpenChange={(open) => setDeleteConfirm({ open, id: open ? deleteConfirm.id : null })}
-        onConfirm={confirmDelete}
-        title="Delete entry"
-        description={(() => {
-          const e = entries.find((x) => x.id === deleteConfirm.id);
-          const what = e ? `${quoted(e.description || e.category?.name, 'this transaction')} (${formatCurrency(Number(e.amount))} on ${formatDateDDMMYYYY(e.transaction_date)})` : 'this transaction';
-          return `This permanently removes ${what} and adjusts your balance. This can't be undone.`;
-        })()}
-      />
+        </section>
+      </div>
     </PageShell>
   );
 };
