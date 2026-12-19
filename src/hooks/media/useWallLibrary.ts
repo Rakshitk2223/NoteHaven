@@ -65,6 +65,25 @@ async function loadWallRows(): Promise<WallRow[]> {
   return rows.map((r) => normalizeMediaItem(r) as WallRow);
 }
 
+/** One title's wall row, fresh (a single check landed): null when it's gone or unreadable. */
+export async function loadWallRow(id: number): Promise<WallRow | null> {
+  const { data, error } = await supabase.from('media_tracker').select(WALL_COLS).eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data ? (normalizeMediaItem(data as never) as WallRow) : null;
+}
+
+/**
+ * The fresh row patched into the wall's list (pure). His progress columns stay as the
+ * list has them: the update pass never writes them, and a +1 in flight is newer.
+ */
+export function mergeWallRow(list: WallRow[] | undefined, fresh: WallRow): WallRow[] | undefined {
+  return list?.map((i) => (i.id === fresh.id ? {
+    ...fresh,
+    current_chapter: i.current_chapter, current_season: i.current_season, current_episode: i.current_episode,
+    part_progress: (i as { part_progress?: unknown }).part_progress,
+  } as WallRow : i));
+}
+
 /**
  * A load failure in his words (never a raw "TypeError: Failed to fetch"):
  *   the browser says it's offline        → "You're offline…"

@@ -2,8 +2,9 @@
 // Approve, and when a linking run ends. The pass refreshes what the grid and the
 // detail read, so those caches are invalidated once it has checked anything.
 import type { QueryClient } from '@tanstack/react-query';
+import { loadWallRow, mergeWallRow, WALL_KEY, type WallRow } from '@/hooks/media/useWallLibrary';
 
-const TOUCHED = ['mediaItems', 'mediaRails', 'mediaUpdates', 'sourceMeta', 'mediaWall', 'showParts', 'sourceMetaOne'];
+const TOUCHED = ['mediaWall', 'dashboardMediaDoor', 'showParts', 'sourceMetaOne'];
 
 export async function runUpdatePass(queryClient: QueryClient, opts: { wait?: boolean } = {}): Promise<void> {
   try {
@@ -15,9 +16,13 @@ export async function runUpdatePass(queryClient: QueryClient, opts: { wait?: boo
   }
 }
 
+/** What one title's check touches besides its wall row: its open sheet's parts and source facts, and the Dashboard door (two small reads; a grown title may join it). */
+const ONE_TITLE = ['showParts', 'sourceMetaOne', 'dashboardMediaDoor'];
+
 /**
- * Refresh the lists each time a single title finishes checking (checkSoon:
- * log-ahead, a stale title opened). Returns the unsubscribe; call it on unmount.
+ * Each time a single title finishes checking (checkSoon: log-ahead, a stale title
+ * opened, a parts walk), re-read THAT row into the wall, never the whole library
+ * (it used to refetch all ~1,255 rows per title). Returns the unsubscribe.
  */
 export function watchTitleChecks(queryClient: QueryClient): () => void {
   let stop = () => {};
@@ -26,11 +31,19 @@ export function watchTitleChecks(queryClient: QueryClient): () => void {
     if (dead) return;
     let last: number | null = null;
     stop = getUpdater().subscribe((p) => {
-      if (last != null && p.current !== last) for (const key of TOUCHED) void queryClient.invalidateQueries({ queryKey: [key] });
+      if (last != null && p.current !== last) refreshOne(queryClient, last);
       last = p.current;
     });
   });
   return () => { dead = true; stop(); };
+}
+
+function refreshOne(queryClient: QueryClient, id: number): void {
+  for (const key of ONE_TITLE) void queryClient.invalidateQueries({ queryKey: [key] });
+  void loadWallRow(id).then((fresh) => {
+    if (!fresh) { void queryClient.invalidateQueries({ queryKey: WALL_KEY }); return; } // gone: the list catches up
+    queryClient.setQueryData<WallRow[]>(WALL_KEY, (list) => mergeWallRow(list, fresh));
+  }).catch(() => undefined); // a missed refresh is caught by the next load
 }
 
 /** Opening a title whose last check is older than 6 h: check it now (a no-op otherwise). */
