@@ -92,6 +92,8 @@ Measured on a production build at a 390 px phone profile (4× CPU, Fast 4G) unle
 
 - **`00` and `20` aren't safe to re-run.** `00` fails on existing policies (and, if forced, would
   re-create `ledger_buckets`); `20`'s orphan-tag cleanup would delete tags used only by work projects.
+- **`/check-email` has no resend** (removed 2026-12-20: with sign-ups closed it could only error, since an
+  unconfirmed sign-up has no session to read the address from). If sign-ups reopen, pass the email in router state and resend from that.
 - **JSON restore** (Settings → Data, `lib/restore.ts`) inserts new rows and remaps foreign keys; it never
   updates or deletes. Vault rows and `user_preferences` are deliberately never restored, and duplicates
   are possible when restoring into an account that already holds the same items.

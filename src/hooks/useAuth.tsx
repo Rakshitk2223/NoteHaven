@@ -65,7 +65,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // Fetch fresh user (ensures metadata like display_name available immediately)
     const { data: refreshed } = await supabase.auth.getUser();
     if (refreshed.user) setUser(refreshed.user);
-    toast({ title: "Welcome back!", description: "Successfully signed in." });
+    // No success toast: landing on his start page is the result (UI-RULES §9).
   };
 
   const signUp = async (email: string, password: string) => {
