@@ -359,8 +359,73 @@ async function getSignedUrl(path: string, expiresIn: number, download?: string):
   return data.signedUrl;
 }
 
-/** Signed URL for inline preview (<img>/<iframe>/fetch). */
-export const getPreviewUrl = (path: string) => getSignedUrl(path, PREVIEW_EXPIRY);
+// Preview URLs are kept in memory for this session (reused while more than a
+// minute is left) and minted in batches: a grid scrolling 40 images into view is
+// one request, not 40. Cleared on sign-out.
+const urlCache = new Map<string, { url: string; exp: number }>();
+let pending: Map<string, { resolve: (url: string) => void; reject: (e: unknown) => void }[]> | null = null;
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT') urlCache.clear();
+});
+
+async function flushSignedBatch(batch: NonNullable<typeof pending>) {
+  const paths = [...batch.keys()];
+  const exp = Date.now() + PREVIEW_EXPIRY * 1000;
+  const found = new Map<string, string>();
+  try {
+    for (let i = 0; i < paths.length; i += 100) {
+      const { data, error } = await supabase.storage
+        .from(VAULT_BUCKET)
+        .createSignedUrls(paths.slice(i, i + 100), PREVIEW_EXPIRY);
+      if (error) throw error;
+      for (const row of data ?? []) if (row.path && !row.error && row.signedUrl) found.set(row.path, row.signedUrl);
+    }
+  } catch {
+    // Network or auth trouble: the paths not minted yet fall through to one-by-one below.
+  }
+  for (const [p, waiters] of batch) {
+    const url = found.get(p);
+    if (url) {
+      urlCache.set(p, { url, exp });
+      waiters.forEach((w) => w.resolve(url));
+    } else {
+      // One-by-one, so a missing object surfaces its own error.
+      getSignedUrl(p, PREVIEW_EXPIRY).then(
+        (u) => {
+          urlCache.set(p, { url: u, exp });
+          waiters.forEach((w) => w.resolve(u));
+        },
+        (e) => waiters.forEach((w) => w.reject(e)),
+      );
+    }
+  }
+}
+
+/** Signed URL for inline preview (<img>/<iframe>/fetch): cached, and batched per tick. */
+export function getPreviewUrl(path: string): Promise<string> {
+  const hit = urlCache.get(path);
+  if (hit && hit.exp - Date.now() > 60_000) return Promise.resolve(hit.url);
+  return new Promise((resolve, reject) => {
+    if (!pending) {
+      pending = new Map();
+      // Everything asked for in the same tick (cards scrolling into view) goes in one request.
+      setTimeout(() => {
+        const batch = pending!;
+        pending = null;
+        void flushSignedBatch(batch);
+      }, 0);
+    }
+    const list = pending.get(path) ?? [];
+    list.push({ resolve, reject });
+    pending.set(path, list);
+  });
+}
+
+/** The preview URL only if it's already cached (an instant first frame on a repeat visit). */
+export function cachedPreviewUrl(path: string): string | null {
+  const hit = urlCache.get(path);
+  return hit && hit.exp - Date.now() > 60_000 ? hit.url : null;
+}
 
 function triggerDownload(url: string, filename: string) {
   const a = document.createElement('a');
