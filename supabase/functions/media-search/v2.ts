@@ -246,15 +246,16 @@ async function ok(res: Response, source: Source): Promise<Json | Json[]> {
 }
 
 const ANILIST_FIELDS = `
-  id idMal siteUrl format status countryOfOrigin episodes chapters averageScore synonyms
+  id idMal siteUrl type format status countryOfOrigin episodes chapters averageScore synonyms
   title { romaji english native }
   coverImage { extraLarge large }
   startDate { year }
   studios(isMain: true) { nodes { name } }
   staff(perPage: 4, sort: RELEVANCE) { edges { role node { name { full } } } }`;
 
-function anilistCandidate(m: Loose): Candidate {
-  const isAnime = m.format && ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC'].includes(m.format);
+export function anilistCandidate(m: Loose): Candidate {
+  // AniList's own type decides: an announced anime has no format yet, and was read as a manga.
+  const isAnime = m.type === 'ANIME' || (m.type !== 'MANGA' && !!m.format && ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC'].includes(m.format));
   const country = str(m.countryOfOrigin);
   const medium: Medium = isAnime ? 'anime' : m.format === 'NOVEL' ? 'novel' : 'comic';
   const format = isAnime
