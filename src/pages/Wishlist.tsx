@@ -350,7 +350,7 @@ const Wishlist = () => {
                           </a>
                         </Button>
                       ) : (
-                        <span className="h-[40px] w-[40px] shrink-0 md:h-[32px] md:w-[32px] touch:h-[44px] touch:w-[44px]" aria-hidden />
+                        <span className="h-[40px] w-[40px] shrink-0 md:h-[32px] md:w-[32px] touch:min-h-[44px] touch:min-w-[44px]" aria-hidden />
                       )}
                       {/* The quick action, always labelled: a bare tag icon read as "tag this item". */}
                       {item.status === 'active' ? (

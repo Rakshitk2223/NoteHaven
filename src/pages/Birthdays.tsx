@@ -16,6 +16,7 @@ import {
 import { useListQuery } from '@/hooks/use-list-query';
 import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
+import { useAfterPaint } from '@/hooks/use-after-paint';
 import { parseYMD, formatDateForDisplay } from '@/lib/date-utils';
 import { birthdayYMD, hasBirthYear, parseBirthYear, NO_BIRTH_YEAR } from '@/lib/birthday-year';
 
@@ -388,6 +389,8 @@ const Birthdays = () => {
     );
   }, [birthdays, groups, filteredBirthdays, searchQuery, loading, isError, refetch, openAddModal, openEditModal, deleteBirthday]);
 
+  const bodyReady = useAfterPaint(showModal);
+
   return (
     <PageShell
       title="Birthdays"
@@ -404,12 +407,17 @@ const Birthdays = () => {
       {listView}
 
       <Dialog open={showModal} onOpenChange={setShowModal}>
-        <DialogContent className="sm:max-w-[480px]">
+        {/* The form mounts a frame late: focus the dialog, not the footer's Cancel. Add then focuses Name. */}
+        <DialogContent
+          className="sm:max-w-[480px]"
+          onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
+        >
           <form onSubmit={handleSave} className="space-y-4">
             <DialogHeader>
               <DialogTitle>{editingId == null ? 'Add birthday' : 'Edit birthday'}</DialogTitle>
               <DialogDescription>Leave the year out if you don't know it.</DialogDescription>
             </DialogHeader>
+            {!bodyReady ? <div className="h-[171px]" aria-hidden /> : (<>
             <div className="space-y-2">
               <Label htmlFor="bd-name">Name</Label>
               <Input id="bd-name" autoFocus={editingId === null} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Their name" />
@@ -448,6 +456,7 @@ const Birthdays = () => {
                 {yearError ?? 'Year is optional.'}
               </p>
             </fieldset>
+            </>)}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
               <Button type="submit" disabled={saving || !newName.trim() || !selectedMonth || !selectedDay || !yearParse.ok}>

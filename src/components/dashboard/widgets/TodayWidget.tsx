@@ -62,7 +62,7 @@ export function TodayWidget({ widget, isLoading, loadError, onRetry, events, tas
   const TaskRow = ({ task, overdue }: { task: Task; overdue?: boolean }) => (
     <li className="flex min-h-11 touch:min-h-[44px] items-center rounded-md hover:bg-secondary">
       {/* The label is the 44 px tap area; the box itself stays 16 px. */}
-      <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
+      <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center touch:h-[44px] touch:w-[44px]">
         <Checkbox
           checked={false}
           onCheckedChange={() => onTaskComplete(task.id)}
@@ -71,7 +71,7 @@ export function TodayWidget({ widget, isLoading, loadError, onRetry, events, tas
       </label>
       <button
         type="button"
-        className="min-w-0 flex-1 truncate py-2 text-left text-sm"
+        className="min-w-0 flex-1 truncate py-2 touch:min-h-[44px] text-left text-sm"
         onClick={() => onNavigate(`/tasks?task=${task.id}`)}
         title={task.task_text}
       >

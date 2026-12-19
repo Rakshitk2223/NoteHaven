@@ -7,6 +7,7 @@ import { StatTile } from '@/components/StatTile';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -39,6 +40,7 @@ import {
   fetchUserTags, fetchTagsForWorkProjects, setWorkProjectTags, createTag, type Tag,
 } from '@/lib/tags';
 import { withScheme } from '@/lib/url';
+import { parseYMD, dateToYMD } from '@/lib/date-utils';
 
 type StatusFilter = 'all' | WorkStatus;
 type SortKey = 'newest' | 'longest' | 'people' | 'name';
@@ -79,7 +81,7 @@ interface FormDraft {
   name: string;
   helped: string[];
   description: string;
-  month: string;            // YYYY-MM, straight from <input type="month">
+  month: string;            // YYYY-MM, from the month DatePicker
   duration_value: string;   // raw input, parsed on save
   duration_unit: DurationUnit;
   hours: string;
@@ -469,11 +471,13 @@ const Work = () => {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="wp-month">Month</Label>
-                <Input
-                  id="wp-month" type="month" value={form.month}
-                  onChange={(e) => setForm((f) => ({ ...f, month: e.target.value }))}
+              {/* DatePicker takes no id, so the group carries the "Month" name to its button. */}
+              <div className="space-y-2" role="group" aria-labelledby="wp-month">
+                <Label id="wp-month">Month</Label>
+                <DatePicker
+                  mode="month" showClear={false} className="w-full"
+                  date={/^\d{4}-\d{2}$/.test(form.month) ? parseYMD(`${form.month}-01`) : undefined}
+                  setDate={(d) => setForm((f) => ({ ...f, month: d ? dateToYMD(d).slice(0, 7) : '' }))}
                 />
               </div>
               <div className="space-y-2">

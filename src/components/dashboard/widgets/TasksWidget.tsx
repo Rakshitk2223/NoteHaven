@@ -43,7 +43,7 @@ export function TasksWidget({
         {tasks.slice(0, 5).map((task) => (
           <li key={task.id} className="flex min-h-11 touch:min-h-[44px] items-center rounded-md hover:bg-secondary">
             {/* The label is the 44 px tap area; the box itself stays 16 px. */}
-            <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
+            <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center touch:h-[44px] touch:w-[44px]">
               <Checkbox
                 checked={false}
                 onCheckedChange={() => onTaskComplete(task.id)}
@@ -52,7 +52,7 @@ export function TasksWidget({
             </label>
             <button
               type="button"
-              className="min-w-0 flex-1 truncate py-2 pr-2 text-left text-sm text-foreground"
+              className="min-w-0 flex-1 truncate py-2 touch:min-h-[44px] pr-2 text-left text-sm text-foreground"
               onClick={() => onTaskClick(task.id)}
               title={task.task_text}
             >

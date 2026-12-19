@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useAfterPaint } from '@/hooks/use-after-paint';
 import {
   GripVertical,
   ChevronUp,
@@ -154,6 +155,8 @@ export function WidgetManager({
     onClose();
   };
 
+  const bodyReady = useAfterPaint(isOpen);
+
   const getIcon = (type: string) => {
     const Icon = widgetMetadata[type]?.icon;
     return Icon ? <Icon className="h-5 w-5" /> : null;
@@ -161,7 +164,12 @@ export function WidgetManager({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="overflow-x-hidden sm:max-w-2xl">
+      {/* The body mounts a frame late, so the first focusable at open would be Reset to default:
+          focus the dialog itself instead. */}
+      <DialogContent
+        className="overflow-x-hidden sm:max-w-2xl"
+        onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
+      >
         <DialogHeader className="text-left">
           <DialogTitle>Customize dashboard</DialogTitle>
           <DialogDescription>
@@ -169,14 +177,16 @@ export function WidgetManager({
           </DialogDescription>
         </DialogHeader>
 
+        {!bodyReady ? <div className="h-[100dvh]" aria-hidden /> : (
         <div className="space-y-6 py-4">
-          <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-secondary px-4 py-3">
-            <div className="min-w-0">
-              <label htmlFor="widget-fill-space" className="text-sm font-medium">Fill space</label>
-              <p className="text-caption text-muted-foreground">Pack cards tightly with no gaps</p>
-            </div>
+          {/* The whole row is the switch's label, so the tap area is the row, not the 24 px switch. */}
+          <label htmlFor="widget-fill-space" className="flex cursor-pointer items-center justify-between gap-4 rounded-md border border-border bg-secondary px-4 py-3">
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Fill space</span>
+              <span className="block text-caption text-muted-foreground">Pack cards tightly with no gaps</span>
+            </span>
             <Switch id="widget-fill-space" checked={fillSpace} onCheckedChange={onToggleFillSpace} />
-          </div>
+          </label>
 
           <div>
             <h3 className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
@@ -316,6 +326,7 @@ export function WidgetManager({
             )}
           </div>
         </div>
+        )}
 
         <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between sm:gap-0">
           <Button

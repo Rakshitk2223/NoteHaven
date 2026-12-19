@@ -22,6 +22,7 @@ import { Segmented } from '@/components/settings/primitives';
 import { cn } from '@/lib/utils';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { useRememberedState, oneOf } from '@/hooks/use-remembered-state';
+import { useAfterPaint } from '@/hooks/use-after-paint';
 import { parseYMD, dateToYMD } from '@/lib/date-utils';
 import {
   fetchLedgerEntries, createLedgerEntry, updateLedgerEntry, deleteLedgerEntry,
@@ -390,6 +391,10 @@ const MoneyLedger = () => {
     </div>
   );
 
+  // The form mounts a frame after the dialog opens, so the tap paints the dialog first.
+  const addBodyReady = useAfterPaint(isAddOpen);
+  const editBodyReady = useAfterPaint(isEditOpen);
+
   const entryDialog = (mode: 'add' | 'edit') => {
     const isAdd = mode === 'add';
     return (
@@ -400,13 +405,15 @@ const MoneyLedger = () => {
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>{isAdd ? 'Add entry' : 'Edit entry'}</DialogTitle></DialogHeader>
           <form onSubmit={isAdd ? handleAdd : handleUpdate} className="space-y-4">
-            <LedgerEntryForm
-              value={isAdd ? newEntry : editForm}
-              onChange={isAdd ? setNewEntry : setEditForm}
-              categories={categories}
-              accounts={accounts}
-              autoFocusAmount
-            />
+            {(isAdd ? addBodyReady : editBodyReady) ? (
+              <LedgerEntryForm
+                value={isAdd ? newEntry : editForm}
+                onChange={isAdd ? setNewEntry : setEditForm}
+                categories={categories}
+                accounts={accounts}
+                autoFocusAmount
+              />
+            ) : <div className="h-[480px]" aria-hidden />}
             {formError && <p className="text-sm text-destructive" role="alert">{formError}</p>}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => (isAdd ? setIsAddOpen(false) : setIsEditOpen(false))}>Cancel</Button>
