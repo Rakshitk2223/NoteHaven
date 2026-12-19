@@ -24,7 +24,7 @@ export interface HistRow {
   created_at: string;
 }
 
-export type HistLine<T extends HistRow> = T & { fromText: string; toText: string };
+export type HistLine<T extends HistRow> = T & { fromText: string; toText: string; /** a season + episode pair read as one line */ pair?: boolean };
 
 /** Migration 33's status columns, selected when they exist. */
 export const STATUS_COLS = 'from_status, to_status';
@@ -50,7 +50,7 @@ export function historyLines<T extends HistRow>(rows: readonly T[]): HistLine<T>
     if (b && sameWrite(a, b) && new Set([a.field, b.field]).size === 2 && [a.field, b.field].every((f) => f === 'current_season' || f === 'current_episode')) {
       const s = a.field === 'current_season' ? a : b;
       const e = a.field === 'current_season' ? b : a;
-      out.push({ ...e, fromText: logValueText('current_episode', e.from_value, s.from_value), toText: logValueText('current_episode', e.to_value, s.to_value) });
+      out.push({ ...e, fromText: logValueText('current_episode', e.from_value, s.from_value), toText: logValueText('current_episode', e.to_value, s.to_value), pair: true });
       i++;
       continue;
     }
@@ -59,6 +59,62 @@ export function historyLines<T extends HistRow>(rows: readonly T[]): HistLine<T>
       continue;
     }
     out.push({ ...a, fromText: logValueText(a.field, a.from_value, a.season), toText: logValueText(a.field, a.to_value, a.season) });
+  }
+  return out;
+}
+
+/** Taps on one title further apart than this are separate sittings (separate lines). */
+export const BURST_GAP_MS = 3 * 3600_000;
+
+/**
+ * History as he'd tell it (pure; the log itself stays append-only): a run of
+ * steps on one title, each picking up where the last left off (+1 ×10, a +1 and
+ * its −1, an Undo), reads as ONE line from where he started to where he ended.
+ * A run that ends where it began (a mis-tap and its fix), or a status change
+ * reversed right after, shows nothing. Season + episode pairs and lines written by
+ * an import stay as they are.
+ * `lines` are newest first, as historyLines returns them.
+ */
+export function collapseRuns<T extends HistRow>(lines: readonly HistLine<T>[]): HistLine<T>[] {
+  const out: HistLine<T>[] = [];
+  const steppable = (l: HistLine<T>) => !l.pair && !l.origin && (l.field === 'current_chapter' || l.field === 'current_episode');
+  const used = new Set<number>();
+  for (let i = 0; i < lines.length; i++) {
+    if (used.has(i)) continue;
+    const newest = lines[i];
+    const run = [i];
+    let oldest = newest;
+    // The same title's older lines, skipping other titles' lines in between (the all-titles History).
+    for (let j = i + 1; steppable(newest) && j < lines.length; j++) {
+      const older = lines[j];
+      if (used.has(j) || (older.media_id ?? null) !== (newest.media_id ?? null)) continue;
+      const joins = steppable(older) && older.field === oldest.field && (older.season ?? null) === (oldest.season ?? null)
+        && older.to_value === oldest.from_value
+        && Date.parse(oldest.created_at) - Date.parse(older.created_at) <= BURST_GAP_MS;
+      if (!joins) break;
+      oldest = older;
+      run.push(j);
+    }
+    // A status change and its reversal right after (Watched, then Undo): nothing happened either.
+    if (newest.field === 'status') {
+      const j = lines.findIndex((l, k) => k > i && !used.has(k) && (l.media_id ?? null) === (newest.media_id ?? null));
+      const older = j > 0 ? lines[j] : null;
+      if (older && older.field === 'status' && older.from_status === newest.to_status && older.to_status === newest.from_status
+        && Date.parse(newest.created_at) - Date.parse(older.created_at) <= BURST_GAP_MS) {
+        used.add(i); used.add(j);
+        continue;
+      }
+    }
+    for (const k of run) used.add(k);
+    if (run.length === 1) { out.push(newest); continue; }
+    if ((oldest.from_value ?? 0) === (newest.to_value ?? 0)) continue; // a mis-tap and its fix: nothing happened
+    out.push({
+      ...newest,
+      kind: run.every((k) => lines[k].kind === 'undo') ? 'undo' : 'log',
+      from_value: oldest.from_value,
+      fromText: logValueText(newest.field, oldest.from_value, newest.season),
+      toText: logValueText(newest.field, newest.to_value, newest.season),
+    });
   }
   return out;
 }

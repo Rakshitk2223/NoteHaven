@@ -109,6 +109,11 @@ describe('Not started', () => {
     expect(posterLabel(item({ type: 'Anime', status: 'Plan to Watch', current_episode: 0, current_season: 1 })).main).toBe('Not started');
     expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: 0, current_season: 2 })).main).toBe('Season 2');
   });
+  it('a planned title never reads "N new", and a Watching one is never "Not started"', () => {
+    expect(posterLabel(item({ status: 'Plan to Read', current_chapter: 0, last_known_latest_chapter: 109 }))).toEqual({ main: 'Not started', extra: null });
+    expect(posterLabel(item({ type: 'Anime', status: 'Watching', current_episode: null, current_season: null, last_known_latest_season: 3 })).main).toBe('');
+    expect(posterLabel(item({ type: 'Anime', status: 'Plan to Watch', current_episode: null, current_season: null, last_known_latest_season: 3 })).main).toBe('Not started');
+  });
 });
 
 describe('suspectLink (73 against a source that lists 13)', () => {

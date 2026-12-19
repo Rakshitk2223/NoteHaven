@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
-import { historyLines, isMissingColumn, originLabel, STATUS_COLS } from '@/components/media/history-labels';
+import { collapseRuns, historyLines, isMissingColumn, originLabel, STATUS_COLS } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
 import { EditDetailsSheet } from './EditDetailsSheet';
 import { checkTitleOnOpen, retryPartsWalk, walkPartsOnOpen, watchWalk, type WalkState } from '@/components/media/update-pass';
@@ -135,6 +135,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
   });
 
   if (!item) return null;
+  // A run of taps reads as one line; a +1 and its −1 as none (the log itself keeps every row).
+  const histLines = history.data ? collapseRuns(historyLines(history.data)) : [];
   const reading = isReadable(item);
   const watching = isWatchable(item);
   const truth = updateTruth(item, { checking });
@@ -529,11 +531,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             <h3 className="text-base font-bold text-foreground">History</h3>
             {history.isLoading ? (
               <div className="loading-shimmer h-12 rounded-xl" aria-busy="true" />
-            ) : !(history.data?.length) ? (
+            ) : !histLines.length ? (
               <p className="rounded-xl border border-border bg-card px-3.5 py-3 text-sm text-muted-foreground">Nothing logged yet. Every +1, import and undo shows up here.</p>
             ) : (
             <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-              {historyLines(history.data!).map((h) => (
+              {histLines.map((h) => (
                 <li key={h.id} className="flex items-center gap-3 px-3.5 py-3 text-sm">
                   {h.origin ? <Upload className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : h.kind === 'undo' ? <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : <Plus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
                   <span className="font-semibold text-foreground">{h.fromText} → {h.toText}</span>

@@ -136,7 +136,10 @@ export function landingCategory(target: string | null, c: InferInput & { categor
     const film = (c.format ?? '').trim().toLowerCase() === 'movie';
     const kindFits = d.family !== 'screen' || film === (d.kind === 'one-shot');
     const country = (c.country ?? '').trim().toUpperCase();
-    const originFits = isBuiltin(d.name) || !d.origin?.length || (!!country && d.origin.map((o) => o.toUpperCase()).includes(country));
+    // His own country category needs a known match; a built-in one (Manhwa = KR…) only refuses a
+    // country it names otherwise (a Korean work never lands in Manhua; an unknown country still fits).
+    const named = (d.origin ?? []).map((o) => o.toUpperCase());
+    const originFits = !named.length || (isBuiltin(d.name) ? !country || named.includes(country) : named.includes(country));
     if (kindFits && originFits) return target;
   }
   return c.category ?? target ?? undefined;

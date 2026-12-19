@@ -32,3 +32,34 @@ describe('historyLines: one write, one line', async () => {
     expect(lines.map((l) => `${l.fromText} → ${l.toText}`)).toEqual(['S2 · E7 → S2 · E8', 'Season 1 → Season 2']);
   });
 });
+
+describe('collapseRuns: History as he would tell it', async () => {
+  const { collapseRuns, historyLines } = await import('../history-labels');
+  const t = (min: number) => new Date(Date.parse('2026-12-19T10:00:00Z') + min * 60_000).toISOString();
+  // newest first, as the database returns them
+  const r = (id: number, media_id: number, from: number, to: number, min: number, extra: Record<string, unknown> = {}) =>
+    ({ id, media_id, field: 'current_chapter', from_value: from, to_value: to, season: null, kind: 'log', created_at: t(min), ...extra });
+  const text = (rows: ReturnType<typeof r>[]) => collapseRuns(historyLines(rows)).map((l) => `${l.media_id}: ${l.fromText} → ${l.toText}`);
+
+  it('a burst of +1s on one title is one line from start to end', () => {
+    expect(text([r(5, 1, 44, 45, 4), r(4, 1, 43, 44, 3), r(3, 1, 42, 43, 2), r(2, 1, 41, 42, 1)])).toEqual(['1: Ch 41 → Ch 45']);
+  });
+  it('a +1 and its −1 (or its Undo) show nothing', () => {
+    expect(text([r(2, 1, 42, 41, 1), r(1, 1, 41, 42, 0)])).toEqual([]);
+    expect(text([r(2, 1, 42, 41, 1, { kind: 'undo' }), r(1, 1, 41, 42, 0)])).toEqual([]);
+  });
+  it('runs on two titles interleaved stay apart, each collapsed', () => {
+    expect(text([r(4, 2, 11, 12, 3), r(3, 1, 42, 43, 2), r(2, 2, 10, 11, 1), r(1, 1, 41, 42, 0)])).toEqual(['2: Ch 10 → Ch 12', '1: Ch 41 → Ch 43']);
+  });
+  it('a film marked Watched and then undone shows nothing', () => {
+    const st = (id: number, from: string, to: string, min: number, kind = 'log') =>
+      ({ id, media_id: 3, field: 'status', from_value: null, to_value: null, season: null, kind, from_status: from, to_status: to, created_at: t(min) });
+    expect(collapseRuns(historyLines([st(2, 'Completed', 'Plan to Watch', 1, 'undo'), st(1, 'Plan to Watch', 'Completed', 0)]))).toEqual([]);
+    expect(collapseRuns(historyLines([st(1, 'Plan to Watch', 'Completed', 0)]))).toHaveLength(1);
+  });
+  it('separate sittings, a jump that doesn\'t chain, and import lines stay separate', () => {
+    expect(text([r(2, 1, 42, 43, 60 * 5), r(1, 1, 41, 42, 0)])).toEqual(['1: Ch 42 → Ch 43', '1: Ch 41 → Ch 42']);
+    expect(text([r(2, 1, 50, 51, 1), r(1, 1, 41, 42, 0)])).toEqual(['1: Ch 50 → Ch 51', '1: Ch 41 → Ch 42']);
+    expect(text([r(2, 1, 42, 43, 1), r(1, 1, 41, 42, 0, { origin: 'tachimanga' })])).toEqual(['1: Ch 42 → Ch 43', '1: Ch 41 → Ch 42']);
+  });
+});

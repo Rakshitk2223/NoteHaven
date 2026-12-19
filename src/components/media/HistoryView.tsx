@@ -5,7 +5,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { CoverArt } from './CoverArt';
-import { historyLines, isMissingColumn, originLabel, STATUS_COLS } from './history-labels';
+import { collapseRuns, historyLines, isMissingColumn, originLabel, STATUS_COLS } from './history-labels';
 
 const PAGE = 50;
 
@@ -58,7 +58,8 @@ export function HistoryView({ onOpen }: { onOpen: (mediaId: number) => void }) {
   });
 
   const groups = useMemo(() => {
-    const rows = historyLines((q.data?.pages.flat() ?? []).filter((r) => r.media_tracker));
+    // A run of taps on one title reads as one line; a mis-tap and its fix as none (the log keeps every row).
+    const rows = collapseRuns(historyLines((q.data?.pages.flat() ?? []).filter((r) => r.media_tracker)));
     const out: Array<{ label: string; rows: typeof rows }> = [];
     for (const r of rows) {
       const label = dayLabel(new Date(r.created_at));

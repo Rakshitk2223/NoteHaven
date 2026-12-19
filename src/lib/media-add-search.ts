@@ -218,8 +218,10 @@ export function workLabel(c: { medium: string; format: string | null; country: s
   const f = (c.format ?? '').trim();
   if (c.medium === 'comic') {
     const named = findType(f);
-    if (named && named.family === 'comic') return named.name;
-    return COMIC_BY_COUNTRY[(c.country ?? '').toUpperCase()] ?? (f || 'Comic');
+    const byCountry = COMIC_BY_COUNTRY[(c.country ?? '').toUpperCase()];
+    // A source calling a Korean work "Manhua": the country wins over a country-kind label.
+    if (named && named.family === 'comic' && !(byCountry && Object.values(COMIC_BY_COUNTRY).includes(named.name) && named.name !== byCountry)) return named.name;
+    return byCountry ?? (f || 'Comic');
   }
   if (c.medium === 'anime') return /movie/i.test(f) ? 'Anime film' : 'Anime';
   if (c.medium === 'screen') return /^movie$/i.test(f) ? 'Film' : 'TV';

@@ -72,11 +72,14 @@ export function posterLabel(item: MediaItem): PosterLabel {
     return { main: 'Completed', extra: season ? `S${season} out` : extraFor(item) };
   }
   const main = progressText(item);
-  if (season) return { main: main || 'Not started', extra: `S${season} out` };
+  // "Not started" only for a Plan-to title: a Watching one with nothing logged makes no claim.
+  if (season) return { main: main || (isPlanTo(item.status) ? 'Not started' : ''), extra: `S${season} out` };
   return { main, extra: extraFor(item) };
 }
 
 function extraFor(item: MediaItem): string | null {
+  // A title he hasn't started has nothing "new": every chapter is ahead of him.
+  if (isPlanTo(item.status)) return null;
   const behind = behindCount(item, null);
   if (behind == null || behind <= 0) return null;
   if (isReadable(item)) return `${behind} new`;
