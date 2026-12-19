@@ -79,7 +79,7 @@ export const DEFAULT_WIDGETS: DashboardWidget[] = [
   { id: 'subscriptions', type: 'subscriptions', title: 'Upcoming renewals', visible: true, position: 3, size: 'half' },
   { id: 'birthdays', type: 'birthdays', title: 'Upcoming birthdays', visible: true, position: 4, size: 'quarter' },
   { id: 'media', type: 'media', title: 'In progress', visible: true, position: 5, size: 'quarter' },
-  { id: 'stats', type: 'stats', title: 'Overview', visible: true, position: 6, size: 'full' },
+  { id: 'stats', type: 'stats', title: 'Overview', visible: false, position: 6, size: 'full' },
   { id: 'ledger', type: 'ledger', title: 'Ledger summary', visible: false, position: 7, size: 'half' },
   { id: 'prompts', type: 'prompts', title: 'Favourite saved text', visible: false, position: 8, size: 'half' },
   { id: 'pinned', type: 'pinned', title: 'Pinned items', visible: false, position: 9, size: 'half' },

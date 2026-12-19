@@ -19,6 +19,7 @@ import { ToastAction } from '@/components/ui/toast';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, SetupNeeded, ListRows, ListRow, RowMenu, type MenuAction,
 } from '@/components/ListPage';
+import { useRememberedState, oneOf } from '@/hooks/use-remembered-state';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
@@ -85,7 +86,8 @@ const Wishlist = () => {
   const missingTable = isError && isMissingTableError(error);
 
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  // Remembered per page (localStorage listView:wishlist:filter).
+  const [filter, setFilter] = useRememberedState<Filter>('listView:wishlist:filter', 'all', oneOf<Filter>('all', 'active', 'deals', 'purchased', 'archived'));
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<WishlistItem | null>(null);
@@ -233,9 +235,7 @@ const Wishlist = () => {
   const sym = currencySymbol();
 
   const menuFor = (item: WishlistItem): MenuAction[] => {
-    const href = withScheme(item.url);
     const actions: MenuAction[] = [{ label: 'Edit', icon: Pencil, onSelect: () => openEdit(item) }];
-    if (href) actions.push({ label: 'Open store page', icon: ExternalLink, onSelect: () => window.open(href, '_blank', 'noopener,noreferrer') });
     actions.push(item.status === 'purchased'
       ? { label: 'Mark not bought', icon: RotateCcw, onSelect: () => setStatus(item, 'active') }
       : { label: 'Mark bought', icon: Check, onSelect: () => setStatus(item, 'purchased') });
@@ -342,6 +342,16 @@ const Wishlist = () => {
                   )}
                   actions={(
                     <>
+                      {/* The store, one tap away (it was inside ⋯). A blank keeps the columns lined up. */}
+                      {href ? (
+                        <Button asChild variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-foreground">
+                          <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${host ?? 'the store page'} for ${item.name} (new tab)`} title={host ?? undefined}>
+                            <ExternalLink className="h-4 w-4" aria-hidden />
+                          </a>
+                        </Button>
+                      ) : (
+                        <span className="h-[40px] w-[40px] shrink-0 md:h-[32px] md:w-[32px] touch:h-[44px] touch:w-[44px]" aria-hidden />
+                      )}
                       {/* The quick action, always labelled: a bare tag icon read as "tag this item". */}
                       {item.status === 'active' ? (
                         <Button variant="ghost" size="sm" className="w-[64px] shrink-0 px-2 md:w-[96px]" onClick={() => openPriceDialog(item)} aria-label={`Log a price for ${item.name}`}>

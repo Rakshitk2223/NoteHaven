@@ -50,14 +50,14 @@ function Poster({ item, className, bare }: { item: MediaItem; className?: string
   );
 }
 
-function MiniPoster({ entry, onOpen, size }: { entry: StripEntry<MediaItem>; onOpen: () => void; size: 'sm' | 'lg' }) {
+function MiniPoster({ entry, onOpen, size }: { entry: StripEntry<MediaItem>; onOpen: () => void; size: 'fill' | 'lg' }) {
   return (
     <button
       type="button"
       onClick={onOpen}
       className={cn(
         'group relative aspect-[2/3] shrink-0 overflow-hidden rounded-md border border-border bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        size === 'lg' ? 'w-24' : 'w-20',
+        size === 'lg' ? 'w-24' : 'w-full',
       )}
       aria-label={`${entry.item.title}, ${miniLabel(entry)}`}
     >
@@ -186,9 +186,11 @@ export function MediaDoor() {
       </section>
 
       {rest.length > 0 && (
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:hidden" aria-label="Up next in Media">
+        // Five equal columns (the door holds at most five more): the strip fills its row on a
+        // phone and on an iPad instead of leaving the right half empty.
+        <div className="grid grid-cols-5 gap-2 md:gap-3 lg:hidden" aria-label="Up next in Media">
           {rest.map((e) => (
-            <MiniPoster key={e.item.id} entry={e} size="sm" onOpen={() => openMedia(e.item.id)} />
+            <MiniPoster key={e.item.id} entry={e} size="fill" onOpen={() => openMedia(e.item.id)} />
           ))}
         </div>
       )}

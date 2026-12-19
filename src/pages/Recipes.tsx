@@ -24,8 +24,10 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
 } from '@/components/ListPage';
+import { useRememberedState, oneOf } from '@/hooks/use-remembered-state';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import {
   fetchRecipes, createRecipe, updateRecipe, deleteRecipe, restoreRecipe, setRecipeFields,
@@ -94,11 +96,13 @@ const Recipes = () => {
   const {
     data: recipes, setData: setRecipes, isPending: loading, isError, refetch,
   } = useListQuery<Recipe>(RECIPES_KEY, fetchRecipes);
-  const { data: folders, setData: setFolders } = useListQuery<RecipeFolder>(FOLDERS_KEY, () => fetchRecipeFolders().catch(() => []));
+  const { data: folders, setData: setFolders, isSuccess: foldersLoaded } = useListQuery<RecipeFolder>(FOLDERS_KEY, () => fetchRecipeFolders().catch(() => []));
 
   const [search, setSearch] = useState('');
-  const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
-  const [catFilter, setCatFilter] = useState<string>('all');
+  // Remembered per page (localStorage listView:recipes:*); stale folders and categories reset below.
+  const [folderFilter, setFolderFilter] = useRememberedState<FolderFilter>('listView:recipes:folder', 'all',
+    (v): v is FolderFilter => v === 'all' || v === 'favorites' || v === 'uncategorized' || (typeof v === 'number' && Number.isInteger(v)));
+  const [catFilter, setCatFilter] = useRememberedState<string>('listView:recipes:category', 'all', (v): v is string => typeof v === 'string');
 
   // add / edit
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -129,6 +133,7 @@ const Recipes = () => {
 
   // detail + cook + delete + folders
   const [detailId, setDetailId] = useState<number | null>(null);
+  const isPhone = useIsMobile();
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [cookMode, setCookMode] = useState(false);
   const [newFolder, setNewFolder] = useState('');
@@ -144,6 +149,14 @@ const Recipes = () => {
     recipes.forEach((r) => { if (r.category) s.add(r.category); });
     return [...s].sort();
   }, [recipes]);
+
+  // A remembered folder that was deleted, or a category no recipe has any more, falls back to All.
+  useEffect(() => {
+    if (foldersLoaded && typeof folderFilter === 'number' && !folders.some((f) => f.id === folderFilter)) setFolderFilter('all');
+  }, [foldersLoaded, folderFilter, folders, setFolderFilter]);
+  useEffect(() => {
+    if (!loading && catFilter !== 'all' && !categories.includes(catFilter)) setCatFilter('all');
+  }, [loading, catFilter, categories, setCatFilter]);
 
   const folderCount = (id: number) => recipes.filter((r) => r.folder_id === id).length;
   const favCount = recipes.filter((r) => r.is_favorite).length;
@@ -470,7 +483,11 @@ const Recipes = () => {
 
       {/* Detail */}
       <Sheet open={detailId !== null && !cookMode} onOpenChange={(o) => { if (!o) setDetailId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        {/* A bottom sheet on the phone, in thumb reach; a side panel from md. */}
+        <SheetContent
+          side={isPhone ? 'bottom' : 'right'}
+          className={isPhone ? 'max-h-[85dvh] rounded-t-lg' : 'w-full overflow-y-auto sm:max-w-lg'}
+        >
           {detail && (
             <>
               <SheetHeader className="text-left">
@@ -530,7 +547,7 @@ const Recipes = () => {
                 )}
 
                 {/* Pinned to the sheet's bottom: Cook mode sat below the fold of a long recipe. */}
-                <div className="sticky -bottom-4 -mx-4 flex flex-wrap gap-2 border-t border-border bg-background px-4 py-4 sm:-bottom-6 sm:-mx-6 sm:px-6">
+                <div className="sticky -bottom-4 -mx-4 flex flex-wrap gap-2 border-t border-border bg-background px-4 pb-[max(env(safe-area-inset-bottom),1rem)] pt-4 sm:-bottom-6 sm:-mx-6 sm:px-6">
                   {detailSteps.length > 0 && (
                     <Button onClick={() => setCookMode(true)}><Utensils className="h-4 w-4" aria-hidden />Cook mode</Button>
                   )}

@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { tagTextColor } from '@/lib/tag-contrast';
 import type { Tag } from '@/integrations/supabase/types';
 
 interface TagBadgeProps {
@@ -14,23 +15,6 @@ interface TagBadgeProps {
   className?: string;
 }
 
-// Determine if text should be white or dark based on background color
-function getContrastColor(hexColor: string): string {
-  // Remove # if present
-  const hex = hexColor.replace('#', '');
-  
-  // Convert to RGB
-  const r = parseInt(hex.substr(0, 2), 16);
-  const g = parseInt(hex.substr(2, 2), 16);
-  const b = parseInt(hex.substr(4, 2), 16);
-  
-  // Calculate luminance
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  
-  // Return white for dark backgrounds, dark for light backgrounds
-  return luminance > 0.5 ? '#1f2937' : '#ffffff';
-}
-
 export function TagBadge({ 
   tag, 
   onRemove, 
@@ -40,7 +24,8 @@ export function TagBadge({
   className 
 }: TagBadgeProps) {
   const navigate = useNavigate();
-  const textColor = getContrastColor(tag.color);
+  // White or black, whichever reaches 4.5:1 on this tag's colour (lib/tag-contrast).
+  const textColor = tagTextColor(tag.color);
 
   // Tags used to be inert everywhere: `clickable` defaulted to false and no call
   // site passed it, so /tags/:tagName — which indexes six entity types — had no

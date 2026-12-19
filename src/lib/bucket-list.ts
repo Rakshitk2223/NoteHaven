@@ -133,6 +133,22 @@ export async function deleteBucketItem(id: number): Promise<void> {
 }
 
 /** Undo a delete: the same row again (a new id; nothing else points at it). */
+/**
+ * Gives a saved item the photo found after Save. Only fills a blank: if a photo was
+ * chosen in the meantime, nothing changes and null comes back.
+ */
+export async function attachBucketImage(id: number, url: string): Promise<BucketItem | null> {
+  const { data, error } = await supabase
+    .from('bucket_list')
+    .update({ image_url: url })
+    .eq('id', id)
+    .is('image_url', null)
+    .select('*')
+    .maybeSingle();
+  if (error) throw error;
+  return (data as BucketItem | null) ?? null;
+}
+
 export async function restoreBucketItem(item: BucketItem): Promise<BucketItem> {
   const { id: _id, ...row } = item;
   const { data, error } = await supabase.from('bucket_list').insert([row]).select('*').single();

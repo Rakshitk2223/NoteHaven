@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -24,13 +24,14 @@ import { Segmented } from '@/components/settings/primitives';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
 } from '@/components/ListPage';
+import { useRememberedState, oneOf } from '@/hooks/use-remembered-state';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import { formatDateForDisplay, dateToYMD, parseYMD } from '@/lib/date-utils';
 import {
   fetchBucketItems, createBucketItem, updateBucketItem, deleteBucketItem, restoreBucketItem,
-  setBucketStatus, suggestImage,
+  setBucketStatus, suggestImage, attachBucketImage,
   BUCKET_CATEGORIES, CATEGORY_ORDER, STATUS_META, STATUS_ORDER,
   type BucketItem, type BucketDraft, type BucketStatus,
 } from '@/lib/bucket-list';
@@ -63,8 +64,9 @@ const BucketList = () => {
   const { data: items, setData: setItems, isPending: loading, isError, refetch } = useListQuery<BucketItem>(BUCKET_KEY, fetchBucketItems);
 
   const [search, setSearch] = useState('');
-  const [filterCat, setFilterCat] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | BucketStatus>('all');
+  // Remembered per page (localStorage listView:bucket:*).
+  const [filterCat, setFilterCat] = useRememberedState<string>('listView:bucket:category', 'all', (v): v is string => typeof v === 'string');
+  const [filterStatus, setFilterStatus] = useRememberedState<'all' | BucketStatus>('listView:bucket:status', 'all', oneOf<'all' | BucketStatus>('all', ...STATUS_ORDER));
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<BucketItem | null>(null);
@@ -82,6 +84,10 @@ const BucketList = () => {
     return c;
   }, [items]);
   const activeCats = CATEGORY_ORDER.filter((c) => catCounts[c]);
+  // A remembered category with nothing left in it would hide behind a missing Select.
+  useEffect(() => {
+    if (!loading && filterCat !== 'all' && !activeCats.includes(filterCat)) setFilterCat('all');
+  }, [loading, filterCat, activeCats, setFilterCat]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,26 +117,30 @@ const BucketList = () => {
     }
   };
 
+  const findPhotoLater = async (item: BucketItem) => {
+    const url = await suggestImage(item.title);
+    if (!url) return;
+    try {
+      const withPhoto = await attachBucketImage(item.id, url);
+      if (withPhoto) setItems((prev) => prev.map((i) => (i.id === withPhoto.id ? withPhoto : i)));
+    } catch (err) {
+      console.error('Bucket list photo attach failed:', err);
+    }
+  };
+
   const save = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!draft.title.trim() || saving) return;
     setSaving(true);
     try {
-      // Best-effort photo on save when none was chosen, time-boxed: Openverse is a free
-      // public API and this sits between Save and the row being written.
-      let d = draft;
-      if (!d.image_url.trim()) {
-        const url = await suggestImage(d.title, 3000);
-        if (url) d = { ...d, image_url: url };
-      }
-      if (editing) {
-        const updated = await updateBucketItem(editing.id, d, editing);
-        setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-      } else {
-        const created = await createBucketItem(d);
-        setItems((prev) => [created, ...prev]);
-      }
+      const saved = editing
+        ? await updateBucketItem(editing.id, draft, editing)
+        : await createBucketItem(draft);
+      setItems((prev) => (editing ? prev.map((i) => (i.id === saved.id ? saved : i)) : [saved, ...prev]));
       setDialogOpen(false);
+      // No photo chosen: look for one after the save, so Save never waits on Openverse
+      // (a free public API that can hang). It only fills a blank and fails quietly.
+      if (!saved.image_url) void findPhotoLater(saved);
     } catch (err) {
       console.error('Bucket list save failed:', err);
       toast({ title: "Couldn't save", description: 'Check your connection and try again.', variant: 'destructive' });
@@ -224,9 +234,10 @@ const BucketList = () => {
           <PictureGrid>
             {filtered.map((item) => {
               const isLived = item.status === 'achieved';
+              // A date only: the status is already the corner toggle and the filter pills.
               const when = isLived && item.achieved_at
                 ? `Lived ${formatDateForDisplay(item.achieved_at)}`
-                : item.target_date ? `By ${formatDateForDisplay(item.target_date)}` : STATUS_META[item.status as BucketStatus]?.label;
+                : !isLived && item.target_date ? `By ${formatDateForDisplay(item.target_date)}` : null;
               return (
                 <PictureCard
                   key={item.id}
@@ -256,8 +267,10 @@ const BucketList = () => {
                     />
                   )}
                 >
-                  <p className={cn('truncate text-caption', isLived ? 'text-success' : 'text-muted-foreground')}>{when}</p>
-                  <p className="truncate text-caption text-muted-foreground">{BUCKET_CATEGORIES[item.category]?.label ?? item.category}</p>
+                  <p className="truncate text-caption text-muted-foreground">
+                    {when && <><span className={isLived ? 'text-success' : undefined}>{when}</span> · </>}
+                    {BUCKET_CATEGORIES[item.category]?.label ?? item.category}
+                  </p>
                 </PictureCard>
               );
             })}

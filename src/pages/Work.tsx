@@ -24,6 +24,7 @@ import { Segmented } from '@/components/settings/primitives';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, SetupNeeded, ListRows, ListRow, RowMenu, type MenuAction,
 } from '@/components/ListPage';
+import { useRememberedState, oneOf } from '@/hooks/use-remembered-state';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
@@ -41,6 +42,12 @@ import { withScheme } from '@/lib/url';
 
 type StatusFilter = 'all' | WorkStatus;
 type SortKey = 'newest' | 'longest' | 'people' | 'name';
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'longest', label: 'Longest first' },
+  { value: 'people', label: 'Most people' },
+  { value: 'name', label: 'A–Z' },
+];
 
 type Project = WorkProject & { tags: Tag[] };
 const WORK_KEY = ['work', 'list'];
@@ -146,9 +153,10 @@ const Work = () => {
   const { data: allTags } = useListQuery<Tag>(['tags'], fetchUserTags, { fresh: false });
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('all');
-  const [month, setMonth] = useState<string>('all');
-  const [sort, setSort] = useState<SortKey>('newest');
+  // Filters and sort are remembered per page (localStorage listView:work:*).
+  const [status, setStatus] = useRememberedState<StatusFilter>('listView:work:status', 'all', oneOf<StatusFilter>('all', 'active', 'delivered', 'on_hold'));
+  const [month, setMonth] = useRememberedState<string>('listView:work:month', 'all', (v): v is string => v === 'all' || (typeof v === 'string' && /^\d{4}-\d{2}/.test(v)));
+  const [sort, setSort] = useRememberedState<SortKey>('listView:work:sort', 'newest', oneOf<SortKey>('newest', 'longest', 'people', 'name'));
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
@@ -179,6 +187,10 @@ const Work = () => {
   const people = useMemo(() => knownPeople(projects), [projects]);
   const teams = useMemo(() => knownTeams(projects), [projects]);
   const months = useMemo(() => availableMonths(projects), [projects]);
+  // A remembered month with no projects left would filter to nothing with no visible cause.
+  useEffect(() => {
+    if (!loading && month !== 'all' && !months.includes(month)) setMonth('all');
+  }, [loading, month, months, setMonth]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -277,9 +289,13 @@ const Work = () => {
     { key: 'on_hold', label: 'On hold', count: stats.onHold },
   ];
 
-  const hoursNote = stats.hoursPrevMonth > 0
-    ? `${stats.hoursThisMonth >= stats.hoursPrevMonth ? 'Up' : 'Down'} from ${stats.hoursPrevMonth} last month`
-    : 'Hours logged on this month’s projects';
+  // Nothing logged yet this month reads "—", not a flat 0 that looks like a result.
+  const noHoursYet = stats.hoursThisMonth === 0;
+  const hoursNote = noHoursYet
+    ? (stats.hoursPrevMonth > 0 ? `None logged yet · ${stats.hoursPrevMonth} last month` : 'None logged yet')
+    : stats.hoursPrevMonth > 0
+      ? `${stats.hoursThisMonth >= stats.hoursPrevMonth ? 'Up' : 'Down'} from ${stats.hoursPrevMonth} last month`
+      : 'Hours logged on this month’s projects';
 
   const logEmpty = !loading && !isError && stats.count === 0 && activeTab === 'projects';
   const since = months.length > 0 ? formatMonth(months[months.length - 1]) : null;
@@ -327,14 +343,14 @@ const Work = () => {
               />
               <StatTile
                 label={`Hours in ${formatMonth(currentMonth()).split(' ')[0]}`}
-                value={stats.hoursThisMonth}
+                value={noHoursYet ? '—' : stats.hoursThisMonth}
                 hint={hoursNote}
               />
             </div>
           )}
 
           {stats.count > 0 && (
-            <ListToolbar
+            <ListToolbar<SortKey>
               search={search}
               onSearch={setSearch}
               searchLabel="Search projects and people"
@@ -343,25 +359,15 @@ const Work = () => {
                 <Pill key={f.key} active={status === f.key} onClick={() => setStatus(f.key)} count={f.count}>{f.label}</Pill>
               ))}
               trailing={(
-                <>
-                  <Select value={month} onValueChange={setMonth}>
-                    <SelectTrigger className="min-w-0 flex-1 sm:w-40 sm:flex-none" aria-label="Month"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All months</SelectItem>
-                      {months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Select value={sort} onValueChange={(v) => setSort(v as SortKey)}>
-                    <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="newest">Newest first</SelectItem>
-                      <SelectItem value="longest">Longest first</SelectItem>
-                      <SelectItem value="people">Most people</SelectItem>
-                      <SelectItem value="name">A–Z</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </>
+                <Select value={month} onValueChange={setMonth}>
+                  <SelectTrigger className="min-w-0 flex-1 sm:w-40 sm:flex-none" aria-label="Month"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All months</SelectItem>
+                    {months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               )}
+              sort={{ value: sort, onChange: setSort, options: SORT_OPTIONS }}
             />
           )}
 

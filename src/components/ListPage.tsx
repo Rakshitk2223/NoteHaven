@@ -1,15 +1,18 @@
 import { useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Database, MoreHorizontal, Search, TriangleAlert } from 'lucide-react';
+import { ArrowUpDown, Database, MoreHorizontal, Search, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { filterPill } from '@/components/ui/filter-pill';
 import { cn } from '@/lib/utils';
+import { gridImageUrl } from '@/lib/grid-image';
 
 /*
  * The one list-page pattern (UI-RULES §8–§10) shared by Work, Wishlist, Recipes and
@@ -20,20 +23,48 @@ import { cn } from '@/lib/utils';
 
 // --- Toolbar -------------------------------------------------------------------------
 
-/** Search first, then filter pills (sideways-scrolling on a phone), then sort or view. */
-export function ListToolbar({ search, onSearch, searchLabel, pills, pillsLabel, trailing }: {
+export interface ListSort<K extends string = string> {
+  value: K;
+  onChange: (value: K) => void;
+  options: { value: K; label: string }[];
+}
+
+/**
+ * Search first, then filter pills (sideways-scrolling on a phone), then filters and sort.
+ * From md it is one wrapping row; a wrapped row starts at the left (no hole under the
+ * search). On a phone the sort leaves the toolbar for a ⋯ at the end of the pills
+ * (UI-RULES §8); from md it is a Select after the other controls.
+ */
+export function ListToolbar<K extends string = string>({ search, onSearch, searchLabel, pills, pillsLabel, trailing, sort }: {
   search: string;
   onSearch: (q: string) => void;
   /** Names what it searches: "Search projects and people". */
   searchLabel: string;
   pills?: ReactNode;
   pillsLabel?: string;
+  /** Extra filters (category, month): full width on a phone. */
   trailing?: ReactNode;
+  sort?: ListSort<K>;
 }) {
+  const sortLabel = sort?.options.find((o) => o.value === sort.value)?.label;
+  const phoneSort = sort && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" className="shrink-0 md:hidden" aria-label={`Sort: ${sortLabel ?? ''}`}>
+          <ArrowUpDown className="h-4 w-4" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>Sort</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={sort.value} onValueChange={(v) => sort.onChange(v as K)}>
+          {sort.options.map((o) => <DropdownMenuRadioItem key={o.value} value={o.value}>{o.label}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   return (
-    // One row from lg; below it search, pills and sort each get a row (pills scroll sideways on a phone).
-    <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
-      <div className="relative w-full lg:w-auto lg:min-w-[240px] lg:max-w-sm lg:flex-1">
+    <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+      <div className="relative w-full md:w-auto md:min-w-[240px] md:max-w-sm md:flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
           type="search"
@@ -44,16 +75,33 @@ export function ListToolbar({ search, onSearch, searchLabel, pills, pillsLabel, 
           className="pl-9"
         />
       </div>
-      {pills && (
-        <div
-          role="group"
-          aria-label={pillsLabel}
-          className="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
-        >
-          {pills}
+      {(pills || phoneSort) && (
+        <div className="flex items-center gap-2">
+          {pills && (
+            <div
+              role="group"
+              aria-label={pillsLabel}
+              className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pl-4 md:ml-0 md:flex-wrap md:overflow-visible md:pl-0"
+            >
+              {pills}
+            </div>
+          )}
+          {phoneSort}
         </div>
       )}
-      {trailing && <div className="flex flex-wrap items-center gap-2 lg:ml-auto">{trailing}</div>}
+      {(trailing || sort) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {trailing}
+          {sort && (
+            <Select value={sort.value} onValueChange={(v) => sort.onChange(v as K)}>
+              <SelectTrigger className="hidden w-44 md:flex" aria-label="Sort"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {sort.options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -241,13 +289,18 @@ export function PictureCard({ image, fallbackIcon: Fallback, title, onOpen, corn
   /** Meta lines under the title. */
   children?: ReactNode;
 }) {
-  // Hot-linked pictures die (or the office proxy blocks them): fall back to the icon tile.
-  const [failed, setFailed] = useState(false);
+  // A grid-sized picture first (lib/grid-image), then the original if that fails. Hot-linked
+  // pictures die (or the office proxy blocks them): after both, the icon tile.
+  const thumb = gridImageUrl(image);
+  // Failures count per picture, so a new picture (a photo attached after save) starts over.
+  const [failures, setFailures] = useState<{ of: string | null | undefined; n: number }>({ of: image, n: 0 });
+  const tries = failures.of === image ? failures.n : 0;
+  const src = tries === 0 ? thumb : tries === 1 && image !== thumb ? image : null;
   return (
     <article className="relative flex flex-col overflow-hidden rounded-md border border-border bg-card transition-colors hover:border-border-strong">
       <div className="relative aspect-[4/3] bg-secondary">
-        {image && !failed ? (
-          <img src={image} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        {src ? (
+          <img key={src} src={src} alt="" loading="lazy" decoding="async" onError={() => setFailures({ of: image, n: tries + 1 })} className="h-full w-full object-cover" />
         ) : (
           <div className="grid h-full w-full place-items-center text-muted-foreground">
             <Fallback className="h-8 w-8" aria-hidden />

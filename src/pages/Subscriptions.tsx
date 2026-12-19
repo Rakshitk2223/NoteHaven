@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useCallback } from 'react';
 import { format } from 'date-fns';
 import { Plus, CreditCard, Trash2, Pencil, Bell, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -43,7 +43,8 @@ import { TagBadge } from '@/components/TagBadge';
 import { currencySymbol, formatCurrency, isInactiveSubStatus, pinCancelEndDate } from '@/lib/ledger';
 import { dateToYMD, parseYMD } from '@/lib/date-utils';
 
-type FormStatus = 'active' | 'renew' | 'cancel';
+// 'renew' is a legacy status that means the same as Active: shown as Active, no longer offered.
+type FormStatus = 'active' | 'cancel';
 
 /** "19 Dec", or "19 Dec 2027" outside this year. */
 const shortDate = (ymd: string) => {
@@ -51,9 +52,37 @@ const shortDate = (ymd: string) => {
   return format(d, d.getFullYear() === new Date().getFullYear() ? 'd MMM' : 'd MMM yyyy');
 };
 
+// Null-safe: a missing or malformed renewal date must not throw during render.
+const getDaysUntilRenewal = (date: string | null | undefined): number | null => {
+  if (!date) return null;
+  const renewal = parseYMD(date);
+  if (isNaN(renewal.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.ceil((renewal.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+};
+
+/** What the row says on the right: when it renews, or when it stops. */
+const whenLines = (sub: Subscription & { ended: boolean; stopping: boolean }): [string, string | null] => {
+  if (sub.ended) return [sub.end_date ? `Ended ${shortDate(sub.end_date)}` : 'Ended', null];
+  if (sub.stopping) {
+    // A cancelled or paused sub never "renews in 31 days" (nh-test, 2026-12-19).
+    return sub.end_date ? [`Ends ${shortDate(sub.end_date)}`, null] : ['Won’t renew', null];
+  }
+  const days = getDaysUntilRenewal(sub.next_renewal_date);
+  const main = days === null ? 'No renewal date'
+    : days === 0 ? 'Renews today'
+    : days === 1 ? 'Renews tomorrow'
+    : days < 0 ? 'Overdue'
+    : `Renews in ${days} days`;
+  const date = sub.next_renewal_date ? shortDate(sub.next_renewal_date) : null;
+  const ends = sub.end_date ? `ends ${shortDate(sub.end_date)}` : null;
+  return [main, [date, ends].filter(Boolean).join(' · ') || null];
+};
+
 const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
   active: 'success',
-  renew: 'neutral',
+  renew: 'success',
   cancel: 'warning',
   cancelled: 'danger',
 };
@@ -88,16 +117,6 @@ const Subscriptions = () => {
 
   const retryLoad = () => {
     for (const q of [subsQ, categoriesQ]) if (q.isError) void q.refetch();
-  };
-
-  // Null-safe: a missing or malformed renewal date must not throw during render.
-  const getDaysUntilRenewal = (date: string | null | undefined): number | null => {
-    if (!date) return null;
-    const renewal = parseYMD(date);
-    if (isNaN(renewal.getTime())) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return Math.ceil((renewal.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   };
 
   // A subscription whose end_date has passed has ENDED: it reads "Ended", not
@@ -185,7 +204,8 @@ const Subscriptions = () => {
         todayYMD,
       ),
       next_renewal_date: calculateNextRenewalDate(refDate, formData.billing_cycle),
-      status: formData.status,
+      // A legacy 'renew' row left on Active keeps its stored value: no silent rewrite.
+      status: formData.status === 'active' && editingSubscription?.status === 'renew' ? 'renew' : formData.status,
       notes: formData.notes || null,
       ledger_category_id: null
     };
@@ -226,10 +246,10 @@ const Subscriptions = () => {
   });
   // The list shows display rows (rolled-forward renewal date, ended / stopping flags).
   // Undo must put back the STORED row, so delete by the cached original.
-  const handleDelete = (shown: Subscription) => {
+  const handleDelete = useCallback((shown: Subscription) => {
     const stored = subscriptions.find((s) => s.id === shown.id);
     if (stored) void deleteWithUndo(stored);
-  };
+  }, [subscriptions, deleteWithUndo]);
 
   const openAdd = () => {
     setEditingSubscription(null);
@@ -238,7 +258,8 @@ const Subscriptions = () => {
     setIsAddDialogOpen(true);
   };
 
-  const handleEdit = (subscription: Subscription) => {
+  // Stable (setters only), so the memoized rows below survive the edit dialog opening.
+  const handleEdit = useCallback((subscription: Subscription) => {
     setEditingSubscription(subscription);
     setFormData({
       name: subscription.name,
@@ -247,12 +268,12 @@ const Subscriptions = () => {
       category_id: subscription.category_id?.toString() || '',
       start_date: subscription.start_date,
       end_date: subscription.end_date || '',
-      status: (['active', 'renew', 'cancel'].includes(subscription.status) ? subscription.status : 'cancel') as FormStatus,
+      status: (subscription.status === 'active' || subscription.status === 'renew' ? 'active' : 'cancel') as FormStatus,
       notes: subscription.notes || ''
     });
     setFormError(null);
     setIsAddDialogOpen(true);
-  };
+  }, []);
 
   const closeDialog = () => {
     setIsAddDialogOpen(false);
@@ -261,23 +282,77 @@ const Subscriptions = () => {
     setFormError(null);
   };
 
-  /** What the row says on the right: when it renews, or when it stops. */
-  const whenLines = (sub: (typeof displaySubscriptions)[number]): [string, string | null] => {
-    if (sub.ended) return [sub.end_date ? `Ended ${shortDate(sub.end_date)}` : 'Ended', null];
-    if (sub.stopping) {
-      // A cancelled or paused sub never "renews in 31 days" (nh-test, 2026-12-19).
-      return sub.end_date ? [`Ends ${shortDate(sub.end_date)}`, null] : ['Won’t renew', null];
-    }
-    const days = getDaysUntilRenewal(sub.next_renewal_date);
-    const main = days === null ? 'No renewal date'
-      : days === 0 ? 'Renews today'
-      : days === 1 ? 'Renews tomorrow'
-      : days < 0 ? 'Overdue'
-      : `Renews in ${days} days`;
-    const date = sub.next_renewal_date ? shortDate(sub.next_renewal_date) : null;
-    const ends = sub.end_date ? `ends ${shortDate(sub.end_date)}` : null;
-    return [main, [date, ends].filter(Boolean).join(' · ') || null];
-  };
+  // The rows are memoized: opening the edit dialog re-rendered every row and its ⋯ menu
+  // (about 200 ms at 4x CPU in the FEEL pass).
+  const rows = useMemo(() => (
+      <ul className="divide-y divide-border">
+        {displaySubscriptions.map((sub) => {
+          const [when, whenSub] = whenLines(sub);
+          // Active is the norm, and Ended is already in the date column: only the
+          // other states get a badge.
+          const badge = sub.ended || sub.status === 'active' || sub.status === 'renew' ? null : getStatusLabel(sub.status);
+          return (
+            <li key={sub.id} className="flex items-center gap-2 pr-2 transition-colors hover:bg-secondary/60 md:pr-4">
+              <button
+                type="button"
+                onClick={() => handleEdit(sub)}
+                className="flex min-h-14 min-w-0 flex-1 items-center gap-4 py-3 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:pl-6"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className={sub.ended ? 'truncate font-medium text-muted-foreground' : 'truncate font-medium text-foreground'}>
+                      {sub.name}
+                    </span>
+                    {sub.category && (
+                      <span className="hidden shrink-0 sm:inline-flex">
+                        <TagBadge
+                          tag={{
+                            id: sub.category.id,
+                            user_id: sub.category.user_id,
+                            name: sub.category.name,
+                            color: sub.category.color,
+                            usage_count: 0,
+                            created_at: sub.category.created_at
+                          }}
+                          size="sm"
+                          clickable={false}
+                        />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-caption tabular-nums text-muted-foreground">{formatAmount(sub.amount, sub.billing_cycle)}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-sm text-foreground">{when}</p>
+                  {whenSub && <p className="text-caption tabular-nums text-muted-foreground">{whenSub}</p>}
+                </div>
+                <span className="hidden w-24 shrink-0 justify-end sm:flex">
+                  {badge && <Badge variant={STATUS_VARIANT[sub.status] ?? 'neutral'}>{badge}</Badge>}
+                </span>
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="shrink-0" aria-label={`More actions for ${sub.name}`}>
+                    <MoreHorizontal className="h-4 w-4" aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => handleEdit(sub)}>
+                    <Pencil className="h-4 w-4" aria-hidden />
+                    Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => void handleDelete(sub)} className="text-destructive focus:text-destructive">
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
+          );
+        })}
+      </ul>
+  ), [displaySubscriptions, handleEdit, handleDelete]);
 
   return (
     <PageShell
@@ -383,7 +458,6 @@ const Subscriptions = () => {
                 onChange={(v) => setFormData({ ...formData, status: v })}
                 options={[
                   { value: 'active', label: 'Active' },
-                  { value: 'renew', label: 'Renew' },
                   { value: 'cancel', label: 'Will cancel' },
                 ]}
               />
@@ -420,7 +494,7 @@ const Subscriptions = () => {
             label="Monthly cost"
             icon={CreditCard}
             value={formatCurrency(summary.monthlyTotal)}
-            hint={`${formatCurrency(summary.yearlyTotal)} a year · ${summary.activeCount} running`}
+            hint={`${formatCurrency(summary.yearlyTotal)} a year`}
             loading={loading}
           />
           <StatTile
@@ -456,75 +530,7 @@ const Subscriptions = () => {
               title="No subscriptions yet"
               description="Add one and its charges show up in Money Ledger."
             />
-          ) : (
-            <ul className="divide-y divide-border">
-              {displaySubscriptions.map((sub) => {
-                const [when, whenSub] = whenLines(sub);
-                // Active is the norm, and Ended is already in the date column: only the
-                // other states get a badge.
-                const badge = sub.ended || sub.status === 'active' ? null : getStatusLabel(sub.status);
-                return (
-                  <li key={sub.id} className="flex items-center gap-2 pr-2 transition-colors hover:bg-secondary/60 md:pr-4">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(sub)}
-                      className="flex min-h-14 min-w-0 flex-1 items-center gap-4 py-3 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:pl-6"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className={sub.ended ? 'truncate font-medium text-muted-foreground' : 'truncate font-medium text-foreground'}>
-                            {sub.name}
-                          </span>
-                          {sub.category && (
-                            <span className="hidden shrink-0 sm:inline-flex">
-                              <TagBadge
-                                tag={{
-                                  id: sub.category.id,
-                                  user_id: sub.category.user_id,
-                                  name: sub.category.name,
-                                  color: sub.category.color,
-                                  usage_count: 0,
-                                  created_at: sub.category.created_at
-                                }}
-                                size="sm"
-                                clickable={false}
-                              />
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-caption tabular-nums text-muted-foreground">{formatAmount(sub.amount, sub.billing_cycle)}</p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-sm text-foreground">{when}</p>
-                        {whenSub && <p className="text-caption tabular-nums text-muted-foreground">{whenSub}</p>}
-                      </div>
-                      <span className="hidden w-24 shrink-0 justify-end sm:flex">
-                        {badge && <Badge variant={STATUS_VARIANT[sub.status] ?? 'neutral'}>{badge}</Badge>}
-                      </span>
-                    </button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="shrink-0" aria-label={`More actions for ${sub.name}`}>
-                          <MoreHorizontal className="h-4 w-4" aria-hidden />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => handleEdit(sub)}>
-                          <Pencil className="h-4 w-4" aria-hidden />
-                          Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onSelect={() => void handleDelete(sub)} className="text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4" aria-hidden />
-                          Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          ) : rows}
         </section>
       </div>
 

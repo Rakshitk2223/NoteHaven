@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import {
   GripVertical,
+  ChevronUp,
+  ChevronDown,
   X,
   Plus,
   RotateCcw,
-  Maximize2,
   Eye,
   EyeOff
 } from 'lucide-react';
@@ -18,19 +19,13 @@ import {
   DialogDescription,
   DialogFooter
 } from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu';
+import { Segmented } from '@/components/settings/primitives';
 import { cn } from '@/lib/utils';
 import { isWideSize } from '@/lib/dashboard-pack';
 import {
   type DashboardWidget,
   type WidgetSize,
-  widgetMetadata,
-  sizeLabels
+  widgetMetadata
 } from '@/lib/dashboard';
 
 interface WidgetManagerProps {
@@ -43,9 +38,9 @@ interface WidgetManagerProps {
   onReset: () => void;
 }
 
-const sizeOptions: { value: WidgetSize; label: string }[] = [
-  { value: 'half', label: 'Half width' },
-  { value: 'full', label: 'Full width' }
+const sizeOptions: { value: 'half' | 'full'; label: string }[] = [
+  { value: 'half', label: 'Half' },
+  { value: 'full', label: 'Full' }
 ];
 
 export function WidgetManager({
@@ -113,6 +108,18 @@ export function WidgetManager({
     setDraggedIndex(null);
   };
 
+  // Move up / down: the keyboard and iPhone path (HTML drag works with neither).
+  const moveWidget = (widgetId: string, delta: -1 | 1) => {
+    const shown = localWidgets.filter((w) => w.visible).map((w) => ({ ...w }));
+    const from = shown.findIndex((w) => w.id === widgetId);
+    const to = from + delta;
+    if (from === -1 || to < 0 || to >= shown.length) return;
+    const [moved] = shown.splice(from, 1);
+    shown.splice(to, 0, moved);
+    shown.forEach((w, i) => { w.position = i; });
+    setLocalWidgets([...shown, ...localWidgets.filter((w) => !w.visible).map((w) => ({ ...w }))]);
+  };
+
   const handleToggleVisibility = (widgetId: string) => {
     const newWidgets = localWidgets.map((w) =>
       w.id === widgetId ? { ...w, visible: !w.visible } : { ...w }
@@ -154,7 +161,7 @@ export function WidgetManager({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden">
+      <DialogContent className="overflow-x-hidden sm:max-w-2xl">
         <DialogHeader className="text-left">
           <DialogTitle>Customize dashboard</DialogTitle>
           <DialogDescription>
@@ -178,7 +185,7 @@ export function WidgetManager({
                 Shown ({activeWidgets.length})
               </span>
               <span className="text-caption font-normal text-muted-foreground">
-                Drag to reorder
+                Drag, or use the arrows, to reorder
               </span>
             </h3>
 
@@ -202,7 +209,8 @@ export function WidgetManager({
                       onDragOver={(e) => handleDragOver(e, globalIndex)}
                       onDragEnd={handleDragEnd}
                       className={cn(
-                        'flex items-center gap-2 rounded-md border border-border bg-secondary p-2 transition-opacity sm:gap-3 sm:p-3',
+                        // On a phone the controls take a second line; the name keeps the first.
+                        'flex flex-wrap items-center gap-2 rounded-md border border-border bg-secondary p-2 transition-opacity sm:flex-nowrap sm:gap-3 sm:p-3',
                         draggedIndex === globalIndex &&
                           'opacity-50 ring-2 ring-primary'
                       )}
@@ -222,34 +230,29 @@ export function WidgetManager({
                         </p>
                       </div>
 
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="shrink-0 px-2"
-                            aria-label={`Size of ${meta?.title || widget.title}: ${sizeLabels[widget.size]}`}
-                          >
-                            <Maximize2 className="h-4 w-4" aria-hidden />
-                            <span className="hidden sm:inline">{sizeLabels[widget.size]}</span>
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          {sizeOptions.map((option) => (
-                            <DropdownMenuItem
-                              key={option.value}
-                              onClick={() =>
-                                handleSizeChange(widget.id, option.value)
-                              }
-                              className={cn(
-                                isWideSize(widget.size) === isWideSize(option.value) && 'bg-accent'
-                              )}
-                            >
-                              {option.label}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <div className="flex w-full items-center justify-end gap-1 sm:w-auto sm:shrink-0 sm:gap-2">
+                      <div className="flex shrink-0">
+                        <Button variant="ghost" size="icon-sm" disabled={index === 0}
+                          onClick={() => moveWidget(widget.id, -1)}
+                          aria-label={`Move ${meta?.title || widget.title} up`}>
+                          <ChevronUp className="h-4 w-4" aria-hidden />
+                        </Button>
+                        <Button variant="ghost" size="icon-sm" disabled={index === activeWidgets.length - 1}
+                          onClick={() => moveWidget(widget.id, 1)}
+                          aria-label={`Move ${meta?.title || widget.title} down`}>
+                          <ChevronDown className="h-4 w-4" aria-hidden />
+                        </Button>
+                      </div>
+
+                      {/* Two choices, both visible (UI-RULES §7): it was a menu behind one button. */}
+                      <span id={`widget-size-${widget.id}`} className="sr-only">Width of {meta?.title || widget.title}</span>
+                      <Segmented<'half' | 'full'>
+                        aria-labelledby={`widget-size-${widget.id}`}
+                        className="shrink-0 bg-background/60"
+                        value={isWideSize(widget.size) ? 'full' : 'half'}
+                        onChange={(v) => handleSizeChange(widget.id, v)}
+                        options={sizeOptions}
+                      />
 
                       <Button
                         variant="ghost"
@@ -260,6 +263,7 @@ export function WidgetManager({
                       >
                         <EyeOff className="h-4 w-4" aria-hidden />
                       </Button>
+                      </div>
                     </div>
                   );
                 })}

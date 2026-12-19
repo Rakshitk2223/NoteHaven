@@ -228,8 +228,8 @@ export function getStatusLabel(status: string): string {
   switch (status) {
     case 'active':
       return 'Active';
-    case 'renew':
-      return 'Renew';
+    case 'renew': // legacy: means the same as Active
+      return 'Active';
     case 'cancel':
       return 'Will cancel';
     case 'cancelled':

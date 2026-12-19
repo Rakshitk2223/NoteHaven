@@ -21,6 +21,7 @@ import { StatTile } from '@/components/StatTile';
 import { Segmented } from '@/components/settings/primitives';
 import { cn } from '@/lib/utils';
 import { useListQuery, optimistic } from '@/hooks/use-list-query';
+import { useRememberedState, oneOf } from '@/hooks/use-remembered-state';
 import { parseYMD, dateToYMD } from '@/lib/date-utils';
 import {
   fetchLedgerEntries, createLedgerEntry, updateLedgerEntry, deleteLedgerEntry,
@@ -120,7 +121,8 @@ const MoneyLedger = () => {
     return stored >= 1970 && stored <= 2200 ? stored : new Date().getFullYear();
   });
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState<TypeFilter>('all');
+  // Remembered (localStorage listView:ledger:type); the account drill-down is not.
+  const [filterType, setFilterType] = useRememberedState<TypeFilter>('listView:ledger:type', 'all', oneOf<TypeFilter>('all', 'income', 'expense'));
   useEffect(() => { writeSession(MONTH_KEY, String(selectedMonth)); }, [selectedMonth]);
   useEffect(() => { writeSession(YEAR_KEY, String(selectedYear)); }, [selectedYear]);
   // Lists the entries behind the "Unassigned + subs" tile, which belong to no account.
@@ -381,7 +383,8 @@ const MoneyLedger = () => {
           <DropdownMenuItem onClick={handleExportJSON}><Download className="h-4 w-4" aria-hidden /> Export month as JSON</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button size="icon" className="h-11 w-11" onClick={openAdd} aria-label="Add entry">
+      {/* Below md the Add lives at the bottom, in thumb reach (one per breakpoint). */}
+      <Button size="icon" className="hidden h-11 w-11 md:inline-flex" onClick={openAdd} aria-label="Add entry">
         <Plus className="h-5 w-5" aria-hidden />
       </Button>
     </div>
@@ -421,7 +424,15 @@ const MoneyLedger = () => {
       {entryDialog('edit')}
       <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={refreshLedger} />
 
-      <div className="space-y-6">
+      <Button
+        onClick={openAdd}
+        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-30 h-[52px] rounded-full px-5 shadow-3 md:hidden"
+      >
+        <Plus className="h-5 w-5" aria-hidden /> Add entry
+      </Button>
+
+      {/* pb-20 on the phone: the last row clears the bottom Add. */}
+      <div className="space-y-6 pb-20 md:pb-0">
         {/* Money in hand: the app's one display number (UI-RULES §2). */}
         <section aria-labelledby="mih-label" className="rounded-md border border-border bg-card p-4 md:p-6">
           <p id="mih-label" className="text-label text-muted-foreground">Money in hand</p>

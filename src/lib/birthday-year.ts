@@ -22,3 +22,19 @@ export function hasBirthYear(dateOfBirth: string): boolean {
 export function plausibleAge(age: number): boolean {
   return Number.isFinite(age) && age > 0 && age < 150;
 }
+
+export type BirthYearParse = { ok: true; year: number | null } | { ok: false; error: string };
+
+/**
+ * A typed birth year. Blank = no year (stored as the sentinel). Otherwise four digits,
+ * not in the future and at most 125 years back.
+ */
+export function parseBirthYear(text: string, thisYear: number): BirthYearParse {
+  const t = text.trim();
+  if (!t) return { ok: true, year: null };
+  if (!/^\d{4}$/.test(t)) return { ok: false, error: 'Use four digits, like 1990, or leave it blank.' };
+  const year = Number(t);
+  if (year > thisYear) return { ok: false, error: 'That year hasn’t happened yet.' };
+  if (year < thisYear - 125) return { ok: false, error: `Use ${thisYear - 125} or later.` };
+  return { ok: true, year };
+}

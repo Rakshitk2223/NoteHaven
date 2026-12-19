@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Filter, X } from 'lucide-react';
+import { Check, Filter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { TagBadge } from './TagBadge';
 import type { Tag } from '@/lib/tags';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,11 @@ interface TagFilterProps {
   buttonClassName?: string;
 }
 
+/**
+ * Filter by tags. A Radix popover (Esc, outside click and focus return come with it),
+ * an outline trigger that stays outline when a tag is picked (one primary per screen),
+ * and every tag a pressed/unpressed toggle with a 44 px target on touch.
+ */
 export function TagFilter({
   availableTags,
   selectedTags,
@@ -23,132 +28,67 @@ export function TagFilter({
   align = 'start',
   buttonClassName,
 }: TagFilterProps) {
-  const [isOpen, setIsOpen] = useState(false);
-
   const toggleTag = (tagName: string) => {
-    if (selectedTags.includes(tagName)) {
-      onChange(selectedTags.filter(t => t !== tagName));
-    } else {
-      onChange([...selectedTags, tagName]);
-    }
+    onChange(selectedTags.includes(tagName)
+      ? selectedTags.filter((t) => t !== tagName)
+      : [...selectedTags, tagName]);
   };
 
-  const clearAll = () => {
-    onChange([]);
-  };
+  if (availableTags.length === 0) return null;
 
-  if (availableTags.length === 0) {
-    return null;
-  }
+  const sorted = [...availableTags].sort((a, b) => b.usage_count - a.usage_count);
 
   return (
     <div className={cn('relative', className)}>
-      {/* Filter Button */}
-      <Button
-        variant={selectedTags.length > 0 ? 'default' : 'outline'}
-        size="sm"
-        onClick={() => setIsOpen(!isOpen)}
-        className={cn('gap-2', buttonClassName)}
-      >
-        <Filter className="h-4 w-4" />
-        Filter
-        {selectedTags.length > 0 && (
-          <span className="ml-1 bg-primary-foreground text-primary rounded-full px-1.5 text-xs">
-            {selectedTags.length}
-          </span>
-        )}
-      </Button>
-
-      {/* Dropdown */}
-      {isOpen && (
-        <>
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setIsOpen(false)}
-          />
-
-          {/* Filter Panel */}
-          <div className={cn('absolute z-50 mt-2 w-64 bg-popover border rounded-md shadow-lg p-4', align === 'end' && 'right-0')}>
-            <div className="flex items-center justify-between mb-3">
-              <h4 className="font-medium text-sm">Filter by Tags</h4>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" className={cn('gap-2', buttonClassName)}>
+            <Filter className="h-4 w-4" aria-hidden />
+            Filter
             {selectedTags.length > 0 && (
-              <div className="mb-3 pb-3 border-b">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs text-muted-foreground">Selected:</span>
-                  <button
-                    onClick={clearAll}
-                    className="text-xs text-destructive hover:underline"
-                  >
-                    Clear all
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {selectedTags.map(tagName => {
-                    const tag = availableTags.find(t => t.name === tagName);
-                    if (!tag) return null;
-                    return (
-                      <TagBadge
-                        key={tag.id}
-                        tag={tag}
-                        size="sm"
-                        clickable={false}
-                        onRemove={() => toggleTag(tagName)}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
+              <span className="rounded-sm bg-primary/15 px-1.5 text-caption tabular-nums text-foreground">
+                {selectedTags.length}
+              </span>
             )}
-
-            <div className="space-y-2 max-h-60 overflow-y-auto">
-              <p className="text-xs text-muted-foreground">Available tags:</p>
-              <div className="flex flex-wrap gap-1">
-                {availableTags
-                  .filter(tag => !selectedTags.includes(tag.name))
-                  .sort((a, b) => b.usage_count - a.usage_count)
-                  .map(tag => (
-                    <button
-                      key={tag.id}
-                      onClick={() => toggleTag(tag.name)}
-                      className="text-left"
-                    >
-                      {/* the wrapping <button> owns the click */}
-                      <TagBadge
-                        tag={tag}
-                        size="sm"
-                        clickable={false}
-                      />
-                    </button>
-                  ))}
-              </div>
-            </div>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align={align} className="w-72 p-0">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2">
+            <p className="text-label text-foreground">Filter by tags</p>
+            {selectedTags.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => onChange([])}>Clear</Button>
+            )}
           </div>
-        </>
-      )}
+          <ul className="max-h-72 overflow-y-auto p-2" aria-label="Tags">
+            {sorted.map((tag) => {
+              const on = selectedTags.includes(tag.name);
+              return (
+                <li key={tag.id}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleTag(tag.name)}
+                    className="flex min-h-[40px] w-full items-center gap-2 rounded-sm px-2 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:min-h-[44px]"
+                  >
+                    <TagBadge tag={tag} size="sm" clickable={false} />
+                    <span className="ml-auto text-caption tabular-nums text-muted-foreground">{tag.usage_count}</span>
+                    <Check className={cn('h-4 w-4 shrink-0 text-foreground', !on && 'invisible')} aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </PopoverContent>
+      </Popover>
 
-      {/* Selected Tags Display */}
-      {selectedTags.length > 0 && !isOpen && (
-        <div className="flex items-center gap-2 mt-2 flex-wrap">
-          {selectedTags.map(tagName => {
-            const tag = availableTags.find(t => t.name === tagName);
+      {/* The picked tags stay visible (and removable) beside the closed filter. */}
+      {selectedTags.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {selectedTags.map((tagName) => {
+            const tag = availableTags.find((t) => t.name === tagName);
             if (!tag) return null;
             return (
-              <TagBadge
-                key={tag.id}
-                tag={tag}
-                size="sm"
-                clickable={false}
-                onRemove={() => toggleTag(tagName)}
-              />
+              <TagBadge key={tag.id} tag={tag} size="sm" clickable={false} onRemove={() => toggleTag(tagName)} />
             );
           })}
         </div>

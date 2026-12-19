@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PanelLeft, GripVertical, Save, RotateCcw } from 'lucide-react';
+import { PanelLeft, GripVertical, RotateCcw, ChevronUp, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/use-toast';
@@ -65,15 +65,26 @@ export function SidebarSection() {
     setDragged(index);
   };
 
-  const save = () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  // Every other setting applies at once, so the order does too: no "Save order" step.
+  const persist = (next: SidebarItem[]) => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
     window.dispatchEvent(new CustomEvent('sidebar-order-changed'));
-    toast({ title: 'Sidebar order saved' });
+  };
+
+  // Move up / down: the keyboard and iPhone path (HTML drag works with neither).
+  const move = (index: number, delta: -1 | 1) => {
+    const to = index + delta;
+    if (to < 0 || to >= items.length) return;
+    const next = [...items];
+    const [moved] = next.splice(index, 1);
+    next.splice(to, 0, moved);
+    setItems(next);
+    persist(next);
   };
 
   const reset = () => {
     setItems(DEFAULT_ORDER);
-    localStorage.removeItem(STORAGE_KEY);
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* private mode */ }
     window.dispatchEvent(new CustomEvent('sidebar-order-changed'));
     toast({ title: 'Sidebar order reset' });
   };
@@ -88,28 +99,33 @@ export function SidebarSection() {
         <Switch id="sidebar-collapsed" checked={isCollapsed} onCheckedChange={setCollapsed} />
       </SettingRow>
 
-      <SettingRow label="Navigation order" description="Drag to reorder, then save." stacked>
-        <div className="space-y-2" onDragOver={(e) => e.preventDefault()}>
+      <SettingRow label="Navigation order" description="Drag, or use the arrows. Changes apply at once." stacked>
+        <ul className="divide-y divide-border rounded-md border border-border" onDragOver={(e) => e.preventDefault()}>
           {items.map((item, index) => (
-            <div
+            <li
               key={item.name}
               draggable
               onDragStart={() => setDragged(index)}
               onDragOver={(e) => onDragOver(e, index)}
-              onDragEnd={() => setDragged(null)}
+              onDragEnd={() => { setDragged(null); persist(items); }}
               className={cn(
-                'flex items-center gap-3 p-2.5 bg-secondary/50 rounded-lg cursor-move hover:bg-secondary transition-all',
-                dragged === index && 'opacity-50 ring-2 ring-primary bg-primary/10',
+                'flex items-center gap-3 py-1 pl-3 pr-1 transition-colors hover:bg-secondary/60',
+                dragged === index && 'bg-primary/10',
               )}
             >
-              <GripVertical className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm font-medium">{item.name}</span>
-            </div>
+              <GripVertical className="h-4 w-4 shrink-0 cursor-move text-muted-foreground" aria-hidden />
+              <span className="flex-1 truncate text-sm font-medium">{item.name}</span>
+              <Button variant="ghost" size="icon-sm" disabled={index === 0} onClick={() => move(index, -1)} aria-label={`Move ${item.name} up`}>
+                <ChevronUp className="h-4 w-4" aria-hidden />
+              </Button>
+              <Button variant="ghost" size="icon-sm" disabled={index === items.length - 1} onClick={() => move(index, 1)} aria-label={`Move ${item.name} down`}>
+                <ChevronDown className="h-4 w-4" aria-hidden />
+              </Button>
+            </li>
           ))}
-        </div>
-        <div className="flex gap-2 pt-1">
-          <Button size="sm" onClick={save}><Save className="h-4 w-4 mr-2" /> Save order</Button>
-          <Button size="sm" variant="secondary" onClick={reset}><RotateCcw className="h-4 w-4 mr-2" /> Reset</Button>
+        </ul>
+        <div className="pt-1">
+          <Button variant="outline" size="sm" onClick={reset}><RotateCcw className="h-4 w-4" aria-hidden /> Reset order</Button>
         </div>
       </SettingRow>
     </SettingsSection>

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { addDays, format } from 'date-fns';
 import { Plus, Trash2, Cake, Pencil } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,7 +17,7 @@ import { useListQuery } from '@/hooks/use-list-query';
 import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { cn } from '@/lib/utils';
 import { parseYMD, formatDateForDisplay } from '@/lib/date-utils';
-import { birthdayYMD, hasBirthYear, NO_BIRTH_YEAR } from '@/lib/birthday-year';
+import { birthdayYMD, hasBirthYear, parseBirthYear, NO_BIRTH_YEAR } from '@/lib/birthday-year';
 
 interface Birthday { id: number; name: string; date_of_birth: string; }
 
@@ -113,13 +114,19 @@ const Birthdays = () => {
   const [newName, setNewName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [saving, setSaving] = useState(false);
-  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  // The year is typed (blank = no year); it was a 126-item Select.
+  const [yearText, setYearText] = useState('');
+  const [yearTouched, setYearTouched] = useState(false);
+  const yearParse = parseBirthYear(yearText, new Date().getFullYear());
+  const selectedYear = yearParse.ok ? yearParse.year : null;
+  const yearError = 'error' in yearParse && (yearTouched || yearText.trim().length >= 4) ? yearParse.error : null;
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!newName.trim() || selectedMonth === null || selectedDay === null || saving) return;
+    if (!yearParse.ok) { setYearTouched(true); return; }
 
     // Clamp the day to the month: Jan 31 then February built "2000-02-31", a raw Postgres error.
     const lastDay = new Date(selectedYear ?? NO_BIRTH_YEAR, selectedMonth, 0).getDate();
@@ -161,19 +168,30 @@ const Birthdays = () => {
 
   const deleteBirthday = useDeleteWithUndo<Birthday>(BIRTHDAYS_KEY, { remove: removeBirthday, restore: restoreBirthday, deleted: 'Birthday deleted' });
 
-  // The nearest birthday (the hero), still-to-come this month, then everyone else by
-  // who's soonest; each person appears once.
+  // The nearest birthday (the hero: everyone who shares that day), still-to-come this
+  // month, then everyone else under the month of their next birthday; each person once.
   const groups = useMemo(() => {
     const now = new Date();
     now.setHours(0, 0, 0, 0);
     const withMeta = birthdays.map((b) => ({ ...b, days: daysUntil(b.date_of_birth), date: parseYMD(b.date_of_birth) }));
-    const bySoonest = [...withMeta].sort((a, b) => a.days - b.days);
-    const next = bySoonest[0] ?? null;
+    const bySoonest = [...withMeta].sort((a, b) => a.days - b.days || a.name.localeCompare(b.name));
+    const next = bySoonest.length ? bySoonest.filter((b) => b.days === bySoonest[0].days) : [];
+    const nextIds = new Set(next.map((b) => b.id));
     const thisMonth = withMeta
-      .filter((b) => b.date.getMonth() === now.getMonth() && b.date.getDate() >= now.getDate() && b.id !== next?.id)
-      .sort((a, b) => a.date.getDate() - b.date.getDate());
-    const shown = new Set([next?.id, ...thisMonth.map((b) => b.id)]);
-    return { next, thisMonth, rest: bySoonest.filter((b) => !shown.has(b.id)) };
+      .filter((b) => b.date.getMonth() === now.getMonth() && b.date.getDate() >= now.getDate() && !nextIds.has(b.id))
+      .sort((a, b) => a.date.getDate() - b.date.getDate() || a.name.localeCompare(b.name));
+    const shown = new Set([...nextIds, ...thisMonth.map((b) => b.id)]);
+    const months: { key: string; label: string; people: typeof withMeta }[] = [];
+    for (const b of bySoonest) {
+      if (shown.has(b.id)) continue;
+      const on = addDays(now, b.days);
+      const key = `${on.getFullYear()}-${on.getMonth()}`;
+      if (months.at(-1)?.key !== key) {
+        months.push({ key, label: format(on, on.getFullYear() === now.getFullYear() ? 'MMMM' : 'MMMM yyyy'), people: [] });
+      }
+      months[months.length - 1].people.push(b);
+    }
+    return { next, thisMonth, months };
   }, [birthdays]);
 
   const filteredBirthdays = useMemo(() => {
@@ -190,9 +208,11 @@ const Birthdays = () => {
     day === null ? null : Math.min(day, new Date(year, month, 0).getDate());
 
   // A missing year counts as a leap year, so 29 Feb stays pickable.
-  const selectYear = (year: number | null) => {
-    setSelectedYear(year);
-    if (selectedMonth !== null) setSelectedDay((d) => clampDay(year ?? NO_BIRTH_YEAR, selectedMonth, d));
+  const typeYear = (text: string) => {
+    const digits = text.replace(/\D/g, '').slice(0, 4);
+    setYearText(digits);
+    const parsed = parseBirthYear(digits, new Date().getFullYear());
+    if (parsed.ok && selectedMonth !== null) setSelectedDay((d) => clampDay(parsed.year ?? NO_BIRTH_YEAR, selectedMonth, d));
   };
 
   const selectMonth = (month: number) => {
@@ -200,28 +220,29 @@ const Birthdays = () => {
     setSelectedDay((d) => clampDay(selectedYear ?? NO_BIRTH_YEAR, month, d));
   };
 
-  const openAddModal = () => {
+  // Stable (setters only), so the memoized list below survives a dialog opening.
+  const openAddModal = useCallback(() => {
     setEditingId(null);
     setNewName('');
-    setSelectedYear(null);
+    setYearText('');
+    setYearTouched(false);
     setSelectedMonth(null);
     setSelectedDay(null);
     setShowModal(true);
-  };
+  }, []);
 
-  const openEditModal = (b: Birthday) => {
+  const openEditModal = useCallback((b: Birthday) => {
     setEditingId(b.id);
     setNewName(b.name);
     const parts = b.date_of_birth.split('-');
     // A no-year birthday opens with the year blank; saving it unchanged keeps it no-year.
-    setSelectedYear(hasBirthYear(b.date_of_birth) ? Number(parts[0]) : null);
+    setYearText(hasBirthYear(b.date_of_birth) ? parts[0] : '');
+    setYearTouched(false);
     setSelectedMonth(Number(parts[1]));
     setSelectedDay(Number(parts[2]));
     setShowModal(true);
-  };
+  }, []);
 
-  // Generate years, months, days
-  const years = Array.from({ length: 126 }, (_, i) => new Date().getFullYear() - i);
   const months = [
     { value: 1, label: 'January' }, { value: 2, label: 'February' }, { value: 3, label: 'March' },
     { value: 4, label: 'April' }, { value: 5, label: 'May' }, { value: 6, label: 'June' },
@@ -233,35 +254,139 @@ const Birthdays = () => {
     : 31;
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
-  const renderRow = (b: Birthday) => {
-    const days = daysUntil(b.date_of_birth);
-    return (
-      <ListRow
-        key={b.id}
-        onOpen={() => openEditModal(b)}
-        leading={<Avatar name={b.name} />}
-        title={b.name}
-        meta={birthLine(b.date_of_birth)}
-        aside={(
-          <span className={cn('text-caption tabular-nums', days === 0 ? 'font-semibold text-success' : days <= 7 ? 'text-warning' : 'text-muted-foreground')}>
-            {whenLabel(days)}
-          </span>
-        )}
-        actions={(
-          <RowMenu
-            name={b.name}
-            actions={[
-              { label: 'Edit', icon: Pencil, onSelect: () => openEditModal(b) },
-              { label: 'Delete', icon: Trash2, onSelect: () => void deleteBirthday(b), destructive: true },
-            ]}
-          />
-        )}
-      />
-    );
-  };
-
-  const next = groups.next;
   const listEmpty = !loading && !isError && birthdays.length === 0;
+
+  // The list is memoized: opening the edit dialog re-rendered every row (and its ⋯ menu),
+  // about 200 ms at 4x CPU in the FEEL pass. Now a dialog opening renders only the dialog.
+  const listView = useMemo(() => {
+    const next = groups.next;
+    const nextDays = next[0]?.days ?? 0;
+    const daysAway = nextDays === 0 ? (
+      <span className="block text-h2 text-success">Today</span>
+    ) : (
+      <>
+        <span className="block text-2xl font-bold tabular-nums text-foreground">{nextDays}</span>
+        <span className="block text-caption text-muted-foreground">{nextDays === 1 ? 'day' : 'days'} away</span>
+      </>
+    );
+
+    const renderRow = (b: Birthday) => {
+      const days = daysUntil(b.date_of_birth);
+      return (
+        <ListRow
+          key={b.id}
+          onOpen={() => openEditModal(b)}
+          leading={<Avatar name={b.name} />}
+          title={b.name}
+          meta={birthLine(b.date_of_birth)}
+          aside={(
+            <span className={cn('text-caption tabular-nums', days === 0 ? 'font-semibold text-success' : days <= 7 ? 'text-warning' : 'text-muted-foreground')}>
+              {whenLabel(days)}
+            </span>
+          )}
+          actions={(
+            <RowMenu
+              name={b.name}
+              actions={[
+                { label: 'Edit', icon: Pencil, onSelect: () => openEditModal(b) },
+                { label: 'Delete', icon: Trash2, onSelect: () => void deleteBirthday(b), destructive: true },
+              ]}
+            />
+          )}
+        />
+      );
+    };
+
+    return (
+          <div className="space-y-6">
+            {birthdays.length > 0 && (
+              <ListToolbar search={searchQuery} onSearch={setSearchQuery} searchLabel="Search by name" />
+            )}
+
+            {loading ? (
+              <ListSkeleton variant="rows" />
+            ) : isError ? (
+              <LoadError what="birthdays" onRetry={() => void refetch()} />
+            ) : birthdays.length === 0 ? (
+              <EmptyState
+                icon={Cake}
+                title="No birthdays yet"
+                description="Add the people you don't want to forget. The year is optional."
+                action={<Button onClick={openAddModal}><Plus className="h-4 w-4" aria-hidden />Add birthday</Button>}
+              />
+            ) : searchQuery.trim() ? (
+              filteredBirthdays.length === 0
+                ? <NoMatches noun="people" onClear={() => setSearchQuery('')}>Nobody matches “{searchQuery.trim()}”.</NoMatches>
+                : <ListRows label="Search results">{filteredBirthdays.map(renderRow)}</ListRows>
+            ) : (
+              <>
+                {next.length === 1 && (
+                  <section aria-labelledby="next-birthday">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(next[0])}
+                      className="flex w-full items-center gap-4 rounded-md border border-border bg-card p-4 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:p-6"
+                    >
+                      <Avatar name={next[0].name} large />
+                      <div className="min-w-0 flex-1">
+                        <span id="next-birthday" className="block text-label text-muted-foreground">Next birthday</span>
+                        <span className="block truncate text-h2 text-foreground">{next[0].name}</span>
+                        <span className="block truncate text-caption text-muted-foreground">
+                          {birthLine(next[0].date_of_birth)} · {zodiacFor(next[0].date.getMonth() + 1, next[0].date.getDate())}
+                        </span>
+                      </div>
+                      <div className="shrink-0 text-right">{daysAway}</div>
+                    </button>
+                  </section>
+                )}
+
+                {/* Two or more on the same day: one card, everyone named, each opens their own edit. */}
+                {next.length > 1 && (
+                  <section aria-labelledby="next-birthday" className="rounded-md border border-border bg-card p-4 md:p-6">
+                    <div className="mb-2 flex items-start justify-between gap-4">
+                      <span id="next-birthday" className="text-label text-muted-foreground">
+                        Next birthdays · {next.length} on {format(next[0].date, 'd MMMM')}
+                      </span>
+                      <div className="shrink-0 text-right">{daysAway}</div>
+                    </div>
+                    <ul className="divide-y divide-border">
+                      {next.map((b) => (
+                        <li key={b.id}>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(b)}
+                            className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-sm px-2 py-2 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Avatar name={b.name} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-h2 text-foreground">{b.name}</span>
+                              <span className="block truncate text-caption text-muted-foreground">{birthLine(b.date_of_birth)}</span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {groups.thisMonth.length > 0 && (
+                  <section aria-labelledby="bd-this-month" className="space-y-2">
+                    <h2 id="bd-this-month" className="text-label text-muted-foreground">Later this month</h2>
+                    <ListRows>{groups.thisMonth.map(renderRow)}</ListRows>
+                  </section>
+                )}
+
+                {groups.months.map((m) => (
+                  <section key={m.key} aria-labelledby={`bd-${m.key}`} className="space-y-2">
+                    <h2 id={`bd-${m.key}`} className="text-label text-muted-foreground">{m.label}</h2>
+                    <ListRows>{m.people.map(renderRow)}</ListRows>
+                  </section>
+                ))}
+              </>
+            )}
+          </div>
+    );
+  }, [birthdays, groups, filteredBirthdays, searchQuery, loading, isError, refetch, openAddModal, openEditModal, deleteBirthday]);
 
   return (
     <PageShell
@@ -276,73 +401,7 @@ const Birthdays = () => {
         <Button size="icon" onClick={openAddModal} aria-label="Add birthday"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
-      <div className="space-y-6">
-        {birthdays.length > 0 && (
-          <ListToolbar search={searchQuery} onSearch={setSearchQuery} searchLabel="Search by name" />
-        )}
-
-        {loading ? (
-          <ListSkeleton variant="rows" />
-        ) : isError ? (
-          <LoadError what="birthdays" onRetry={() => void refetch()} />
-        ) : birthdays.length === 0 ? (
-          <EmptyState
-            icon={Cake}
-            title="No birthdays yet"
-            description="Add the people you don't want to forget. The year is optional."
-            action={<Button onClick={openAddModal}><Plus className="h-4 w-4" aria-hidden />Add birthday</Button>}
-          />
-        ) : searchQuery.trim() ? (
-          filteredBirthdays.length === 0
-            ? <NoMatches noun="people" onClear={() => setSearchQuery('')}>Nobody matches “{searchQuery.trim()}”.</NoMatches>
-            : <ListRows label="Search results">{filteredBirthdays.map(renderRow)}</ListRows>
-        ) : (
-          <>
-            {next && (
-              <section aria-labelledby="next-birthday">
-                <button
-                  type="button"
-                  onClick={() => openEditModal(next)}
-                  className="flex w-full items-center gap-4 rounded-md border border-border bg-card p-4 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:p-6"
-                >
-                  <Avatar name={next.name} large />
-                  <div className="min-w-0 flex-1">
-                    <span id="next-birthday" className="block text-label text-muted-foreground">Next birthday</span>
-                    <span className="block truncate text-h2 text-foreground">{next.name}</span>
-                    <span className="block truncate text-caption text-muted-foreground">
-                      {birthLine(next.date_of_birth)} · {zodiacFor(next.date.getMonth() + 1, next.date.getDate())}
-                    </span>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    {next.days === 0 ? (
-                      <span className="block text-h2 text-success">Today</span>
-                    ) : (
-                      <>
-                        <span className="block text-2xl font-bold tabular-nums text-foreground">{next.days}</span>
-                        <span className="block text-caption text-muted-foreground">{next.days === 1 ? 'day' : 'days'} away</span>
-                      </>
-                    )}
-                  </div>
-                </button>
-              </section>
-            )}
-
-            {groups.thisMonth.length > 0 && (
-              <section aria-labelledby="bd-this-month" className="space-y-2">
-                <h2 id="bd-this-month" className="text-label text-muted-foreground">Later this month</h2>
-                <ListRows>{groups.thisMonth.map(renderRow)}</ListRows>
-              </section>
-            )}
-
-            {groups.rest.length > 0 && (
-              <section aria-labelledby="bd-later" className="space-y-2">
-                <h2 id="bd-later" className="text-label text-muted-foreground">Coming up</h2>
-                <ListRows>{groups.rest.map(renderRow)}</ListRows>
-              </section>
-            )}
-          </>
-        )}
-      </div>
+      {listView}
 
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="sm:max-w-[480px]">
@@ -371,18 +430,27 @@ const Birthdays = () => {
                   </SelectContent>
                 </Select>
                 {/* Optional: a birthday without a year stores NO_BIRTH_YEAR and shows no age. */}
-                <Select value={selectedYear?.toString() ?? 'none'} onValueChange={(v) => selectYear(v === 'none' ? null : Number(v))}>
-                  <SelectTrigger aria-label="Year (optional)"><SelectValue placeholder="Year" /></SelectTrigger>
-                  <SelectContent className="max-h-[300px]">
-                    <SelectItem value="none">No year</SelectItem>
-                    {years.map((y) => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <Input
+                  aria-label="Year (optional)"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  placeholder="Year"
+                  value={yearText}
+                  onChange={(e) => typeYear(e.target.value)}
+                  onBlur={() => setYearTouched(true)}
+                  aria-invalid={yearError ? true : undefined}
+                  aria-describedby="bd-year-help"
+                  className={cn(yearError && 'border-destructive focus-visible:ring-destructive')}
+                />
               </div>
+              <p id="bd-year-help" className={cn('text-caption', yearError ? 'text-destructive' : 'text-muted-foreground')}>
+                {yearError ?? 'Year is optional.'}
+              </p>
             </fieldset>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button type="submit" disabled={saving || !newName.trim() || !selectedMonth || !selectedDay}>
+              <Button type="submit" disabled={saving || !newName.trim() || !selectedMonth || !selectedDay || !yearParse.ok}>
                 {saving ? 'Saving…' : editingId == null ? 'Add birthday' : 'Save'}
               </Button>
             </DialogFooter>

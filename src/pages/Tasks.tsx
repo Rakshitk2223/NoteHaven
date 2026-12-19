@@ -25,6 +25,7 @@ import { TagBadge } from "@/components/TagBadge";
 import { TagFilter } from "@/components/TagFilter";
 import { fetchUserTags, setTaskTags, createTag, type Tag } from "@/lib/tags";
 import { useListQuery, optimistic } from "@/hooks/use-list-query";
+import { useRememberedState } from "@/hooks/use-remembered-state";
 import { dueCaption, daysBetween, groupOpenTasks, type TaskGroupKey } from "@/lib/task-groups";
 
 interface Task {
@@ -94,17 +95,26 @@ const Tasks = () => {
   const [editTags, setEditTags] = useState<Tag[]>([]);
 
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  // The tag filter is remembered (localStorage listView:tasks:tags); tags since deleted drop out.
+  const [selectedTags, setSelectedTags] = useRememberedState<string[]>('listView:tasks:tags', [],
+    (v): v is string[] => Array.isArray(v) && v.every((t) => typeof t === 'string'));
+  const [tagsLoaded, setTagsLoaded] = useState(false);
   const [showDone, setShowDone] = useState(false);
 
   const fetchTags = async () => {
     try {
       setAvailableTags(await fetchUserTags());
+      setTagsLoaded(true);
     } catch (err) {
       console.error('Failed to fetch tags:', err);
     }
   };
   useEffect(() => { fetchTags(); }, []);
+  useEffect(() => {
+    if (!tagsLoaded) return;
+    const live = selectedTags.filter((n) => availableTags.some((t) => t.name === n));
+    if (live.length !== selectedTags.length) setSelectedTags(live);
+  }, [tagsLoaded, availableTags, selectedTags, setSelectedTags]);
 
   // ?new=1 (⌘K "New task") focuses the capture field.
   const newInputRef = useRef<HTMLInputElement>(null);
