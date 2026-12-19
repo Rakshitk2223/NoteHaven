@@ -16,6 +16,7 @@ const device: { entries: Array<[string, unknown]>; saves: number } = { entries: 
 vi.mock('@/lib/find-device-cache', () => ({
   loadFindEntries: async () => device.entries,
   saveFindEntries: async (e: Array<[string, unknown]>) => { device.entries = e; device.saves += 1; },
+  onFindCacheReset: () => {},
 }));
 const { fanOutSearch, findSearch, fromFind, typelessSearch, resetFindState, hydrateFindCache } = await import('@/lib/media-sources');
 type FindCandidate = import('@/lib/media-sources').FindCandidate;

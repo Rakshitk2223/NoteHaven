@@ -40,6 +40,13 @@ export async function saveFindEntries<V>(entries: Array<[string, V]>): Promise<v
   try { await set(FIND_DEVICE_KEY, { uid, shape: SHAPE, entries } satisfies Saved<V>); } catch { /* storage unavailable */ }
 }
 
+// The in-memory copy (media-sources) registers here, so sign-out clears it too without
+// App.tsx importing the search code: the next account never sees, or saves, these answers.
+const memoryResets = new Set<() => void>();
+export function onFindCacheReset(fn: () => void): void { memoryResets.add(fn); }
+
+/** Sign-out: the saved answers, the in-memory copy and any write still waiting. */
 export async function clearFindDeviceCache(): Promise<void> {
+  for (const fn of memoryResets) { try { fn(); } catch { /* keep clearing */ } }
   try { await del(FIND_DEVICE_KEY); } catch { /* storage unavailable */ }
 }

@@ -14,7 +14,7 @@
 //   - Adult entries are excluded at the source; covers are never MangaDex hotlinks.
 
 import { mediaSearchCall, mediaSearchGet, type EdgeFailure } from '@/lib/edge-function';
-import { loadFindEntries, saveFindEntries } from '@/lib/find-device-cache';
+import { loadFindEntries, onFindCacheReset, saveFindEntries } from '@/lib/find-device-cache';
 import { typeFit } from '@/lib/media-match';
 import { edgeTypeOf, isSearchable, sourcesFor } from '@/lib/media-types';
 import type { SeasonInfo, EpisodeDetail, CastMember } from '@/lib/media-progress';
@@ -510,8 +510,9 @@ const remember = (q: string, leg: SearchLeg, outcome: LegOutcome) => {
   saveSoon();
 };
 
-/** Tests only. */
+/** Sign-out (through find-device-cache) and tests: nothing of this session's answers stays. */
 export function resetFindState(): void { findCache.clear(); findMissing = false; hydrating = null; if (saveTimer) clearTimeout(saveTimer); saveTimer = null; }
+onFindCacheReset(resetFindState);
 
 /** The deployed edge has no action=find (it's his deploy to make): use the fan-out for the session. */
 let findMissing = false;
