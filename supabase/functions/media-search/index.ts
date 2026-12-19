@@ -188,16 +188,21 @@ Deno.serve(async (req) => {
     // req.signal: when the caller goes away, its upstream calls stop too.
     const url = new URL(req.url);
     const action = url.searchParams.get('action');
-    if (action) {
-      const v2Deps = { supabase, pacedFetch, env: (k: string) => Deno.env.get(k) || '', cacheWrites: CACHE_WRITES, signal: req.signal, waitUntil: inBackground };
-      return await handleV2(action, url, corsHeaders, v2Deps);
-    }
+    const v2Deps = { supabase, pacedFetch, env: (k: string) => Deno.env.get(k) || '', cacheWrites: CACHE_WRITES, signal: req.signal, waitUntil: inBackground };
+    if (action) return await handleV2(action, url, corsHeaders, v2Deps);
 
-    // POST { action: 'cover_copy' | 'cover_thumb', items }
+    // POST { action: 'cover_copy' | 'cover_thumb' | 'search_batch', … }
     if (req.method === 'POST') {
       const body = await req.clone().json().catch(() => null) as Record<string, unknown> | null;
       if (body?.action === 'cover_copy') return await handleCoverCopy(req, supabase, corsHeaders, body);
       if (body?.action === 'cover_thumb') return await handleCoverThumb(req, supabase, corsHeaders, body);
+      // The reader import's new titles travel in the body, never the URL (request logs keep URLs).
+      if (body?.action === 'search_batch') {
+        const inner = new URL(url.origin + url.pathname);
+        inner.searchParams.set('items', typeof body.items === 'string' ? body.items : JSON.stringify(body.items ?? []));
+        if (body.limit != null) inner.searchParams.set('limit', String(body.limit));
+        return await handleV2('search_batch', inner, corsHeaders, v2Deps);
+      }
     }
 
     return json({ error: 'action is required (search, search_batch, find, detail, detail_batch, cover_copy or cover_thumb)' }, 400);
