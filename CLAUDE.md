@@ -89,7 +89,7 @@ parse of the edge function.
 |---|---|---|
 | `.env` — client (copy `.env.example`) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | public by design; Vite inlines them at build time. `VITE_SUPABASE_PROJECT_ID` is in the template but no code reads it |
 | `.env` — local scripts only | `SUPABASE_SERVICE_ROLE_KEY`, `TMDB_API_KEY` | the service-role key bypasses RLS: **never import it into `src/`**. `OMDB_API_KEY` is still in the template but unused (`backfill:covers` was removed) |
-| edge-function secrets (`supabase secrets set`) | `TMDB_API_KEY`, `FANART_API_KEY` (optional), `ALLOWED_ORIGINS` (CORS; unset means `*`), `COVER_COPY_USERS` (user ids allowed to copy covers; unset means nobody) | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are injected by the Supabase runtime |
+| edge-function secrets (`supabase secrets set`) | `TMDB_API_KEY`, `FANART_API_KEY` (unused since Unit B), `ALLOWED_ORIGINS` (CORS; unset means `*`), `COVER_COPY_USERS` (user ids allowed to copy covers; unset means nobody) | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are injected by the Supabase runtime |
 
 ## Layout
 
@@ -177,7 +177,7 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   `lib/restore.ts`. A table from a migration that may not be pasted yet goes in `NOT_YET_MIGRATED` too.
 - **Pure modules** (`media-insights`, `media-progress`, `media-match`, `cover-medium`, `title-match`,
   `tachimanga/plan`, `tachimanga/types`, `components/media/progress-view`, `components/media/import/selection`,
-  `components/media/link/match-signals`, `components/media/wall/wall-view` and `position-edit`, `secret-mask`, `recipe-parse`, `pantry-match`)
+  `components/media/link/match-signals`, `components/media/wall/wall-view` and `position-edit`, `cover-thumb`, `project-items`, `secret-mask`, `recipe-parse`, `pantry-match`)
   must not import the Supabase client — it pulls in `import.meta.env` and breaks the `tsx` test.
 - **localStorage** holds UI preferences; guard every access in try/catch. Key list: `context/frontend.md`.
 - **Big pages** (MediaNext, Library, Notes) mix fetching, state and JSX: extract when making
@@ -263,7 +263,14 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     are off today, but the edge is still public. Covers on
     outside hosts don't load on his office network (Zscaler); only covers in his storage do ("Move covers
     to my storage" in Media).
-17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|find|detail|detail_batch|cover_copy` (`detail_batch`: the update pass's
+    **Thumbnails (S4, 2026-12-19):** every stored cover `<sha>.<ext>` has a 400 px JPEG at
+    `media-covers/thumbs/<sha>.w400.jpg`. `CoverArt` loads it first (`lib/cover-thumb.ts` `displayCover`)
+    and the original when it's missing. After a copy the browser draws the thumbnail on a canvas
+    (`lib/cover-thumb-make.ts`, a queue) and posts it to edge `action=cover_thumb`, which only checks and
+    stores it: same allow-list, his own `media_cover_copies` row as proof (never `media_tracker`, which
+    he can write), a JPEG ≤150 KB and ≤640×1200, add only. Older covers came from the one-off
+    `scripts/backfill-cover-thumbs.ts` (sharp, `npm i --no-save sharp`).
+17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|find|detail|detail_batch|cover_copy|cover_thumb` (`detail_batch`: the update pass's
     batched by-id checks). `find` forgives typos
     (2026-12-02): when AniList's answer holds nothing near his text, Kitsu (typo-tolerant, a spelling lender only,
     never a link source), MangaUpdates and TMDB lend their close titles to ONE more AniList request (`relax.ts`). (`search_batch`,
@@ -327,8 +334,9 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     unused) and the "new seasons" filter, `media-refresh.ts` (the cover slot machine), bulk refresh
     covers, `removeCoverImage`, the display-time cover search, `backfill-cover-images.ts` /
     `backfill:covers`, `backfill-media-metadata.ts` / `backfill:metadata`. `release_date` is now written
-    by the update pass. The edge function's legacy `q=` / `source=` / batch paths have **no caller left**
-    in the repo: dead code in `index.ts`, still deployed; don't build on them.
+    by the update pass. The edge function's legacy `q=` / `source=` / batch `{ items }` paths (and
+    `cache-merge.ts`) were deleted in Unit B (2026-12-19): the edge no longer writes `media_metadata`,
+    and `FANART_API_KEY` is unused.
 24. **Linked counts come only from the source.** For a linked title, chapters, episodes, seasons,
     episode lists and status come from `media_source_meta` alone (`linkedMeta` in
     `components/media/source-meta.ts`); legacy `media_metadata` may only fill descriptive blanks. For

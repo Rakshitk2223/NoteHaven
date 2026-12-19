@@ -11,8 +11,8 @@ React SPA ──supabase-js──► Supabase: Postgres + RLS · Auth · Storage
     │
     ├──fetch + user JWT──► edge function media-search ──► AniList, Jikan, MangaDex, MangaUpdates,
     │                          (service role)                TVmaze, TMDB, Wikidata/Commons, Fanart.tv
-    │                          └──upsert──► media_metadata (legacy) · media_source_meta (v2)
-    │                          └──cover_copy──► Storage media-covers (E2) · log in media_cover_copies
+    │                          └──upsert──► media_source_meta (v2)
+    │                          └──cover_copy / cover_thumb──► Storage media-covers (E2, S4) · log in media_cover_copies
     └──direct from the browser──► AniList, Kitsu, Jikan, TVmaze (cover refresh) · TheMealDB · Openverse
 ```
 
@@ -173,7 +173,7 @@ Not tables: the recipe pantry (`localStorage.recipesPantry`) and command "projec
 | Bucket | Access | Limits | Path | Used by |
 |---|---|---|---|---|
 | `vault` | **private**; one owner-only policy on `storage.objects` (`(storage.foldername(name))[1] = auth.uid()::text`) | 25 MB per file | `{user_id}/{uuid}.{ext}` | `lib/vault.ts` |
-| `media-covers` (30) | **public** URLs; **no** `storage.objects` policies at all (a SELECT policy would let any signed-in client list every key; a public bucket serves its URLs without one). Only the edge function (service role) writes | 2 MB; jpeg, png, webp, gif, avif | `<sha256>.<ext>` (content-hashed, so identical art is stored once; `Cache-Control` 1 year) | edge `cover_copy`; read by every cover `<img>` |
+| `media-covers` (30) | **public** URLs; **no** `storage.objects` policies at all (a SELECT policy would let any signed-in client list every key; a public bucket serves its URLs without one). Only the edge function (service role) writes | 2 MB; jpeg, png, webp, gif, avif | `<sha256>.<ext>` (content-hashed, so identical art is stored once; `Cache-Control` 1 year), plus `thumbs/<sha256>.w400.jpg` (S4) | edge `cover_copy` / `cover_thumb`, and the one-off `backfill-cover-thumbs.ts`; `CoverArt` reads the thumbnail first |
 | `avatars` | **public** URLs; owner INSERT / UPDATE / DELETE (the public-read policy was dropped by `22_security_lint`) | 5 MB; png, jpeg, webp, gif | `{user_id}/avatar.{ext}` | `settings/AccountSection.tsx` (URL saved in the auth user's `avatar_url` metadata) |
 
 Vault rules: the folder tree lives in the database, so moving a file is a one-row `UPDATE` and the
@@ -189,7 +189,8 @@ adds `notes` to the `supabase_realtime` publication (idempotent; `REPLICA IDENTI
 
 ## Edge function `media-search`
 
-`supabase/functions/media-search/index.ts` (legacy paths + routing), `v2.ts` (the Media v2 actions),
+`supabase/functions/media-search/index.ts` (auth, CORS, routing, the two cover writers), `v2.ts` (the Media v2 actions),
+`cover-copy.ts` / `cover-thumb.ts` (pure, dependency-injected cover guards), `source-fetch.ts` (pacing, timeouts, breaker),
 `adult.ts` (the shared explicit-content filter, pure, covered by `adult.test.ts` under Vitest). The
 client helpers are in `src/lib/edge-function.ts`.
 
@@ -248,6 +249,11 @@ client helpers are in `src/lib/edge-function.ts`.
     - **Allow-list:** only user ids in the `COVER_COPY_USERS` secret (comma-separated); unset or empty =
       nobody (403 `not_enabled`), since sign-up is open and Storage is shared with the Vault.
     - The caller must be a signed-in user who **owns** the `media_id`.
+  - `POST { action: 'cover_thumb', items: [{ key, jpeg }] }` (at most 10; `cover-thumb.ts`, S4): stores a
+    browser-made 400 px JPEG at `thumbs/<sha>.w400.jpg` for a cover THIS edge copied for the caller (his
+    `media_cover_copies` row: first upload, no failure; errors fail closed). Same allow-list; the bytes must
+    be a JPEG ≤150 KB and ≤640×1200 (read from its frame header); `upsert: false`, nothing deleted, no
+    table written. The legacy `q=` / `source=` / batch paths and `cache-merge.ts` are gone (Unit B).
     - **SSRF:** https on the default port only; no credentials, IP literals, localhost / `.local` /
       `.internal` / single-label hosts. The host must resolve, and every address must be public
       (private, loopback, link-local, CGNAT, multicast, reserved and IPv4-mapped are refused); no

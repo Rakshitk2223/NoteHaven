@@ -350,8 +350,8 @@ before an automatic update reload so the toast shows once).
   copy-first, the resolver, the update pass, covers and cover copy, the bulk journal, export / restore,
   the display fetcher, app updates; stubbed clients), `lib/tachimanga/__tests__/` (`parse-core` against
   synthetic fixtures through real sql.js, `plan`), `components/media/__tests__/` (import, link, cover-fix,
-  source-meta, progress-view, status, history labels, view switch) and the edge's `adult`, `cache-merge`,
-  `cover-copy` (every SSRF guard and cap) and `v2-aired`. Fixtures are synthetic `[audit]` data only.
+  source-meta, progress-view, status, history labels, view switch) and the edge's `adult`, `cover-thumb`,
+  `cover-copy` (every SSRF guard and cap), `source-fetch`, `v2-*` (find, relax, batch, detail_batch, parts) and `v2-aired`. Fixtures are synthetic `[audit]` data only.
   `scripts/__tests__/media-insights.test.ts` (`npm run test:insights`) stays a plain `tsx` script.
 - **CI:** `.github/workflows/ci.yml` (GitHub Actions, Node 20): `npm ci` → lint → `test:insights` →
   `npm test` → build → esbuild parse of the edge function.
