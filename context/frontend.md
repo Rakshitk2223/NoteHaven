@@ -338,8 +338,8 @@ before an automatic update reload so the toast shows once).
   (recharts / d3), `motion`, `icons`, `supabase`, `query` and `react-vendor`.
 - **PWA** (`vite-plugin-pwa`): `autoUpdate`, `injectRegister: false` (registration and update checks are
   `lib/app-update.ts`); dark `#141414` theme and background colours; Workbox
-  precaches the build (except the import's `parse.worker-*.js`, fetched only when used) and runtime-caches Google Fonts (CacheFirst, 1 year) and `*.supabase.co`
-  (NetworkFirst, 10 s timeout, 5 min / 50 entries).
+  precaches the build (except the import's `parse.worker-*.js`, fetched only when used) and runtime-caches Google Fonts (CacheFirst, 1 year)
+  only: no Supabase runtime cache (removed, UX-35).
 - **TypeScript:** `tsconfig.app.json` covers `src/` and is loose (`strict: false`). The root
   `tsconfig.json` only holds references (`files: []`), so run `npm run typecheck`, not bare `tsc`.
 - **ESLint** (`eslint.config.js`, flat config): JS + typescript-eslint recommended, react-hooks

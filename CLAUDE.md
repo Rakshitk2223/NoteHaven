@@ -33,7 +33,7 @@ no page — they live in a dashboard widget and the calendar's quick-add. Route 
 
 - React 18, TypeScript 5.8, Vite 5 (SWC). Path alias `@/` → `src/`.
 - Tailwind 3 + shadcn/ui (Radix; a trimmed set in `components/ui`) + lucide-react + framer-motion.
-- react-router-dom 6; TanStack Query 5 (MediaTracker and its `components/media/*`, Library, CommandsTab —
+- react-router-dom 6; TanStack Query 5 (the Media wall and its `components/media/*`, Library, CommandsTab —
   most other pages use manual `useState` + `useEffect`).
 - Tiptap 2 (Notes), CodeMirror 6 (snippets), recharts (ledger charts), cmdk (⌘K), date-fns, DOMPurify,
   jszip (vault downloads).
@@ -139,7 +139,7 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
 ## Conventions
 
 - **Data access:** prefer the `lib/*` module for the feature (every newer feature has one). Older pages
-  (MediaTracker, Dashboard, Notes, Library, Tasks, Birthdays) also call `supabase.from()` inline — match
+  (Dashboard, Notes, Library, Tasks, Birthdays) also call `supabase.from()` inline — match
   the file you're editing. One Supabase client only (`integrations/supabase/client.ts`).
 - **Auth:** wrap protected routes in `<ProtectedRoute>`; get the user from `useAuth()`. For "who am I"
   in data code use `supabase.auth.getSession()`, not `getUser()` (a network round-trip per call).
@@ -162,8 +162,8 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   `applyPreferencesToDOM(getCachedPrefs())` or a custom accent reverts. User preferences go through
   `usePreferences().update()` (stored in localStorage and in `user_preferences`).
 - **Page shell:** content pages render through `<PageShell title icon actions subtitle …>` (sidebar,
-  gradient header, `lg:hidden` mobile hamburger, entrance transition); Notes, MediaTracker and Calendar
-  are bespoke full-height pages. Page roots stay transparent so `<AuroraBackdrop/>` shows through.
+  gradient header, `lg:hidden` mobile hamburger, entrance transition); Notes and Calendar
+  are bespoke full-height pages (Media renders through PageShell). Page roots stay transparent so `<AuroraBackdrop/>` shows through.
   `ui/dialog.tsx` and `ui/sheet.tsx` are already mobile-safe — no per-dialog width hacks.
 - **Motion:** the shared helpers in `components/ui/motion.tsx` (`PageTransition`, `Stagger`/`StaggerItem`,
   `FadeIn`). **⌘K** opens `<CommandPalette/>`; programmatically:
@@ -176,11 +176,11 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   `scripts/backup-media.ts` if it's a Media table, and its FK remaps (or an explicit "never restored") in
   `lib/restore.ts`. A table from a migration that may not be pasted yet goes in `NOT_YET_MIGRATED` too.
 - **Pure modules** (`media-insights`, `media-progress`, `media-match`, `cover-medium`, `title-match`,
-  `tachimanga/plan`, `tachimanga/types`, `components/media/progress-view`, `components/media/import/selection`
-  and `sniff`, `components/media/link/match-signals`, `secret-mask`, `recipe-parse`, `pantry-match`)
+  `tachimanga/plan`, `tachimanga/types`, `components/media/progress-view`, `components/media/import/selection`,
+  `components/media/link/match-signals`, `components/media/wall/wall-view` and `position-edit`, `secret-mask`, `recipe-parse`, `pantry-match`)
   must not import the Supabase client — it pulls in `import.meta.env` and breaks the `tsx` test.
 - **localStorage** holds UI preferences; guard every access in try/catch. Key list: `context/frontend.md`.
-- **Big pages** (MediaTracker, Library, Notes) mix fetching, state and JSX: extract when making
+- **Big pages** (MediaNext, Library, Notes) mix fetching, state and JSX: extract when making
   substantial changes, but keep diffs scoped.
 
 ## By design — don't "fix" these
@@ -213,7 +213,8 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
 9. **`ledger_buckets` is gone** (dropped by migration 20). Nothing references it; don't bring it back.
 10. **Media tags:** the tag filter was removed because `media_tags` never held a row and genres cover the
     same ground. The tag selector on the edit form remains.
-11. **The PWA caches Supabase responses** (NetworkFirst, 5 min), so stale reads while offline are expected.
+11. **The PWA does not cache Supabase responses** (removed, UX-35: it kept private rows after logout). Offline,
+    only the Media wall shows saved data (item 26); `App.tsx` deletes the old `supabase-api-cache` on start.
 12. **Notes autosave**: 800 ms debounce, flushed on note switch, `visibilitychange` and `beforeunload`;
     a realtime channel on `notes` (filtered by `user_id`) syncs tabs and must be removed on unmount.
 13. **Backup and restore** (Settings → Data): the JSON export covers every user table, paged past the
@@ -236,8 +237,9 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     its parts with his position in one guarded update (`casPartMove`; Undo restores both).
     **Fast taps queue, never drop** (v5.49.1): each +1 / −1 chains its compare-and-swap on the one before
     (`hooks/media/progress-runner.ts`), so the steppers stay enabled mid-save. Don't bring back
-    `disabled={busy}` on a stepper: on a phone, every second quick tap was lost. A burst is one toast whose
-    Undo reverses it all.
+    `disabled={busy}` on a stepper: on a phone, every second quick tap was lost. A burst (several titles too) is one 5 s toast whose
+    Undo reverses it all. A Completed title that grew goes back to Reading / Watching when he logs forward
+    (+1, Caught up, Start S<n>; D1, 2026-12-19); the same Undo restores Completed. Queued saves hold app reloads.
 16. **Covers: one judge, one writer, no automatic search.** `coverVerdict` (`lib/cover-medium.ts`) is the
     only judge (ok / wrong-medium / blocked / unverified), used at write time, in review counts and in
     `audit:covers`, never at display time. `setCover` / `setCovers` (`lib/media-cover.ts`) is the only
@@ -247,8 +249,8 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     `cover_pinned` = "keep my cover" (pinned + null = "no cover wanted") and beats everything; **a
     Change cover… pick pins** (Undo unpins and restores the old cover). Priority: pin → linked source art
     → reader thumbnail → an existing cover that passes → letter tile. **Web search runs only when he taps
-    "Search the web"** in Change cover…; the display never searches (`simple-image-fetcher` reads stored
-    covers only, and a linked title shows its stored cover or its source's art, never a by-title guess).
+    "Search the web"** in Change cover…; the display never searches (`CoverArt` shows the stored
+    cover only, and a linked title shows its stored cover or its source's art, never a by-title guess).
     Don't reintroduce a per-card refresh, a bulk cover refresh or a display-time lookup.
     **Copy first (E2):** every cover the app saves (pick, fix, import, link) goes through `copyCover(s)`
     → edge `action=cover_copy` → the `media-covers` bucket (content-hashed keys), and the stored URL is
@@ -261,7 +263,8 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     are off today, but the edge is still public. Covers on
     outside hosts don't load on his office network (Zscaler); only covers in his storage do ("Move covers
     to my storage" in Media).
-17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|find|detail|cover_copy`. `find` forgives typos
+17. **Media v2 is live** (shipped 2026-09-29): `action=search|search_batch|find|detail|detail_batch|cover_copy` (`detail_batch`: the update pass's
+    batched by-id checks). `find` forgives typos
     (2026-12-02): when AniList's answer holds nothing near his text, Kitsu (typo-tolerant, a spelling lender only,
     never a link source), MangaUpdates and TMDB lend their close titles to ONE more AniList request (`relax.ts`). (`search_batch`,
     v5.41.0: up to 10 titles, ONE aliased AniList request, halved and remembered if AniList calls it too big;
@@ -289,14 +292,16 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     (`defaultRule`), the first import shows them pre-filled. A new title's category: his pick → its
     category shelf → its match's kind/country → the reader's language → Manga. A sure match is linked
     on Import (`applyLinks`, its own journal batch; Undo takes the links back first, then the import),
-    and a sure match to a work he already has linked updates that title instead of adding a duplicate. Parsing runs in a Web Worker
+    and a match to a work he already has linked updates that title instead of adding a duplicate: a sure one
+    silently; an unsure one too (D2, 2026-12-19), listed as "Updates <his title>" with Add as new one tap away. Parsing runs in a Web Worker
     (`lib/tachimanga/parse.worker.ts`; sql.js stays off cold load and out of the PWA precache).
     Fixtures are synthetic `[audit]` data from `lib/tachimanga/__fixtures__/make-fixture.ts`; the
     generator refuses paths inside the repo. **Agents never open `backups/tachimanga/`** (his real
     backups) and never copy a real backup's schema text or entries into the repo.
 20. **One full export.** `lib/full-export.ts` `runFullExport` is the only JSON backup (Settings → Data,
     and the backup gate in bulk dialogs). A complete run stamps `sessionStorage` `notehaven.fullExportAt`;
-    bulk writes (the import's Approve today) stay disabled until `hasFullExportThisSession()` (60 min).
+    bulk writes (Link your library's Approve) stay disabled until `hasFullExportThisSession()` (60 min). The weekly
+    reader import checks the undo journal is reachable instead (`weekly-apply.ts`), since every row it writes is journaled.
     Don't add a second exporter or a gate that accepts a partial export.
 21. **Every bulk change is journaled.** Anything that writes many `media_tracker` rows at once (the
     import, Link your library approve, every cover change) writes `media_bulk_journal` before/after rows through
@@ -334,7 +339,7 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
     false`). It checks on every route change, on returning to the foreground and every 30 min, and reloads
     when a new version takes over, unless a hold is set. Anything that must not be cut off by a reload
     (unsaved edits, a bulk write in progress) calls `holdReload(key, true)` and clears it when done;
-    today that's the Media edit form, the import and link Approves, the Wrong-covers fix and Restore my
+    today that's queued +1 saves, the Media edit form, the import and link Approves, the Wrong-covers fix and Restore my
     old covers.
 26. **The Media wall is cached on the device** (`lib/query-persist.ts`, IndexedDB `keyval-store`, v5.49):
     a repeat open paints from the saved copy and refreshes behind it; offline shows "Offline · showing what
