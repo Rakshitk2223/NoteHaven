@@ -47,7 +47,8 @@ export default function LinkQueue({ open, onOpenChange, run, phone, picks, onPic
   const picked = run.queue.filter(({ row }) => picks.has(row.id));
   const linkPicks = () => void approve(picked.map(({ row, proposal }) => ({
     mediaId: row.id, candidate: proposal.candidates[picks.get(row.id)!], expect: { title: row.title, type: row.type },
-  }))).then(() => {
+  }))).then((ok) => {
+    if (!ok) return; // nothing was linked (the backup gate, or a failed run): his picks stay
     const next = new Map(picks);
     for (const { row } of picked) next.delete(row.id);
     onPicks(next);

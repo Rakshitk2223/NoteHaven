@@ -53,7 +53,7 @@ export function useLinkApprove(run: LinkRun) {
             void undoBatch(r.batchId).then(async (u) => {
               await refreshAll();
               toast({ title: 'Linking undone', description: u.skipped ? `${u.skipped} left as they are (changed since)` : undefined });
-            });
+            }).catch(() => toast({ title: 'Couldn’t undo the linking', description: 'Try Undo last bulk change in ⋯.', variant: 'destructive' }));
           }}>Undo</ToastAction>
         ) : undefined,
       });
