@@ -16,7 +16,8 @@ interface WallHeroProps {
   reason: 'new' | 'returned' | 'recent';
   busy: boolean;
   onStep: (item: MediaItem, delta: 1) => void;
-  onSet: (item: MediaItem, patch: Partial<ProgressPosition>) => void;
+  /** reopen: a Completed title that grew goes back to Reading / Watching (D1). */
+  onSet: (item: MediaItem, patch: Partial<ProgressPosition>, opts?: { reopen?: boolean }) => void;
   onOpen: (item: MediaItem) => void;
 }
 
@@ -62,7 +63,7 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
         </div>
         <div className="flex gap-2 lg:items-center">
           {a.startSeason && (
-            <Button type="button" disabled={busy} onClick={() => onSet(item, a.startSeason!.patch)}
+            <Button type="button" disabled={busy} onClick={() => onSet(item, a.startSeason!.patch, { reopen: true })}
               className="h-11 flex-1 gap-2 rounded-xl bg-foreground text-background hover:bg-foreground/90 lg:flex-none lg:px-5">
               <Play className="h-4 w-4" aria-hidden="true" /> {a.startSeason.label}
             </Button>
@@ -74,7 +75,7 @@ export function WallHero({ item, reason, busy, onStep, onSet, onOpen }: WallHero
             </Button>
           )}
           {a.caughtUp && (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => onSet(item, a.caughtUp!.patch)}
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onSet(item, a.caughtUp!.patch, { reopen: true })}
               className="h-11 flex-1 gap-2 rounded-xl border-foreground/30 bg-foreground/10 text-foreground hover:bg-foreground/20 lg:flex-none lg:px-5">
               <Check className="h-4 w-4" aria-hidden="true" /> {a.caughtUp.label}
             </Button>

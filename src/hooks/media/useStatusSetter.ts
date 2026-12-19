@@ -48,7 +48,7 @@ export function useStatusSetter() {
     });
     return {
       /** Set this title's status (guarded on the one he saw). */
-      set: (item: Pick<MediaItem, 'id' | 'status'>, to: string) => writer.write(item.id, item.status, to),
+      set: (item: Pick<MediaItem, 'id' | 'status'>, to: string, opts: { quiet?: boolean } = {}) => writer.write(item.id, item.status, to, opts),
     };
   }, [qc, toast]);
 }

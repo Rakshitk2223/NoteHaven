@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, canMarkWatched, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, suspectLink } from '@/components/media/wall/wall-view';
+import { barPercent, canMarkWatched, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -211,5 +211,17 @@ describe('logValueText: a History row never shows E0', () => {
     expect(logValueText('current_chapter', 0, null)).toBe('Not started');
     expect(logValueText('current_chapter', 134, null)).toBe('Ch 134');
     expect(logValueText('current_season', 3, null)).toBe('Season 3');
+  });
+});
+
+describe('reopenStatus (D1: logging on a finished title that grew)', () => {
+  it('a Completed comic with new chapters goes back to Reading; a show that came back to Watching', () => {
+    expect(reopenStatus(item({ status: 'Completed', current_chapter: 100, last_known_latest_chapter: 103 }))).toBe('Reading');
+    expect(reopenStatus(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }))).toBe('Watching');
+  });
+  it('nothing new, or not Completed, or a film: no change', () => {
+    expect(reopenStatus(item({ status: 'Completed', current_chapter: 100, last_known_latest_chapter: 100 }))).toBeNull();
+    expect(reopenStatus(item({ status: 'Reading', current_chapter: 100, last_known_latest_chapter: 103 }))).toBeNull();
+    expect(reopenStatus(item({ type: 'Movie', status: 'Completed' }))).toBeNull();
   });
 });

@@ -30,7 +30,7 @@ import { behindCount, boundsFor } from '@/components/media/progress-view';
 import { progressFieldOf, type MediaItem, type ProgressField } from '@/components/media/types';
 import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
-import { heroActions, positionText } from '@/components/media/wall/wall-view';
+import { heroActions, positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { useStatusSetter } from '@/hooks/media/useStatusSetter';
@@ -249,32 +249,53 @@ export default function MediaNext() {
     return () => io.disconnect();
   }, [shown, view.length]);
 
+  // A status that rode along with a +1 (D1: a Completed title with something new goes back to
+  // Reading / Watching): set and put back quietly, the burst's toast says so and its Undo covers it.
+  const statusSetter = useStatusSetter();
   // Taps on one title in a burst are ONE toast that updates ("Ch 12 → 15"), and its Undo undoes the whole burst.
-  const bursts = useRef(new Map<number, { first: ProgressResult; last: number; handle: ReturnType<typeof toast> }>());
-  const toastResult = useCallback((item: MediaItem, r: ProgressResult | null) => {
+  const bursts = useRef(new Map<number, { first: ProgressResult; last: number; handle: ReturnType<typeof toast>; reopened: { from: string; to: string } | null }>());
+  const toastResult = useCallback((item: MediaItem, r: ProgressResult | null, reopened: { from: string; to: string } | null = null) => {
     if (!r) return;
     const now = Date.now();
     const b = bursts.current.get(item.id);
     const live = b && now - b.last < TAP_PAUSE_MS + 2000 && toastsNow.current.some((t) => t.id === b.handle.id && t.open !== false) ? b : null;
     const merged = burstResult(live?.first ?? null, r);
+    const back = live?.reopened ?? reopened;
     if (JSON.stringify(merged.before) === JSON.stringify(merged.after)) {
-      // +1 then −1: back where he started, nothing to undo.
+      // +1 then −1: back where he started, nothing to undo (a status the +1 changed goes back too).
       if (live) { live.handle.dismiss(); bursts.current.delete(item.id); }
+      if (back) void statusSetter.set({ id: item.id, status: back.to }, back.from, { quiet: true });
       return;
     }
     const pos = (p: ProgressResult['before']) => positionText(merged.field, p, merged.rolledOver, item.status);
     const props = {
       title: `${pos(merged.before)} → ${pos(merged.after)}`,
-      description: item.title,
-      action: <ToastAction altText="Undo" onClick={() => { bursts.current.delete(item.id); void undo(item, merged); }}>Undo</ToastAction>,
+      description: back ? `${item.title} · back to ${back.to}` : item.title,
+      action: <ToastAction altText="Undo" onClick={() => {
+        bursts.current.delete(item.id);
+        void undo(item, merged);
+        if (back) void statusSetter.set({ id: item.id, status: back.to }, back.from, { quiet: true });
+      }}>Undo</ToastAction>,
     };
     if (live) {
       live.handle.update({ ...props, id: live.handle.id, open: true });
       live.last = now;
+      live.reopened = back;
     } else {
-      bursts.current.set(item.id, { first: r, last: now, handle: toast(props) });
+      bursts.current.set(item.id, { first: r, last: now, handle: toast(props), reopened: back });
     }
-  }, [toast, undo]);
+  }, [toast, undo, statusSetter]);
+
+  /** D1: flip a Completed title that grew back to Reading / Watching as he logs on; put back if the log didn't land. */
+  const reopen = useCallback((item: MediaItem): { from: string; to: string } | null => {
+    const to = reopenStatus(item);
+    if (!to) return null;
+    void statusSetter.set(item, to, { quiet: true });
+    return { from: item.status, to };
+  }, [statusSetter]);
+  const unlessSaved = useCallback((item: MediaItem, flip: { from: string; to: string } | null, r: ProgressResult | null) => {
+    if (flip && !r) void statusSetter.set({ id: item.id, status: flip.to }, flip.from, { quiet: true });
+  }, [statusSetter]);
 
   // While he taps, the wall keeps its order (a +1 would fly the title to the top under his thumb);
   // it re-sorts after a pause, a filter change or the next load.
@@ -294,22 +315,24 @@ export default function MediaNext() {
     const f = field ?? progressFieldOf(item);
     if (!f) return;
     holdWall();
-    void apply(item, f, { delta }, { bounds: boundsFor(item, null) }).then((r) => toastResult(item, r));
-  }, [apply, toastResult, holdWall]);
-  const onSet = useCallback((item: MediaItem, patch: Partial<ProgressPosition>) => {
+    const flip = delta === 1 && f !== 'current_season' ? reopen(item) : null;
+    void apply(item, f, { delta }, { bounds: boundsFor(item, null) }).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip); });
+  }, [apply, toastResult, holdWall, reopen, unlessSaved]);
+  const onSet = useCallback((item: MediaItem, patch: Partial<ProgressPosition>, opts: { reopen?: boolean } = {}) => {
     holdWall();
-    void applyPatch(item, patch).then((r) => toastResult(item, r));
-  }, [applyPatch, toastResult, holdWall]);
+    const flip = opts.reopen ? reopen(item) : null;
+    void applyPatch(item, patch).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip); });
+  }, [applyPatch, toastResult, holdWall, reopen, unlessSaved]);
   // The poster's Start S<n>: the same rule as its label (the next season after the one he finished, never the latest).
+  // A show that came back is one he's watching again (D1).
   const onStart = useCallback((item: MediaItem) => {
     const start = heroActions(item).startSeason;
-    if (start) onSet(item, start.patch);
+    if (start) onSet(item, start.patch, { reopen: true });
   }, [onSet]);
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
   const onEdit = useCallback((item: MediaItem) => setEditPos({ id: item.id, afterAdd: false }), []);
   // A film's one button on its poster: Watched (Completed, with Undo).
-  const statusSetter = useStatusSetter();
   const onWatched = useCallback((item: MediaItem) => { void statusSetter.set(item, 'Completed'); }, [statusSetter]);
   const editItem = useMemo(() => (editPos ? items.find((i) => i.id === editPos.id) ?? null : null), [editPos, items]);
   const editMode = editItem ? (progressFieldOf(editItem) === 'current_chapter' ? 'chapter' : progressFieldOf(editItem) ? 'episode' : null) : null;

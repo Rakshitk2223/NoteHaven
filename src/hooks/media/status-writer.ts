@@ -20,7 +20,8 @@ export interface StatusDeps {
 }
 
 export function createStatusWriter(d: StatusDeps) {
-  const write = async (id: number, from: string, to: string, opts: { undo?: boolean } = {}): Promise<boolean> => {
+  /** quiet: no "saved" toast (a status that rides along with a +1, whose own toast says so); failures still say so. */
+  const write = async (id: number, from: string, to: string, opts: { undo?: boolean; quiet?: boolean } = {}): Promise<boolean> => {
     if (from === to) return false;
     d.patch(id, to);
     let ok = false;
@@ -33,7 +34,7 @@ export function createStatusWriter(d: StatusDeps) {
     }
     if (!ok) { d.patch(id, from); d.notify({ kind: 'changed' }); return false; }
     d.log?.(id, from, to, opts.undo ? 'undo' : 'log');
-    if (!opts.undo) d.notify({ kind: 'saved', from, to, undo: () => write(id, to, from, { undo: true }) });
+    if (!opts.undo && !opts.quiet) d.notify({ kind: 'saved', from, to, undo: () => write(id, to, from, { undo: true }) });
     return true;
   };
   return { write };

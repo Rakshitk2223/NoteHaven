@@ -56,7 +56,8 @@ interface TitleSheetProps {
   busy: boolean;
   onClose: () => void;
   onStep: (item: MediaItem, delta: 1 | -1, field?: 'current_season') => void;
-  onSet: (item: MediaItem, patch: Partial<ProgressPosition>) => void;
+  /** reopen: a Completed title that grew goes back to Reading / Watching (D1). */
+  onSet: (item: MediaItem, patch: Partial<ProgressPosition>, opts?: { reopen?: boolean }) => void;
   onLink: (item: MediaItem) => void;
 }
 
@@ -422,11 +423,11 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             <Check className="h-4 w-4" aria-hidden="true" /> Watched
           </Button>
         ) : hasParts || partsPending ? null : actions.startSeason ? (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch)}>
+          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.startSeason!.patch, { reopen: true })}>
             <Play className="h-4 w-4" aria-hidden="true" /> {actions.startSeason.label}
           </Button>
         ) : actions.caughtUp ? (
-          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch)}>
+          <Button type="button" variant="gradient" className="h-12 w-full text-base" disabled={busy} onClick={() => onSet(item, actions.caughtUp!.patch, { reopen: true })}>
             <Check className="h-4 w-4" aria-hidden="true" /> {actions.caughtUp.label}
           </Button>
         ) : null}

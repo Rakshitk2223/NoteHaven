@@ -162,6 +162,18 @@ export function posterControls(item: MediaItem, where: 'wall' | 'row'): PosterCo
 }
 
 /**
+ * D1 (2026-12-19): logging forward on a Completed title that has something new
+ * means he's following it again: the status he goes back to, or null (pure).
+ * A +1 when new chapters / episodes are out, or Start S<n> on a show that came back.
+ */
+export function reopenStatus(item: MediaItem): 'Reading' | 'Watching' | null {
+  if (item.status !== 'Completed') return null;
+  const grew = (behindCount(item, null) ?? 0) > 0 || newSeasonOf(item) != null;
+  if (!grew) return null;
+  return isReadable(item) ? 'Reading' : isWatchable(item) ? 'Watching' : null;
+}
+
+/**
  * His chapter is so far past what the linked source lists (73 against 13) that
  * the link is more likely the wrong work than the source lagging: say so, and
  * offer to change the link (pure). Only for a linked comic with a known latest.
