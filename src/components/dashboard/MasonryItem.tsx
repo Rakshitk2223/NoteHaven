@@ -9,10 +9,10 @@ import { staggerItem } from '@/components/ui/motion';
  * (¼/½/¾/Full) applied via `className`.
  *
  * The parent grid must use matching `grid-auto-rows` and row-gap for the math:
- * here ROW_UNIT = 4px and ROW_GAP = 20px (Tailwind `gap-5`).
+ * here ROW_UNIT = 4px and ROW_GAP = 24px (Tailwind `gap-6`).
  */
 const ROW_UNIT = 4;
-const ROW_GAP = 20;
+const ROW_GAP = 24;
 
 interface MasonryItemProps {
   fill: boolean;
@@ -50,7 +50,8 @@ export function MasonryItem({ fill, id, className, children }: MasonryItemProps)
       className={className}
       style={fill && span ? { gridRowEnd: `span ${span}` } : undefined}
     >
-      <div ref={ref}>{children}</div>
+      {/* Not packing: fill the grid cell, so two cards in a row share one height. */}
+      <div ref={ref} className={fill ? undefined : 'h-full'}>{children}</div>
     </motion.div>
   );
 }

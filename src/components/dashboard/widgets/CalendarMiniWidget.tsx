@@ -9,6 +9,7 @@ import {
 import { WidgetWrapper } from '../WidgetWrapper';
 import { cn } from '@/lib/utils';
 import type { WidgetProps } from '@/lib/dashboard';
+import { EVENT_DOT_CLASS } from '@/lib/calendar';
 
 interface CalendarEvent {
   date: string;
@@ -21,6 +22,13 @@ interface CalendarMiniWidgetProps extends WidgetProps {
   onDateClick?: (date: Date) => void;
   onViewFull?: () => void;
 }
+
+const LEGEND: Record<CalendarEvent['type'], string> = {
+  task: 'Tasks',
+  birthday: 'Birthdays',
+  subscription: 'Renewals',
+  countdown: 'Countdowns',
+};
 
 export function CalendarMiniWidget({
   widget,
@@ -57,15 +65,7 @@ export function CalendarMiniWidget({
     return events.filter((e) => e.date === dateStr);
   };
 
-  const getEventDotColor = (type: string) => {
-    const colors: Record<string, string> = {
-      task: 'bg-primary',
-      birthday: 'bg-success',
-      subscription: 'bg-warning',
-      countdown: 'bg-accent'
-    };
-    return colors[type] || 'bg-muted';
-  };
+  const getEventDotColor = (type: CalendarEvent['type']) => EVENT_DOT_CLASS[type] ?? 'bg-muted-foreground';
 
   const typeLabels: Record<string, string> = {
     task: 'Task',
@@ -110,13 +110,13 @@ export function CalendarMiniWidget({
             : `${monthNames[month]} ${day}`
         }
         className={cn(
-          'h-10 md:h-12 w-full p-1 flex flex-col items-center justify-center rounded-lg transition-colors hover:bg-muted',
+          'flex h-10 w-full flex-col items-center justify-center rounded-sm p-1 transition-colors hover:bg-secondary md:h-12',
           today && 'bg-primary/10 font-bold ring-1 ring-primary/40'
         )}
       >
         <span className={cn('text-sm', today && 'text-primary')}>{day}</span>
         {dayEvents.length > 0 && (
-          <div className="flex gap-0.5 mt-0.5">
+          <div className="mt-1 flex gap-1" aria-hidden>
             {dayEvents.slice(0, 3).map((event, idx) => (
               <div
                 key={idx}
@@ -133,17 +133,17 @@ export function CalendarMiniWidget({
         <HoverCard key={day} openDelay={80} closeDelay={60}>
           <HoverCardTrigger asChild>{dayButton}</HoverCardTrigger>
           <HoverCardContent align="center" className="w-60 p-3">
-            <p className="text-xs font-semibold text-muted-foreground mb-2">
+            <p className="mb-2 text-caption text-muted-foreground">
               {monthNames[month]} {day}
             </p>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {dayEvents.map((event, idx) => (
                 <div key={idx} className="flex items-center gap-2 text-sm">
                   <span
                     className={cn('h-2 w-2 rounded-full flex-shrink-0', getEventDotColor(event.type))}
                   />
                   <span className="flex-1 truncate text-foreground">{event.label}</span>
-                  <span className="text-[10px] uppercase tracking-wide text-muted-foreground flex-shrink-0">
+                  <span className="shrink-0 text-caption text-muted-foreground">
                     {typeLabels[event.type]}
                   </span>
                 </div>
@@ -159,27 +159,21 @@ export function CalendarMiniWidget({
 
   // No empty state: the month grid is always worth showing, events or not.
   return (
-    <WidgetWrapper widget={widget} isLoading={isLoading}>
+    <WidgetWrapper
+      widget={widget}
+      isLoading={isLoading}
+      viewAll={onViewFull ? { onClick: onViewFull, label: 'Open' } : undefined}
+    >
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={goToPreviousMonth}
-            className="h-8 w-8"
-          >
-            <ChevronLeft className="h-4 w-4" />
+          <Button variant="ghost" size="icon-sm" onClick={goToPreviousMonth} aria-label="Previous month">
+            <ChevronLeft className="h-4 w-4" aria-hidden />
           </Button>
-          <span className="font-semibold">
+          <span className="text-sm font-semibold">
             {monthNames[month]} {year}
           </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={goToNextMonth}
-            className="h-8 w-8"
-          >
-            <ChevronRight className="h-4 w-4" />
+          <Button variant="ghost" size="icon-sm" onClick={goToNextMonth} aria-label="Next month">
+            <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>
         </div>
 
@@ -187,7 +181,8 @@ export function CalendarMiniWidget({
           {dayNames.map((day) => (
             <div
               key={day}
-              className="text-center text-xs font-medium text-muted-foreground py-1"
+              className="py-1 text-center text-caption text-muted-foreground"
+              aria-hidden
             >
               {day.charAt(0)}
             </div>
@@ -195,33 +190,14 @@ export function CalendarMiniWidget({
           {days}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            <div className="flex items-center gap-1">
-              <div className="w-2 h-2 rounded-full bg-primary" />
-              <span className="text-muted-foreground">Tasks</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="w-2 h-2 rounded-full bg-success" />
-              <span className="text-muted-foreground">Birthdays</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="w-2 h-2 rounded-full bg-warning" />
-              <span className="text-muted-foreground">Renewals</span>
-            </div>
-            {/* Countdown dots render on the grid; the legend used to omit them. */}
-            <div className="flex items-center gap-1">
-              <div className="w-2 h-2 rounded-full bg-accent" />
-              <span className="text-muted-foreground">Countdowns</span>
-            </div>
-          </div>
-
-          {onViewFull && (
-            <Button variant="ghost" size="sm" onClick={onViewFull} className="text-xs">
-              Full Calendar →
-            </Button>
-          )}
-        </div>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-caption text-muted-foreground" aria-label="Legend">
+          {(['task', 'birthday', 'subscription', 'countdown'] as const).map((t) => (
+            <li key={t} className="flex items-center gap-1">
+              <span className={cn('h-2 w-2 rounded-full', getEventDotColor(t))} aria-hidden />
+              {LEGEND[t]}
+            </li>
+          ))}
+        </ul>
       </div>
     </WidgetWrapper>
   );

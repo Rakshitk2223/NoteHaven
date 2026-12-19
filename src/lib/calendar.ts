@@ -9,6 +9,20 @@ export const EVENT_COLORS: Record<CalendarEventType, string> = {
   note: '#6B7280',
 };
 
+/**
+ * Event dots drawn with Tailwind (the Dashboard's Today and mini calendar). Fixed
+ * semantic tokens, never --primary or --accent-2: those change with the theme, and
+ * in Netflix tasks and countdowns both came out red. These four differ in every theme.
+ */
+export const EVENT_DOT_CLASS: Record<CalendarEventType, string> = {
+  task: 'bg-foreground',
+  birthday: 'bg-success',
+  subscription: 'bg-destructive', // money going out (UI-RULES §3)
+  countdown: 'bg-warning',        // a date coming up
+  media: 'bg-muted-foreground',
+  note: 'bg-muted-foreground',
+};
+
 export const EVENT_LABELS: Record<CalendarEventType, string> = {
   task: 'Tasks',
   birthday: 'Birthdays',

@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { isWideSize } from '@/lib/dashboard-pack';
 import {
   type DashboardWidget,
   type WidgetSize,
@@ -43,10 +44,8 @@ interface WidgetManagerProps {
 }
 
 const sizeOptions: { value: WidgetSize; label: string }[] = [
-  { value: 'quarter', label: '1/4 Width' },
-  { value: 'half', label: '1/2 Width' },
-  { value: 'three-quarters', label: '3/4 Width' },
-  { value: 'full', label: 'Full Width' }
+  { value: 'half', label: 'Half width' },
+  { value: 'full', label: 'Full width' }
 ];
 
 export function WidgetManager({
@@ -157,35 +156,35 @@ export function WidgetManager({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader className="text-left">
-          <DialogTitle>Customize Dashboard</DialogTitle>
+          <DialogTitle>Customize dashboard</DialogTitle>
           <DialogDescription>
             Show, hide, resize and reorder the widgets on your dashboard.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 py-4">
-          <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-secondary px-4 py-3">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Fill space (compact)</p>
-              <p className="text-xs text-muted-foreground">Pack cards tightly with no gaps</p>
+              <label htmlFor="widget-fill-space" className="text-sm font-medium">Fill space</label>
+              <p className="text-caption text-muted-foreground">Pack cards tightly with no gaps</p>
             </div>
-            <Switch checked={fillSpace} onCheckedChange={onToggleFillSpace} />
+            <Switch id="widget-fill-space" checked={fillSpace} onCheckedChange={onToggleFillSpace} />
           </div>
 
           <div>
-            <h3 className="text-sm font-medium mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <h3 className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
               <span className="flex items-center gap-2">
-                <Eye className="h-4 w-4" />
-                Active Widgets ({activeWidgets.length})
+                <Eye className="h-4 w-4" aria-hidden />
+                Shown ({activeWidgets.length})
               </span>
-              <span className="text-xs text-muted-foreground font-normal">
+              <span className="text-caption font-normal text-muted-foreground">
                 Drag to reorder
               </span>
             </h3>
 
             {activeWidgets.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">
-                No active widgets. Add some from below!
+                Nothing shown. Add a widget from the list below.
               </p>
             ) : (
               <div className="space-y-2">
@@ -203,12 +202,12 @@ export function WidgetManager({
                       onDragOver={(e) => handleDragOver(e, globalIndex)}
                       onDragEnd={handleDragEnd}
                       className={cn(
-                        'flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-secondary/50 rounded-lg border transition-all',
+                        'flex items-center gap-2 rounded-md border border-border bg-secondary p-2 transition-opacity sm:gap-3 sm:p-3',
                         draggedIndex === globalIndex &&
                           'opacity-50 ring-2 ring-primary'
                       )}
                     >
-                      <div className="cursor-move">
+                      <div className="cursor-move" aria-hidden>
                         <GripVertical className="h-5 w-5 text-muted-foreground" />
                       </div>
 
@@ -218,15 +217,20 @@ export function WidgetManager({
 
                       <div className="flex-1 min-w-0">
                         <p className="font-medium truncate">{meta?.title || widget.title}</p>
-                        <p className="text-xs text-muted-foreground truncate">
+                        <p className="truncate text-caption text-muted-foreground">
                           {meta?.description}
                         </p>
                       </div>
 
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm" className="h-8 px-2 flex-shrink-0">
-                            <Maximize2 className="h-3.5 w-3.5 sm:mr-1" />
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="shrink-0 px-2"
+                            aria-label={`Size of ${meta?.title || widget.title}: ${sizeLabels[widget.size]}`}
+                          >
+                            <Maximize2 className="h-4 w-4" aria-hidden />
                             <span className="hidden sm:inline">{sizeLabels[widget.size]}</span>
                           </Button>
                         </DropdownMenuTrigger>
@@ -238,7 +242,7 @@ export function WidgetManager({
                                 handleSizeChange(widget.id, option.value)
                               }
                               className={cn(
-                                widget.size === option.value && 'bg-accent'
+                                isWideSize(widget.size) === isWideSize(option.value) && 'bg-accent'
                               )}
                             >
                               {option.label}
@@ -249,11 +253,12 @@ export function WidgetManager({
 
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="icon-sm"
                         onClick={() => handleToggleVisibility(widget.id)}
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                        className="text-muted-foreground"
+                        aria-label={`Hide ${meta?.title || widget.title}`}
                       >
-                        <EyeOff className="h-4 w-4" />
+                        <EyeOff className="h-4 w-4" aria-hidden />
                       </Button>
                     </div>
                   );
@@ -263,14 +268,14 @@ export function WidgetManager({
           </div>
 
           <div>
-            <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
-              <EyeOff className="h-4 w-4" />
-              Available Widgets ({availableWidgets.length})
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-medium">
+              <EyeOff className="h-4 w-4" aria-hidden />
+              Hidden ({availableWidgets.length})
             </h3>
 
             {availableWidgets.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">
-                All widgets are active!
+                Every widget is shown.
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -280,9 +285,9 @@ export function WidgetManager({
                   return (
                     <div
                       key={widget.id}
-                      className="flex items-center gap-2 p-3 border rounded-lg hover:bg-muted/50 transition-colors"
+                      className="flex items-center gap-2 rounded-md border border-border p-2 sm:p-3"
                     >
-                      <div className="text-muted-foreground">
+                      <div className="text-muted-foreground" aria-hidden>
                         {getIcon(widget.type)}
                       </div>
 
@@ -294,11 +299,11 @@ export function WidgetManager({
 
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="icon-sm"
                         onClick={() => handleToggleVisibility(widget.id)}
-                        className="h-7 w-7"
+                        aria-label={`Show ${meta?.title || widget.title}`}
                       >
-                        <Plus className="h-4 w-4" />
+                        <Plus className="h-4 w-4" aria-hidden />
                       </Button>
                     </div>
                   );
@@ -315,14 +320,14 @@ export function WidgetManager({
             onClick={() => { onReset(); onClose(); }}
             className="w-full text-muted-foreground sm:w-auto"
           >
-            <RotateCcw className="h-4 w-4 mr-1" />
+            <RotateCcw className="h-4 w-4" aria-hidden />
             Reset to default
           </Button>
           <div className="flex w-full gap-2 sm:w-auto">
-            <Button variant="outline" onClick={onClose} className="flex-1 sm:flex-none">
+            <Button variant="ghost" onClick={onClose} className="flex-1 sm:flex-none">
               Cancel
             </Button>
-            <Button onClick={handleSave} className="flex-1 sm:flex-none">Save Changes</Button>
+            <Button onClick={handleSave} className="flex-1 sm:flex-none">Save changes</Button>
           </div>
         </DialogFooter>
       </DialogContent>

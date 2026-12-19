@@ -1,3 +1,4 @@
+import { Tag as TagIcon } from 'lucide-react';
 import { TagCloud } from '@/components/TagCloud';
 import { WidgetWrapper } from '../WidgetWrapper';
 import type { Tag } from '@/lib/tags';
@@ -14,21 +15,12 @@ export function TagsWidget({
   isLoading,
   onTagClick
 }: TagsWidgetProps) {
-  const emptyState = (
-    <div className="text-center py-8">
-      <p className="text-sm text-muted-foreground">No tags yet.</p>
-      <p className="text-xs text-muted-foreground mt-1">
-        Add tags to your items to organize them!
-      </p>
-    </div>
-  );
-
   return (
     <WidgetWrapper
       widget={widget}
       isLoading={isLoading}
       isEmpty={tags.length === 0}
-      emptyState={emptyState}
+      empty={{ icon: TagIcon, title: 'No tags yet', description: 'Tags you add to notes, tasks and media show up here.' }}
     >
       <TagCloud
         tags={tags.slice(0, 12)}

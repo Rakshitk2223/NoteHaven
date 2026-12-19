@@ -1,5 +1,4 @@
 import { CreditCard } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { WidgetWrapper } from '../WidgetWrapper';
 import { formatCurrency } from '@/lib/ledger';
@@ -11,88 +10,46 @@ interface SubscriptionsWidgetProps extends WidgetProps {
   onViewAll: () => void;
 }
 
+const STATUS: Record<string, { variant: 'neutral' | 'warning' | 'success'; label: string }> = {
+  renew: { variant: 'neutral', label: 'Renew' },
+  cancel: { variant: 'warning', label: 'Cancel' },
+  active: { variant: 'success', label: 'Active' },
+};
+
+const whenText = (days: number) =>
+  days < 0 ? 'Overdue' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
+
 export function SubscriptionsWidget({
   widget,
   renewals,
   isLoading,
   onViewAll
 }: SubscriptionsWidgetProps) {
-  const emptyState = (
-    <div className="text-center py-8">
-      <CreditCard className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-      <p className="text-muted-foreground">No upcoming renewals</p>
-      <p className="text-xs text-muted-foreground mt-1">
-        Add subscriptions to track renewals
-      </p>
-    </div>
-  );
-
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'neutral' | 'warning' | 'success'> = {
-      renew: 'neutral',
-      cancel: 'warning',
-      active: 'success'
-    };
-
-    const labels: Record<string, string> = {
-      renew: 'Renew',
-      cancel: 'Cancel',
-      active: 'Active'
-    };
-
-    return (
-      <Badge variant={variants[status] || 'success'}>
-        {labels[status] || 'Active'}
-      </Badge>
-    );
-  };
-
   return (
     <WidgetWrapper
       widget={widget}
       isLoading={isLoading}
       isEmpty={renewals.length === 0}
-      emptyState={emptyState}
+      empty={{ icon: CreditCard, title: 'No renewals in the next 30 days' }}
+      viewAll={{ onClick: onViewAll }}
     >
-      <div className="flex items-center justify-between mb-5">
-        <span className="text-sm font-medium text-muted-foreground">
-          Next 30 days
-        </span>
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={onViewAll}
-          className="h-8 px-3 text-xs font-medium hover:bg-secondary hover:text-foreground transition-colors"
-        >
-          View All →
-        </Button>
-      </div>
-
-      <div className="space-y-4">
-        {renewals.slice(0, 5).map((renewal) => (
-          <div
-            key={renewal.id}
-            className="flex items-center justify-between text-sm"
-          >
-            <div className="flex-1 min-w-0">
-              <p className="font-semibold text-foreground truncate leading-tight">
-                {renewal.name}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {renewal.days_until < 0
-                  ? 'Overdue'
-                  : renewal.days_until === 0
-                  ? 'Today'
-                  : renewal.days_until === 1
-                  ? 'Tomorrow'
-                  : `In ${renewal.days_until} days`}{' '}
-                • {formatCurrency(renewal.amount)}
-              </p>
-            </div>
-            {getStatusBadge(renewal.status)}
-          </div>
-        ))}
-      </div>
+      <p className="mb-2 text-caption text-muted-foreground">Next 30 days</p>
+      <ul className="divide-y divide-border">
+        {renewals.slice(0, 5).map((renewal) => {
+          const status = STATUS[renewal.status] ?? STATUS.active;
+          return (
+            <li key={renewal.id} className="flex min-h-11 items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-foreground">{renewal.name}</p>
+                <p className="text-caption text-muted-foreground tabular-nums">
+                  {whenText(renewal.days_until)} · {formatCurrency(renewal.amount)}
+                </p>
+              </div>
+              <Badge variant={status.variant}>{status.label}</Badge>
+            </li>
+          );
+        })}
+      </ul>
     </WidgetWrapper>
   );
 }

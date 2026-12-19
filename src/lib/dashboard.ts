@@ -59,22 +59,16 @@ export interface WidgetProps {
   isLoading?: boolean;
   /** Its data failed to load: say so instead of a cheerful empty state. */
   loadError?: boolean;
+  /** Loads it again after a failure (the error panel's Retry). */
+  onRetry?: () => void;
 }
 
-// Col-spans are scoped to each breakpoint's column count (grid is
-// grid-cols-1 / md:grid-cols-2 / lg:grid-cols-4). Spanning more columns than
-// exist forces CSS Grid to create implicit columns → horizontal overflow on mobile.
-export const sizeClasses: Record<WidgetSize, string> = {
-  quarter: 'col-span-1',
-  half: 'col-span-1 md:col-span-2',
-  'three-quarters': 'col-span-1 md:col-span-2 lg:col-span-3',
-  full: 'col-span-1 md:col-span-2 lg:col-span-4'
-};
-
+// The grid has two columns (lib/dashboard-pack): ¼ and ½ are one column, ¾ and Full
+// are both. The four stored values stay so saved layouts keep working.
 export const sizeLabels: Record<WidgetSize, string> = {
-  quarter: '1/4',
-  half: '1/2',
-  'three-quarters': '3/4',
+  quarter: 'Half',
+  half: 'Half',
+  'three-quarters': 'Full',
   full: 'Full'
 };
 

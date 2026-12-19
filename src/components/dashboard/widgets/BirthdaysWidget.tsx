@@ -1,5 +1,4 @@
 import { Gift } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { WidgetWrapper } from '../WidgetWrapper';
 import { parseYMD } from '@/lib/date-utils';
 import type { WidgetProps } from '@/lib/dashboard';
@@ -14,6 +13,9 @@ interface BirthdaysWidgetProps extends WidgetProps {
   birthdays: Birthday[];
   onViewAll: () => void;
 }
+
+/** "Today", "Tomorrow", "In 5 days". */
+const whenText = (days: number) => (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`);
 
 export function BirthdaysWidget({
   widget,
@@ -35,56 +37,29 @@ export function BirthdaysWidget({
     return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   };
 
-  const getMessage = (name: string, days: number) => {
-    if (days === 0) return `${name}'s birthday is today! 🎉`;
-    if (days === 1) return `${name}'s birthday is tomorrow!`;
-    if (days <= 7) return `${name}'s birthday is soon! (${days} days)`;
-    return `${name}'s birthday is in ${days} days`;
-  };
-
   const processedBirthdays = birthdays
-    .map((b) => {
-      const days = calculateDays(b.date_of_birth);
-      return { ...b, days, message: getMessage(b.name, days) };
-    })
+    .map((b) => ({ ...b, days: calculateDays(b.date_of_birth) }))
     .sort((a, b) => a.days - b.days)
     .slice(0, 5);
-
-  const emptyState = (
-    <div className="text-center py-8">
-      <Gift className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-      <p className="text-muted-foreground">No birthdays added</p>
-    </div>
-  );
 
   return (
     <WidgetWrapper
       widget={widget}
       isLoading={isLoading}
       isEmpty={birthdays.length === 0}
-      emptyState={emptyState}
+      empty={{ icon: Gift, title: 'No birthdays added' }}
+      viewAll={{ onClick: onViewAll }}
     >
-      <div className="flex items-center justify-end mb-5">
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={onViewAll}
-          className="h-8 px-3 text-xs font-medium hover:bg-secondary hover:text-foreground transition-colors"
-        >
-          View All →
-        </Button>
-      </div>
-
-      <div className="space-y-4">
+      <ul className="divide-y divide-border">
         {processedBirthdays.map((birthday) => (
-          <div key={birthday.id} className="flex items-center gap-3">
-            <Gift className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-            <span className="text-sm font-medium text-foreground truncate">
-              {birthday.message}
+          <li key={birthday.id} className="flex min-h-11 items-center gap-3 py-2">
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{birthday.name}</span>
+            <span className={birthday.days <= 7 ? 'shrink-0 text-caption text-warning' : 'shrink-0 text-caption text-muted-foreground'}>
+              {whenText(birthday.days)}
             </span>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </WidgetWrapper>
   );
 }

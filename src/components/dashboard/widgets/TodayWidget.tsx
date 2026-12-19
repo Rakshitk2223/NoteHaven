@@ -1,8 +1,8 @@
-import { Sun, ArrowRight, AlertCircle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertCircle, Sun } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { WidgetWrapper } from '../WidgetWrapper';
 import type { WidgetProps } from '@/lib/dashboard';
+import { EVENT_DOT_CLASS } from '@/lib/calendar';
 import { dateToYMD } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 
@@ -26,11 +26,11 @@ interface TodayWidgetProps extends WidgetProps {
   onNavigate: (path: string) => void;
 }
 
-const TYPE_DOT: Record<DashboardCalendarEvent['type'], string> = {
-  task: 'bg-primary',
-  birthday: 'bg-warning',
-  subscription: 'bg-accent-2',
-  countdown: 'bg-success',
+const TYPE_LABEL: Record<DashboardCalendarEvent['type'], string> = {
+  task: 'Task',
+  birthday: 'Birthday',
+  subscription: 'Renewal',
+  countdown: 'Countdown',
 };
 
 const TYPE_ROUTE: Record<DashboardCalendarEvent['type'], string> = {
@@ -45,7 +45,7 @@ const TYPE_ROUTE: Record<DashboardCalendarEvent['type'], string> = {
  * Today — one glance at everything that needs attention right now:
  * overdue tasks, plus today's due tasks, birthdays, renewals and countdowns.
  */
-export function TodayWidget({ widget, isLoading, loadError, events, tasks, onTaskComplete, onNavigate }: TodayWidgetProps) {
+export function TodayWidget({ widget, isLoading, loadError, onRetry, events, tasks, onTaskComplete, onNavigate }: TodayWidgetProps) {
   const todayYMD = dateToYMD(new Date());
 
   const overdueTasks = tasks.filter(
@@ -59,54 +59,47 @@ export function TodayWidget({ widget, isLoading, loadError, events, tasks, onTas
 
   const isEmpty = overdueTasks.length === 0 && dueTodayTasks.length === 0 && todayEvents.length === 0;
 
-  const emptyState = (
-    <div className="text-center py-8">
-      <Sun className="h-8 w-8 text-warning mx-auto mb-2" />
-      <p className="text-muted-foreground">Nothing on your plate today</p>
-      <p className="text-xs text-muted-foreground/70 mt-1">Enjoy the clear runway 🎉</p>
-    </div>
-  );
-
   const TaskRow = ({ task, overdue }: { task: Task; overdue?: boolean }) => (
-    <div className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-muted/50 transition-colors">
-      <Checkbox
-        checked={false}
-        onCheckedChange={() => onTaskComplete(task.id)}
-        className="flex-shrink-0 h-4 w-4"
-        aria-label={`Complete ${task.task_text}`}
-      />
+    <li className="flex min-h-11 items-center rounded-md hover:bg-secondary">
+      {/* The label is the 44 px tap area; the box itself stays 16 px. */}
+      <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
+        <Checkbox
+          checked={false}
+          onCheckedChange={() => onTaskComplete(task.id)}
+          aria-label={`Complete ${task.task_text}`}
+        />
+      </label>
       <button
-        className="flex-1 min-w-0 text-left text-sm truncate"
+        type="button"
+        className="min-w-0 flex-1 truncate py-2 text-left text-sm"
         onClick={() => onNavigate(`/tasks?task=${task.id}`)}
         title={task.task_text}
       >
         {task.task_text}
       </button>
       {overdue && (
-        <span className="flex flex-shrink-0 items-center gap-1 text-[11px] font-medium text-destructive">
-          <AlertCircle className="h-3 w-3" /> overdue
+        <span className="flex shrink-0 items-center gap-1 pr-2 text-caption text-destructive">
+          <AlertCircle className="h-3 w-3" aria-hidden /> Overdue
         </span>
       )}
-    </div>
+    </li>
   );
 
   return (
-    <WidgetWrapper widget={widget} isLoading={isLoading} isEmpty={isEmpty} loadError={loadError} emptyState={emptyState}>
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-sm font-medium text-muted-foreground">
-          {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onNavigate('/calendar')}
-          className="h-8 px-3 text-xs font-medium"
-        >
-          Calendar <ArrowRight className="ml-1 h-3 w-3" />
-        </Button>
-      </div>
+    <WidgetWrapper
+      widget={widget}
+      isLoading={isLoading}
+      isEmpty={isEmpty}
+      loadError={loadError}
+      onRetry={onRetry}
+      empty={{ icon: Sun, title: 'Nothing due today' }}
+      viewAll={{ onClick: () => onNavigate('/calendar'), label: 'Calendar' }}
+    >
+      <p className="mb-2 text-caption text-muted-foreground">
+        {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+      </p>
 
-      <div className="space-y-1">
+      <ul className="space-y-1">
         {overdueTasks.slice(0, 4).map((task) => (
           <TaskRow key={`o-${task.id}`} task={task} overdue />
         ))}
@@ -114,19 +107,19 @@ export function TodayWidget({ widget, isLoading, loadError, events, tasks, onTas
           <TaskRow key={`t-${task.id}`} task={task} />
         ))}
         {todayEvents.slice(0, 6).map((event, i) => (
-          <button
-            key={`${event.type}-${i}`}
-            onClick={() => onNavigate(TYPE_ROUTE[event.type])}
-            className="flex w-full items-center gap-3 rounded-lg p-2.5 text-left transition-colors hover:bg-muted/50"
-          >
-            <span className={cn('h-2.5 w-2.5 flex-shrink-0 rounded-full', TYPE_DOT[event.type])} aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-sm">{event.label}</span>
-            <span className="flex-shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground">
-              {event.type}
-            </span>
-          </button>
+          <li key={`${event.type}-${i}`}>
+            <button
+              type="button"
+              onClick={() => onNavigate(TYPE_ROUTE[event.type])}
+              className="flex min-h-11 w-full items-center gap-3 rounded-md px-4 text-left transition-colors hover:bg-secondary"
+            >
+              <span className={cn('h-2 w-2 shrink-0 rounded-full', EVENT_DOT_CLASS[event.type])} aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-sm">{event.label}</span>
+              <span className="shrink-0 text-caption text-muted-foreground">{TYPE_LABEL[event.type]}</span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </WidgetWrapper>
   );
 }

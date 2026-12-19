@@ -8,7 +8,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/components/ui/use-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ToastAction } from '@/components/ui/toast';
-import { useAuth } from '@/hooks/useAuth';
 import { fetchUserTags, type Tag } from '@/lib/tags';
 import { getUpcomingRenewals, calculateNextRenewalDate, type UpcomingRenewal } from '@/lib/subscriptions';
 import { getLedgerSummary, getMonthName, formatCurrency } from '@/lib/ledger';
@@ -17,7 +16,6 @@ import {
   loadWidgets,
   saveWidgets,
   resetWidgets,
-  sizeClasses,
   DEFAULT_WIDGETS,
   type DashboardWidget
 } from '@/lib/dashboard';
@@ -42,6 +40,7 @@ import { JumpBar, NotesDoor, PinnedCommands, QuietLinks, type QuietLink } from '
 import { useVaultCount } from '@/components/dashboard/launcher/useLauncherData';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MasonryItem } from '@/components/dashboard/MasonryItem';
+import { packTwoColumns } from '@/lib/dashboard-pack';
 import { cn } from '@/lib/utils';
 import { quoted } from '@/components/confirm-copy';
 
@@ -199,7 +198,6 @@ const Dashboard = () => {
 
   const { toast } = useToast();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const completingTasksRef = useRef<Set<number>>(new Set());
 
   const fetchDashboardData = useCallback(async () => {
@@ -796,6 +794,7 @@ const Dashboard = () => {
             events={calendarEvents}
             tasks={mergeTasks(dueTasks, tasks)}
             loadError={tasksFailed}
+            onRetry={() => void fetchDashboardData()}
             onTaskComplete={handleTaskComplete}
             onNavigate={(path) => navigate(path)}
           />
@@ -823,6 +822,7 @@ const Dashboard = () => {
             // Head-only counts from fetchStats, never below what's listed (count query failed → 0).
             pendingCount={Math.max(stats.tasks - stats.completedTasks, tasks.length)}
             loadError={tasksFailed}
+            onRetry={() => void fetchDashboardData()}
             onTaskComplete={handleTaskComplete}
             onViewAll={() => navigate('/tasks')}
             onTaskClick={(id) => navigate(`/tasks?task=${id}`)}
@@ -833,7 +833,8 @@ const Dashboard = () => {
         return (
           <NotesWidget
             {...commonProps}
-            notes={notes}
+            // "New Note" ×3 said nothing: untitled notes are left out unless they're all there is.
+            notes={notes.some((n) => !isPlaceholderTitle(n.title)) ? notes.filter((n) => !isPlaceholderTitle(n.title)) : notes}
             onViewAll={() => navigate('/notes')}
             onNoteClick={(id) => navigate(`/notes?note=${id}`)}
           />
@@ -956,6 +957,37 @@ const Dashboard = () => {
       .sort((a, b) => a.position - b.position);
   }, [widgets, widgetsLoaded]);
 
+  // Which widgets have nothing to show right now. Empty ones go after the rest and
+  // take half a row, so two quiet cards share a short row instead of one empty card
+  // stretching to its neighbour's height (butler, 2026-12-19).
+  const isWidgetEmpty = (w: DashboardWidget): boolean => {
+    if (loading) return false;
+    const todayYMD = dateToYMD(new Date());
+    switch (w.type) {
+      case 'today':
+        return !tasksFailed
+          && !mergeTasks(dueTasks, tasks).some((t) => !t.is_completed && t.due_date && t.due_date.slice(0, 10) <= todayYMD)
+          && !calendarEvents.some((e) => e.date === todayYMD && e.type !== 'task');
+      case 'tasks': return !tasksFailed && tasks.length === 0;
+      case 'notes': return notes.length === 0;
+      case 'subscriptions': return renewals.length === 0;
+      case 'birthdays': return birthdays.length === 0;
+      case 'media': return !extrasLoading && extrasReady && media.length === 0;
+      case 'prompts': return !extrasLoading && extrasReady && prompts.length === 0;
+      case 'pinned': return !extrasLoading && extrasReady && pinnedItems.length === 0;
+      case 'tags': return !extrasLoading && extrasReady && tags.length === 0;
+      case 'countdowns': return !extrasLoading && extrasReady && countdowns.length === 0;
+      case 'ledger': return !extrasLoading && extrasReady && (!ledgerData || (ledgerData.income === 0 && ledgerData.expenses === 0));
+      default: return false;
+    }
+  };
+  const gridWidgets = (() => {
+    const full = visibleWidgets.filter((w) => !isWidgetEmpty(w));
+    const empty = visibleWidgets.filter((w) => isWidgetEmpty(w)).map((w) => ({ ...w, size: 'half' as const }));
+    // Packed apart: a lone empty card never pairs with a tall full one.
+    return [...packTwoColumns(full), ...packTwoColumns(empty)];
+  })();
+
   const toggleMore = () =>
     setMoreOpen((v) => {
       const next = !v;
@@ -996,7 +1028,7 @@ const Dashboard = () => {
     // Never claim "nothing due" before the data is in.
     if (loading) {
       return [
-        { icon: Lock, label: 'Vault', value: '', to: '/vault', action: 'Upload' },
+        { icon: Lock, label: 'Vault', value: '', to: '/vault' },
         { icon: ListChecks, label: 'Tasks', value: '', to: '/tasks' },
         { icon: CalendarDays, label: 'Calendar', value: '', to: '/calendar' },
         { icon: Wallet, label: 'Money', value: '', to: '/ledger' }
@@ -1027,8 +1059,8 @@ const Dashboard = () => {
         icon: Lock,
         label: 'Vault',
         value: vaultCount.data != null ? `${vaultCount.data} ${vaultCount.data === 1 ? 'file' : 'files'}` : '',
-        to: '/vault',
-        action: 'Upload'
+        // No "Upload" label: Vault opens at its root and reads no upload param.
+        to: '/vault'
       },
       { icon: ListChecks, label: 'Tasks', value: taskText, to: '/tasks' },
       { icon: CalendarDays, label: 'Calendar', value: next ? `${next.label} ${when(next.date)}` : 'Nothing coming up', to: '/calendar' },
@@ -1041,36 +1073,27 @@ const Dashboard = () => {
     ];
   }, [loading, tasksFailed, dueTasks, tasks, calendarEvents, ledgerData, vaultCount.data]);
 
-  const displayName = (user?.user_metadata as Record<string, unknown>)?.display_name as
-    | string
-    | undefined;
-  const greeting = (() => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-  })();
-  const pageTitle = displayName ? `${greeting}, ${displayName}` : 'Dashboard';
-
+  // The page's name as its title (UI-RULES §5), not a time-of-day greeting.
   const optionsMenu = (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size="icon"
+      aria-label="Customize dashboard"
       title="Customize dashboard"
       onClick={() => setIsManagerOpen(true)}
     >
-      <Settings2 className="h-5 w-5" />
+      <Settings2 />
     </Button>
   );
 
   return (
     <PageShell
-      documentTitle="Dashboard" title={pageTitle} icon={LayoutDashboard} actions={optionsMenu} mobileActions={optionsMenu}>
-      <div className="space-y-4 lg:space-y-5">
+      documentTitle="Dashboard" title="Dashboard" icon={LayoutDashboard} actions={optionsMenu} mobileActions={optionsMenu}>
+      <div className="space-y-4 lg:space-y-6">
         <JumpBar />
         <MediaDoor />
         {/* minmax(0,…) tracks: a long command must truncate, never widen the page. */}
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-6">
           <PinnedCommands />
           <NotesDoor note={notes.find((n) => !isPlaceholderTitle(n.title)) ?? notes[0]} loading={loading} />
         </div>
@@ -1082,7 +1105,7 @@ const Dashboard = () => {
           variant="ghost"
           onClick={toggleMore}
           aria-expanded={moreOpen}
-          className="h-[44px] gap-2 px-2 text-sm font-semibold"
+          className="h-11 px-2"
         >
           <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden />
           {moreOpen ? 'Hide your widgets' : countdownsShown ? 'More: your widgets, countdowns and stats' : 'More: your widgets and stats'}
@@ -1090,26 +1113,21 @@ const Dashboard = () => {
       </div>
 
       {!moreOpen ? null : !widgetsLoaded ? (
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
           {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className={cn(
-                'zen-card loading-shimmer h-48',
-                i === 0 ? 'col-span-1 md:col-span-2 lg:col-span-4' : 'col-span-1 md:col-span-2'
-              )}
-            />
+            <div key={i} className={cn('zen-card loading-shimmer h-48', i === 0 && 'md:col-span-2')} />
           ))}
         </div>
       ) : (
         <Stagger
           className={cn(
-            'mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4',
-            fillSpace ? 'grid-flow-row-dense gap-5 [grid-auto-rows:4px]' : 'gap-4 sm:gap-5'
+            // Two columns from the iPad up, packed so no row has a hole (lib/dashboard-pack).
+            'mt-4 grid grid-cols-1 md:grid-cols-2',
+            fillSpace ? 'grid-flow-row-dense gap-6 [grid-auto-rows:4px]' : 'gap-4 sm:gap-6'
           )}
         >
-          {visibleWidgets.map((widget) => (
-            <MasonryItem key={widget.id} id={`widget-${widget.type}`} fill={fillSpace} className={sizeClasses[widget.size]}>
+          {gridWidgets.map(({ item: widget, wide }) => (
+            <MasonryItem key={widget.id} id={`widget-${widget.type}`} fill={fillSpace} className={cn('min-w-0', wide && 'md:col-span-2')}>
               {renderWidget(widget)}
             </MasonryItem>
           ))}

@@ -1,5 +1,4 @@
-import { Check } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { CheckCircle2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { WidgetWrapper } from '../WidgetWrapper';
 import type { WidgetProps } from '@/lib/dashboard';
@@ -25,61 +24,46 @@ export function TasksWidget({
   tasks,
   isLoading,
   loadError,
+  onRetry,
   onTaskComplete,
   onViewAll,
   onTaskClick,
   pendingCount
 }: TasksWidgetProps) {
-  const emptyState = (
-    <div className="text-center py-8">
-      <Check className="h-8 w-8 text-success mx-auto mb-2" />
-      <p className="text-muted-foreground">All tasks completed!</p>
-    </div>
-  );
-
   return (
     <WidgetWrapper
       widget={widget}
       isLoading={isLoading}
       isEmpty={tasks.length === 0}
       loadError={loadError}
-      emptyState={emptyState}
+      onRetry={onRetry}
+      empty={{ icon: CheckCircle2, title: 'No open tasks' }}
+      viewAll={{ onClick: onViewAll }}
     >
-      <div className="flex items-center justify-between mb-5">
-        <span className="text-sm font-medium text-muted-foreground">
-          {pendingCount ?? tasks.length} pending
-        </span>
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={onViewAll}
-          className="h-8 px-3 text-xs font-medium hover:bg-secondary hover:text-foreground transition-colors"
-        >
-          View All →
-        </Button>
-      </div>
+      <p className="mb-2 text-caption text-muted-foreground">{pendingCount ?? tasks.length} open</p>
 
-      <div className="space-y-3">
+      <ul className="space-y-1">
         {tasks.slice(0, 5).map((task) => (
-          <div
-            key={task.id}
-            className="flex items-center gap-3 p-3 rounded-lg hover:bg-muted/50 transition-colors group"
-          >
-            <Checkbox
-              checked={false}
-              onCheckedChange={() => onTaskComplete(task.id)}
-              className="flex-shrink-0 h-4 w-4"
-            />
+          <li key={task.id} className="flex min-h-11 items-center rounded-md hover:bg-secondary">
+            {/* The label is the 44 px tap area; the box itself stays 16 px. */}
+            <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
+              <Checkbox
+                checked={false}
+                onCheckedChange={() => onTaskComplete(task.id)}
+                aria-label={`Complete ${task.task_text}`}
+              />
+            </label>
             <button
-              className="flex-1 text-left text-sm text-foreground truncate leading-none"
+              type="button"
+              className="min-w-0 flex-1 truncate py-2 pr-2 text-left text-sm text-foreground"
               onClick={() => onTaskClick(task.id)}
               title={task.task_text}
             >
               {task.task_text}
             </button>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </WidgetWrapper>
   );
 }

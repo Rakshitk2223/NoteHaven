@@ -7,12 +7,13 @@ import { Check, ChevronRight, Copy, FileText, Library, PenLine, Plus, Search, ty
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
-import { useLauncherCommands, type LauncherCommandsKind } from './useLauncherData';
+import { maskSecretsInText } from '@/lib/secret-mask';
+import { useLauncherCommands, useNoteBody, type LauncherCommandsKind } from './useLauncherData';
 
 const KIND_LABEL: Record<LauncherCommandsKind, string> = {
-  pinned: 'commands you pinned',
-  favourite: 'your favourite commands',
-  recent: 'recent commands',
+  pinned: 'what you pinned',
+  favourite: 'your favourites',
+  recent: 'recently added or edited',
 };
 
 export function JumpBar() {
@@ -20,25 +21,28 @@ export function JumpBar() {
     <button
       type="button"
       onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
-      className="flex h-12 w-full items-center gap-3 rounded-xl border border-border-strong bg-card/60 px-4 text-left text-sm text-muted-foreground transition-colors hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-14 lg:text-base"
+      // Phone and iPad only: from lg the sidebar's own "Search ⌘K" is on screen,
+      // and two search boxes on one page was one too many.
+      className="flex h-11 w-full items-center gap-3 rounded-sm border border-border bg-card px-4 text-left text-sm text-muted-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
     >
       <Search className="h-4 w-4 shrink-0" aria-hidden />
       <span className="flex-1 truncate">Go to a page or run an action</span>
-      <kbd className="hidden rounded-md border border-border-strong px-2 py-0.5 text-xs font-semibold sm:inline">⌘K</kbd>
+      <kbd className="hidden rounded-sm border border-border px-2 py-0.5 text-caption sm:inline">⌘K</kbd>
     </button>
   );
 }
 
-const panel = 'rounded-2xl bg-secondary/55 p-4 lg:p-6';
+// A resting card (UI-RULES §2): solid card, border only, card radius.
+const panel = 'rounded-md border border-border bg-card p-4 md:p-6';
 
 export function PinnedCommands() {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { data: result, isLoading, isError } = useLauncherCommands();
+  const { data: result, isLoading, isError, refetch, isFetching } = useLauncherCommands();
   const data = result?.items;
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const copy = async (id: number, label: string, command: string) => {
+  const copy = async (id: string, label: string, command: string) => {
     try {
       await navigator.clipboard.writeText(command);
       setCopiedId(id);
@@ -51,51 +55,59 @@ export function PinnedCommands() {
 
   return (
     <section aria-label="Library" className={panel}>
-      <header className="mb-3 flex items-center gap-2 px-1">
+      <header className="mb-2 flex items-center gap-2">
         <Library className="h-4 w-4 text-muted-foreground" aria-hidden />
-        <h3 className="text-sm font-bold text-foreground lg:text-[15px]">Library</h3>
-        <span className="flex-1 truncate text-sm text-muted-foreground">· {KIND_LABEL[result?.kind ?? 'pinned']}</span>
-        <button
-          type="button"
-          onClick={() => navigate('/library?tab=commands')}
-          className="ml-auto rounded text-[13px] font-bold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        <h2 className="text-h2 text-foreground">Library</h2>
+        <span className="flex-1 truncate text-caption text-muted-foreground">{KIND_LABEL[result?.kind ?? 'pinned']}</span>
+        <Button variant="ghost" size="sm" onClick={() => navigate('/library?tab=commands')}>
           All commands
-        </button>
+        </Button>
       </header>
 
       {isLoading ? (
-        <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="loading-shimmer h-14 rounded-xl" />)}</div>
-      ) : isError || !data?.length ? (
-        <div className="rounded-xl bg-background/35 p-4 text-sm text-muted-foreground">
-          {isError ? 'Commands didn’t load.' : 'No commands yet. Add one in Library and it shows up here, one tap to copy.'}
+        <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="loading-shimmer h-12 rounded-sm" />)}</div>
+      ) : isError ? (
+        <div className="flex items-center justify-between gap-3 py-4">
+          <p className="text-sm text-muted-foreground">Library didn’t load.</p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+            Retry
+          </Button>
         </div>
+      ) : !data?.length ? (
+        <p className="py-4 text-sm text-muted-foreground">
+          No commands yet. Add one in Library and it shows up here, one tap to copy.
+        </p>
       ) : (
         <>
-        <ul className="space-y-2">
+        {/* Rows split by dividers, not boxes inside the card (UI-RULES §2). */}
+        <ul className="divide-y divide-border">
           {data.map((c) => (
-            <li key={c.id} className="flex min-h-16 items-center gap-3 rounded-xl bg-background/35 py-2 pl-4 pr-2 lg:min-h-14">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5 lg:flex-row lg:items-center lg:gap-4">
-                <span className="truncate text-xs font-semibold text-muted-foreground lg:w-[160px] lg:shrink-0 lg:text-[13px]" title={c.project ? `${c.project} · ${c.label}` : c.label}>
-                  {c.project && <span className="text-foreground/80">{c.project} · </span>}
+            <li key={c.key} className="flex min-h-14 items-center gap-3 py-2">
+              <div className="flex min-w-0 flex-1 flex-col gap-1 xl:flex-row xl:items-center xl:gap-4">
+                <span className="truncate text-caption text-muted-foreground xl:w-48 xl:shrink-0" title={c.project ? `${c.project} · ${c.label}` : c.label}>
+                  {c.project && <span className="text-foreground">{c.project} · </span>}
                   {c.label}
                 </span>
-                <code className="truncate font-mono text-[13px] font-medium text-foreground lg:text-sm">{c.command}</code>
+                {c.kind === 'command' ? (
+                  <code className="truncate font-mono text-label text-foreground">{maskSecretsInText(c.command)}</code>
+                ) : (
+                  <span className="truncate text-label text-foreground">{maskSecretsInText(c.command.split('\n')[0])}</span>
+                )}
               </div>
               <Button
                 variant="outline"
-                onClick={() => void copy(c.id, c.label, c.command)}
-                className="h-[44px] shrink-0 gap-1.5 rounded-xl px-3 text-[13px] font-semibold"
+                onClick={() => void copy(c.key, c.label, c.command)}
+                className="h-11 shrink-0 md:h-10"
                 aria-label={`Copy ${c.project ? `${c.project} ${c.label}` : c.label}`}
               >
-                {copiedId === c.id ? <Check className="h-4 w-4 text-success" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+                {copiedId === c.key ? <Check className="h-4 w-4 text-success" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
                 Copy
               </Button>
             </li>
           ))}
         </ul>
         {result?.kind !== 'pinned' && (
-          <p className="mt-2.5 px-1 text-xs text-muted-foreground/80">Pin a command in Library to keep it here.</p>
+          <p className="mt-2 text-caption text-muted-foreground">Pin a command or a project's text in Library to keep it here.</p>
         )}
         </>
       )}
@@ -109,34 +121,67 @@ export interface NotesDoorNote {
   updated_at: string;
 }
 
+/**
+ * The first few lines of a note as plain text, secrets masked. DOMParser builds an
+ * inert document (no scripts run, no images load), and only text leaves it.
+ */
+function noteLines(html: string, n = 3): string[] {
+  if (!html.trim()) return [];
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const blockSel = 'p,h1,h2,h3,h4,li,pre,blockquote,div';
+  const blocks = [...doc.body.querySelectorAll(blockSel)].filter((el) => !el.querySelector(blockSel));
+  const texts = blocks.length ? blocks.map((b) => b.textContent ?? '') : [doc.body.textContent ?? ''];
+  return texts
+    .flatMap((t) => t.split('\n'))
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, n)
+    .map(maskSecretsInText);
+}
+
 export function NotesDoor({ note, loading }: { note?: NotesDoorNote; loading: boolean }) {
   const navigate = useNavigate();
+  const body = useNoteBody(note?.id);
+  const lines = body.data ? noteLines(body.data) : [];
   return (
-    <section aria-label="Notes" className={cn(panel, 'flex flex-col gap-2.5')}>
+    <section aria-label="Notes" className={cn(panel, 'flex flex-col gap-2')}>
       <header className="flex items-center gap-2">
         <FileText className="h-4 w-4 text-muted-foreground" aria-hidden />
-        <h3 className="flex-1 text-sm font-bold text-foreground lg:text-[15px]">Notes</h3>
+        <h2 className="flex-1 text-h2 text-foreground">Notes</h2>
         {note && (
-          <span className="text-xs font-medium text-muted-foreground lg:text-[13px]">
+          <span className="text-caption text-muted-foreground">
             Edited {formatDistanceToNowStrict(new Date(note.updated_at), { addSuffix: true })}
           </span>
         )}
       </header>
       {loading ? (
-        <div className="loading-shimmer h-8 w-2/3 rounded-lg" />
+        <div className="loading-shimmer h-8 w-2/3 rounded-sm" />
       ) : (
-        <p className="truncate text-[22px] font-extrabold tracking-tight text-foreground lg:text-[26px]">
+        <p className="truncate text-lg font-semibold text-foreground">
           {note ? note.title || 'Untitled' : 'No notes yet'}
         </p>
       )}
-      <div className="mt-auto flex gap-2 pt-1">
+      {/* The last note's opening lines, so the card says what he was writing. */}
+      {note && (body.isLoading ? (
+        <div className="space-y-2" aria-hidden>
+          <div className="loading-shimmer h-4 w-full rounded-sm" />
+          <div className="loading-shimmer h-4 w-4/5 rounded-sm" />
+        </div>
+      ) : lines.length > 0 ? (
+        <div className="space-y-1 text-sm text-muted-foreground">
+          {lines.map((l, i) => <p key={i} className="truncate">{l}</p>)}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Nothing written yet.</p>
+      ))}
+      <div className="mt-auto flex gap-2 pt-2">
         {note && (
-          <Button variant="outline" onClick={() => navigate(`/notes?note=${note.id}`)} className="h-[44px] flex-1 rounded-xl font-semibold sm:flex-none">
+          <Button variant="outline" onClick={() => navigate(`/notes?note=${note.id}`)} className="h-11 flex-1 sm:flex-none md:h-10">
             <PenLine className="h-4 w-4" aria-hidden />
             Continue writing
           </Button>
         )}
-        <Button variant="ghost" onClick={() => navigate('/notes?new=1')} className="h-[44px] rounded-xl px-3 font-semibold text-foreground" aria-label="New note">
+        <Button variant="ghost" onClick={() => navigate('/notes?new=1')} className="h-11 px-3 md:h-10" aria-label="New note">
           <Plus className="h-4 w-4" aria-hidden />
           <span className={cn(note && 'hidden sm:inline')}>New note</span>
         </Button>
@@ -150,26 +195,23 @@ export interface QuietLink {
   label: string;
   value: string;
   to: string;
-  action?: string;
 }
 
 export function QuietLinks({ links }: { links: QuietLink[] }) {
   const navigate = useNavigate();
   return (
-    <nav aria-label="Everything else" className="flex flex-col lg:flex-row lg:flex-wrap lg:gap-x-9 lg:gap-y-2 lg:px-1">
+    <nav aria-label="Everything else" className="flex flex-col lg:flex-row lg:flex-wrap lg:gap-x-8 lg:gap-y-2">
       {links.map((l) => (
         <button
           key={l.label}
           type="button"
           onClick={() => navigate(l.to)}
-          className="flex h-[44px] items-center gap-2.5 border-b border-border text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-auto lg:border-0"
+          className="flex h-11 items-center gap-2 rounded-sm border-b border-border text-left text-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:border-0"
         >
-          <l.icon className="h-4 w-4 shrink-0 text-muted-foreground/70" aria-hidden />
-          <span className="font-bold text-muted-foreground">{l.label}</span>
-          <span className="flex-1 truncate text-muted-foreground/70 lg:flex-none">{l.value}</span>
-          {l.action
-            ? <span className="font-bold text-primary">{l.action}</span>
-            : <ChevronRight className="h-4 w-4 text-muted-foreground/70" aria-hidden />}
+          <l.icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="font-semibold text-foreground">{l.label}</span>
+          <span className="flex-1 truncate text-muted-foreground lg:flex-none">{l.value}</span>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
         </button>
       ))}
     </nav>

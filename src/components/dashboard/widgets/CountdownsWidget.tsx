@@ -2,15 +2,18 @@ import { useState } from 'react';
 import { Plus, Trash2, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { DatePicker } from '@/components/ui/DatePicker';
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger
 } from '@/components/ui/dialog';
 import { WidgetWrapper } from '../WidgetWrapper';
-import { parseYMD } from '@/lib/date-utils';
+import { dateToYMD, parseYMD } from '@/lib/date-utils';
 import type { WidgetProps } from '@/lib/dashboard';
 
 interface Countdown {
@@ -71,100 +74,87 @@ export function CountdownsWidget({
       return a.days < 0 ? b.days - a.days : a.days - b.days;
     });
 
-  const emptyState = (
-    <div className="text-center py-8">
-      <Clock className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-      <p className="text-muted-foreground">No countdowns yet</p>
-      <p className="text-xs text-muted-foreground mt-1">
-        Use Add above to track an upcoming event
-      </p>
-    </div>
-  );
+  const addDate = newDate ? parseYMD(newDate) : undefined;
 
   return (
-    <WidgetWrapper widget={widget} isLoading={isLoading}>
-      <div className="flex items-center justify-end mb-5">
+    <WidgetWrapper
+      widget={widget}
+      isLoading={isLoading}
+      isEmpty={countdowns.length === 0}
+      empty={{ icon: Clock, title: 'No countdowns yet', description: 'Add a date you’re counting down to.' }}
+      action={
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
           <DialogTrigger asChild>
-            <Button variant="outline" size="sm">
-              <Plus className="h-4 w-4 mr-1" />
+            <Button variant="outline" size="sm" className="-mr-2">
+              <Plus className="h-4 w-4" aria-hidden />
               Add
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Add Countdown</DialogTitle>
+              <DialogTitle>Add countdown</DialogTitle>
             </DialogHeader>
-            <div className="space-y-4 pt-4">
+            <div className="space-y-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Event Name</label>
+                <Label htmlFor="countdown-name">Event</Label>
                 <Input
+                  id="countdown-name"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g., Launch Day"
+                  placeholder="e.g. Launch day"
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Event Date</label>
-                <Input
-                  type="date"
-                  value={newDate}
-                  onChange={(e) => setNewDate(e.target.value)}
+                <Label>Date</Label>
+                <DatePicker
+                  date={addDate}
+                  setDate={(d) => setNewDate(d ? dateToYMD(d) : '')}
+                  placeholder="Pick a date"
                 />
               </div>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setIsOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleAdd}
-                  disabled={!newName.trim() || !newDate || isAdding}
-                >
-                  {isAdding ? 'Adding...' : 'Add Countdown'}
-                </Button>
-              </div>
             </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setIsOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleAdd} disabled={!newName.trim() || !newDate || isAdding}>
+                {isAdding ? 'Adding…' : 'Add countdown'}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
-      </div>
-
-      {countdowns.length === 0 ? emptyState : (
-      <div className="space-y-4">
+      }
+    >
+      <ul className="divide-y divide-border">
         {ordered.slice(0, 5).map((countdown) => {
           const days = countdown.days;
           return (
-            <div
-              key={countdown.id}
-              className="flex items-center gap-3 text-sm group"
-            >
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-foreground truncate leading-tight">
-                  {countdown.event_name}
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5">
+            <li key={countdown.id} className="group flex min-h-11 items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-foreground">{countdown.event_name}</p>
+                <p className="text-caption text-muted-foreground">
                   {days < 0
                     ? `Passed ${days === -1 ? 'yesterday' : `${-days} days ago`}`
                     : days === 0
-                    ? 'Today!'
+                    ? 'Today'
                     : days === 1
                     ? 'Tomorrow'
-                    : `${days} days remaining`}
+                    : `${days} days to go`}
                 </p>
               </div>
               <Button
                 variant="ghost"
-                size="icon"
+                size="icon-sm"
                 aria-label={`Delete countdown ${countdown.event_name}`}
-                className="h-9 w-9 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
+                className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={() => onDelete(countdown.id)}
               >
-                <Trash2 className="h-4 w-4 text-destructive" />
+                <Trash2 className="h-4 w-4 text-destructive" aria-hidden />
               </Button>
-            </div>
+            </li>
           );
         })}
-      </div>
-      )}
+      </ul>
     </WidgetWrapper>
   );
 }
