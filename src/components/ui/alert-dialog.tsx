@@ -17,7 +17,7 @@ const AlertDialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-50 bg-background/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-background/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:duration-slow data-[state=closed]:duration-base",
       className
     )}
     {...props}
@@ -37,7 +37,7 @@ const AlertDialogContent = React.forwardRef<
       // Same placement as dialog.tsx (keep the two in step): bottom sheet under sm,
       // top-anchored from sm. Confirms have no close button: Cancel is the way out.
       className={cn(
-        "glass text-foreground fixed z-50 grid grid-cols-1 gap-4 overflow-y-auto overflow-x-hidden duration-base transition-all",
+        "glass text-foreground fixed z-50 grid grid-cols-1 gap-4 overflow-y-auto overflow-x-hidden data-[state=open]:duration-slow data-[state=closed]:duration-base",
         "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
         "inset-x-0 bottom-0 w-full max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top))] rounded-b-none rounded-t-3xl px-4 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
         "data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",

@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import animate from "tailwindcss-animate";
 
 export default {
 	darkMode: ["class"],
@@ -172,8 +173,14 @@ export default {
 				'bounce-in': 'cubic-bezier(0.68, -0.55, 0.265, 1.55)',
 				spring: 'var(--ease-spring)',
 				'out-soft': 'var(--ease-out)',
-			}
+			},
+			// Enter/exit animations (tailwindcss-animate) default to the menu budget:
+			// 150 ms, ease-out (UI-RULES §12).
+			animationDuration: { DEFAULT: 'var(--dur-base)' },
+			animationTimingFunction: { DEFAULT: 'var(--ease-out)' },
 		}
 	},
-	plugins: [import("tailwindcss-animate")],
+	// A static import: `import("…")` handed Tailwind a Promise, so the plugin never
+	// loaded and every animate-in / animate-out class did nothing.
+	plugins: [animate],
 } satisfies Config;

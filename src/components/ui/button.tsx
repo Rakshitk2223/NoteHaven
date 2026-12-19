@@ -6,9 +6,9 @@ import { cn } from "@/lib/utils"
 
 // ONE button family. Every button in the app routes through this primitive.
 // Shared anatomy: radius-sm, h-padding space-4, 14px/600, icon+label gap space-2,
-// fast spring transition, scale(0.97) on press, visible focus ring.
+// 100 ms ease-out for hover; the press (scale 0.97 + tint) lands at once (active:duration-0), visible focus ring.
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm text-sm font-semibold transition-all duration-fast ease-spring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.97]",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm text-sm font-semibold transition-[color,background-color,border-color,opacity,transform] duration-fast ease-out-soft active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.97]",
   {
     variants: {
       variant: {

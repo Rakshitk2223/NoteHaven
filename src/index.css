@@ -43,11 +43,12 @@
     --glow-md: var(--shadow-1);
     --glow-lg: var(--shadow-2);
 
-    /* Motion — crisp spring feel */
+    /* Motion budget (UI-RULES §12 Feel): press/hover 100, menus + route fade 150,
+       dialogs and sheets open 200 (close at 150). */
     --ease-spring: cubic-bezier(0.22, 1, 0.36, 1); /* no overshoot (UI-RULES §12); name kept for call sites */
     --ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
-    --dur-fast: 130ms; --dur-base: 220ms; --dur-slow: 340ms;
+    --dur-fast: 100ms; --dur-base: 150ms; --dur-slow: 200ms;
 
     /* ---- Color fallback: AURORA LIGHT ---- */
     --background: 228 39% 97%;
@@ -137,6 +138,18 @@
     @apply border-border;
   }
 
+  /* Feel (UI-RULES §12): no double-tap zoom or tap delay, and our own press state
+     instead of the grey iOS flash. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  /* Every pressable gets a tint the instant it's pressed: a background-image layer,
+     so it shows over any background colour and needs no transition. */
+  :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="switch"], a[href], summary):not(:disabled):not([aria-disabled="true"]):not([data-disabled]):active {
+    background-image: linear-gradient(hsl(var(--foreground) / 0.08), hsl(var(--foreground) / 0.08));
+  }
+
   body {
     @apply bg-background text-foreground font-body;
     font-size: 14px;
@@ -157,6 +170,9 @@
 }
 
 @layer components {
+  /* Enter/exit animations (menus, dialogs, sheets, toasts) ease out, no bounce (UI-RULES §12).
+     The plugin leaves the curve at the browser's "ease"; an ease-* utility still overrides this. */
+  .animate-in, .animate-out { animation-timing-function: var(--ease-out); }
   /* Type-scale utility classes */
   .text-display { font-size: 32px; line-height: 1.08; font-weight: 800; letter-spacing: -0.03em; }
   .text-h1      { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
@@ -377,6 +393,7 @@
 .animate-slide-in-left { animation: slideInFromLeft var(--dur-base) var(--ease-out) forwards; }
 .animate-slide-in-right{ animation: slideInFromRight var(--dur-base) var(--ease-out) forwards; }
 .animate-route         { animation: fadeInRoute var(--dur-base) var(--ease-out); }
+.animate-fade          { animation: fadeInRoute var(--dur-base) var(--ease-out); }
 .animate-glow-pulse    { animation: glowPulse 2.4s ease-in-out infinite; }
 .animate-float         { animation: float 5s ease-in-out infinite; }
 

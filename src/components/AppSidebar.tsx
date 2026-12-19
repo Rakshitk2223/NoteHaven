@@ -65,9 +65,10 @@ interface SidebarItemProps {
   isCollapsed: boolean;
   isExternal?: boolean;
   onNavigate?: () => void;
+  onPress?: (href: string) => void;
 }
 
-const SidebarItem = ({ href, icon: Icon, name, isActive, isCollapsed, isExternal, onNavigate }: SidebarItemProps) => {
+const SidebarItem = ({ href, icon: Icon, name, isActive, isCollapsed, isExternal, onNavigate, onPress }: SidebarItemProps) => {
   const baseClasses = cn(
     "flex items-center gap-3 rounded-lg font-body font-medium transition-all duration-fast relative group",
     isActive
@@ -125,7 +126,12 @@ const SidebarItem = ({ href, icon: Icon, name, isActive, isCollapsed, isExternal
       className={baseClasses}
       onMouseEnter={() => prefetchRoute(href)}
       onFocus={() => prefetchRoute(href)}
-      onClick={onNavigate}
+      // Touch has no hover: start loading the page on finger-down, ~100 ms before the click.
+      onPointerDown={() => prefetchRoute(href)}
+      onClick={(e) => {
+        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) onPress?.(href);
+        onNavigate?.();
+      }}
     >
       {content}
     </NavLink>
@@ -140,6 +146,11 @@ const AppSidebar = () => {
   // Below lg the rail is a slide-over menu. Landing on a page must close it — every
   // mobile navigation used to land behind the still-open menu, and the open state
   // was persisted, so the app could even reopen with the page covered (audit F-X09).
+  // Feel (UI-RULES §12): the tapped item lights up on press, before its page has loaded.
+  // Navigations run in a transition, so the URL only moves once the page is ready.
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  useEffect(() => { setPendingHref(null); }, [location.pathname]);
+  const isCurrent = (href: string) => (pendingHref ?? location.pathname) === href;
   const isSlideOver = () => window.matchMedia?.('(max-width: 1023px)').matches ?? false;
   const closeIfSlideOver = () => { if (isSlideOver()) setCollapsed(true); };
   useEffect(() => {
@@ -329,9 +340,10 @@ const AppSidebar = () => {
               href={item.href}
               icon={item.icon}
               name={item.name}
-              isActive={location.pathname === item.href}
+              isActive={isCurrent(item.href)}
               isCollapsed={isCollapsed}
               onNavigate={closeIfSlideOver}
+              onPress={setPendingHref}
             />
           ))}
         </nav>
@@ -349,9 +361,10 @@ const AppSidebar = () => {
               href={item.href}
               icon={item.icon}
               name={item.name}
-              isActive={location.pathname === item.href}
+              isActive={isCurrent(item.href)}
               isCollapsed={isCollapsed}
               onNavigate={closeIfSlideOver}
+              onPress={setPendingHref}
             />
           ))}
 

@@ -28,7 +28,7 @@ const CommandDialog = ({
 }: DialogProps & { commandProps?: React.ComponentPropsWithoutRef<typeof CommandPrimitive> }) => {
   return (
     <Dialog {...props}>
-      <DialogContent className="overflow-hidden p-0 pt-4 pb-[env(safe-area-inset-bottom)] sm:pt-0 sm:pb-0 max-w-xl">
+      <DialogContent className="overflow-hidden p-0 pt-4 pb-[env(safe-area-inset-bottom)] sm:pt-0 sm:pb-0 max-w-xl data-[state=open]:duration-base">
         {/* Radix logs an accessibility error without these, and screen readers
             announced the palette as an unlabelled dialog. Visually hidden so the
             palette looks unchanged. */}

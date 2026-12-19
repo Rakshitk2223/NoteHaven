@@ -253,22 +253,43 @@ Phone:  row 1 = search (full width) · row 2 = pills scrolling sideways · sort 
 - **Sparkles is retired**, because NoteHaven has no AI features. Don't use flag emoji or zodiac
   emoji as icons.
 
-## 12. Motion
+## 12. Feel and motion
 
-- **Durations:**
+What a tap feels like matters more than any single screen. These numbers are the budget; every lane
+uses them, and `--dur-*` in `index.css` already holds them.
 
-  | Token | Duration | Used for |
-  |---|---|---|
-  | `--dur-fast` | 130 ms | Hover, press, toggles |
-  | `--dur-base` | 220 ms | Opening and closing dialogs, sheets and menus |
-  | `--dur-slow` | 340 ms | Layout changes |
+- **Press lands in one frame.** Every pressable thing (Button, icon button, row, chip, tab, menu item,
+  link) shows its pressed state the instant a finger or click goes down, with no transition on the
+  way in:
+  - A global `:active` rule in `index.css` lays a `foreground / 8%` tint over any button, link,
+    `role=button|tab|menuitem|option|switch`. Don't remove it with `bg-none`, and don't add another
+    pressed colour on top.
+  - `<Button>` also scales to 0.97, using `active:duration-0` (it eases back over 100 ms on release).
+  - Custom pressables should be a real `<button>` or `<a>` (§10), and they get the tint for free.
+- **Touch:** `html` has `touch-action: manipulation` (no double-tap zoom, no tap delay) and
+  `-webkit-tap-highlight-color: transparent` (our tint replaces the grey iOS flash).
+- **Durations** (easing is always `--ease-out`; no spring or overshoot on chrome):
 
-  Easing is `--ease-out`. `--ease-spring` is for the press scale only.
-- **Route change:** one 120 ms fade, owned by the route wrapper in `App.tsx`. `PageShell` and pages add
-  no entrance of their own (pages used to fade in twice on every switch).
+  | What | Open | Close | Token |
+  |---|---|---|---|
+  | Press, hover, toggles | instant in, 100 ms out | — | `--dur-fast` (100 ms) |
+  | Menus, popovers, selects, tooltips, ⌘K | 150 ms | 150 ms | `--dur-base` (150 ms), the default for `animate-in` / `animate-out` |
+  | Dialogs, sheets, confirms | 200 ms | 150 ms | `data-[state=open]:duration-slow data-[state=closed]:duration-base` (already in `ui/dialog`, `ui/sheet`, `ui/alert-dialog`) |
+  | Route change | 150 ms opacity only | — | `.animate-route` in `App.tsx`, no translate or scale |
+
+  Never write `duration-300`, `duration-500` or `transition-all` on chrome; use the tokens.
+  `tailwindcss-animate` is loaded with a static import in `tailwind.config.ts` (the old
+  `import(...)` handed Tailwind a Promise, so no enter/exit animation ran at all until 2026-12-19).
+- **Nothing waits.** The next screen never waits for an exit animation. Navigation runs in a React
+  transition, so the sidebar item lights the moment it is tapped (`pendingHref` in `AppSidebar`), and
+  it starts loading the page on finger-down (`prefetchRoute` on `pointerdown`).
+- **Route change:** one fade, owned by the route wrapper in `App.tsx`. `PageShell` and pages add
+  no entrance of their own (pages used to fade in twice on every switch). View transitions
+  (`viewTransition` on links) need a data router; the app uses `<BrowserRouter>`, so they are not used.
 - **No stagger** on lists that load on open (`Stagger` / `StaggerItem` now fade the list in as one).
   Where a stagger is kept on purpose (the Dashboard's first paint), the **whole sequence is capped at
   300 ms**, however many items there are: 30 prompts used to take about 1.9 s to appear.
+- **Tab panels** fade in (`animate-fade`); they don't scale.
 - **Motion answers an action:** a row slides into the detail pane, a ticked task settles into
   Completed. Nothing floats, pulses or glows at rest.
 - `prefers-reduced-motion` and the in-app "Reduce motion" setting turn all of it off.

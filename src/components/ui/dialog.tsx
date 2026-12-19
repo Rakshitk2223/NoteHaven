@@ -19,7 +19,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-background/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 transition-all duration-base",
+      "fixed inset-0 z-50 bg-background/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=open]:duration-slow data-[state=closed]:duration-base",
       className
     )}
     {...props}
@@ -36,7 +36,7 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
  * alert-dialog.tsx carries the same list: keep the two in step.
  */
 const dialogSurface = cn(
-  "glass text-foreground fixed z-50 grid grid-cols-1 gap-4 overflow-y-auto overflow-x-hidden duration-base transition-all",
+  "glass text-foreground fixed z-50 grid grid-cols-1 gap-4 overflow-y-auto overflow-x-hidden data-[state=open]:duration-slow data-[state=closed]:duration-base",
   "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
   // Phone: bottom sheet.
   "inset-x-0 bottom-0 w-full max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top))] rounded-b-none rounded-t-3xl px-4 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
@@ -64,7 +64,7 @@ const DialogContent = React.forwardRef<
     >
       <DialogGrabBar />
       {children}
-      <DialogPrimitive.Close className="absolute right-2 top-2 inline-flex h-[44px] w-[44px] items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none sm:right-3 sm:top-3">
+      <DialogPrimitive.Close className="absolute right-2 top-2 inline-flex h-[44px] w-[44px] items-center justify-center rounded-full text-muted-foreground transition-colors duration-fast hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none sm:right-3 sm:top-3">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
