@@ -71,7 +71,7 @@ which shows a pulse card while auth loads, then redirects to `/login` when there
 | `/settings` | `Settings` | 🔒 | PS | preferences, themes, dashboard, image-cache, media-metadata | `auth.updateUser`, Storage bucket `avatars`, every user table (backup), `user_preferences` |
 | `*` | `NotFound` | | — | — | links to `/dashboard` when signed in, otherwise `/login` |
 
-**Deep links:** `/notes?new=1`, `/tasks?new=1`, `/tasks?task=ID`, `/media?new=1` (opens Browse),
+**Deep links:** `/notes?new=1`, `/notes?note=ID` (the editor screen on a phone; Back returns to the list), `/tasks?new=1`, `/tasks?task=ID`, `/media?new=1` (opens Browse),
 `/media?media=ID` (opens that title's detail, fetched by id if not loaded), `/work?new=1`,
 `/library?tab=prompts|snippets|commands`, `/library?prompt=ID`, `/library?snippet=ID`,
 `/settings?section=<id>`. The command palette uses the `?new=1` and `?tab=` forms.
@@ -319,6 +319,7 @@ before an automatic update reload so the toast shows once).
 | `media_images_v2`, `media_image_sources_v2`, `media_images_stamp_v2` | `lib/image-cache.ts` |
 | `ledgerLastAccountId`, `ledgerSelectedMonth`, `ledgerSelectedYear` | `MoneyLedger` |
 | `recipesPantry` | `Recipes` |
+| `notesLast:v1` / `notesNotebook:v1` | `Notes` (the last opened note id and the chosen notebook chip; this device only) |
 | `vault-view` | `Vault`, `settings/BehaviorSection` |
 | `work-projects-view` | `Work` |
 | `sb-<project-ref>-auth-token` | the Supabase client (session) |
