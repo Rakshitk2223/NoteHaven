@@ -221,11 +221,15 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
       </div>
     );
   };
-  const heading = linkItem ? `Linking: ${linkItem.title} · ${linkItem.type}` : target ? `Add to ${target}` : 'Add a title';
+  // Widened to every kind from a category: a pick may land elsewhere, so the heading stops promising "Add to <it>".
+  const own = target ? searchScopeOf(target) : null;
+  const widened = !!target && own != null && own !== 'all' && box.scope === 'all';
+  const heading = linkItem ? `Linking: ${linkItem.title} · ${linkItem.type}` : target && !widened ? `Add to ${target}` : 'Add a title';
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent {...keepOpenOnToast}>
+      {/* The Title box gets focus, not the first button in the sheet (the scope switch). */}
+      <DialogContent {...keepOpenOnToast} onOpenAutoFocus={(e) => { e.preventDefault(); input.current?.focus(); }}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">{heading}</DialogTitle>
         {linkItem ? (
           <DialogDescription className="sr-only">Pick the work this title is, so it updates by itself.</DialogDescription>
