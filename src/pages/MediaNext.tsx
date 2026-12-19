@@ -508,6 +508,23 @@ export default function MediaNext() {
     </DropdownMenu>
   );
 
+  // One category chip. Selected = the plain foreground fill (the accent is only for the +1 he's about to make).
+  const chip = (c: { name: string; label: string; count: number; own: boolean }) => {
+    const on = filter.category.toLowerCase() === c.name.toLowerCase();
+    return (
+      <button key={c.name} type="button" role="radio" aria-checked={on} onClick={() => set('category', c.name)}
+        className={cn(
+          'flex h-[40px] shrink-0 items-center gap-2 rounded-full border px-3 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring touch:min-h-[44px]',
+          on ? 'border-foreground bg-foreground font-semibold text-background' : 'border-border font-medium text-muted-foreground hover:border-border-strong hover:text-foreground',
+          c.own && loaded && c.count === 0 && !on && 'opacity-60 hover:opacity-100', // his empty category: dim, still reachable (Edit / Delete in ⋯)
+        )}>
+        {c.label}
+        {c.own && <span aria-label="your category" className="h-1.5 w-1.5 rounded-full bg-accent-2" />}
+        {loaded && <span className={cn('text-xs', on ? 'text-background/70' : 'text-faint')}>{c.count.toLocaleString()}</span>}
+      </button>
+    );
+  };
+
   return (
     <PageShell
       title="Media"
@@ -578,28 +595,17 @@ export default function MediaNext() {
             </Select>
           </div>
 
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:px-0 [&::-webkit-scrollbar]:hidden">
-            <div ref={chipRow} role="radiogroup" aria-label="Category" className="flex gap-2 lg:flex-wrap">
-              {[{ name: 'all', label: 'All', count: total, own: false }, ...chips.map((c) => ({ name: c.name, label: c.name, count: c.count, own: ownNames.some((o) => o.toLowerCase() === c.name.toLowerCase()) }))].map((c) => {
-                const on = filter.category.toLowerCase() === c.name.toLowerCase();
-                return (
-                  <button key={c.name} type="button" role="radio" aria-checked={on} onClick={() => set('category', c.name)}
-                    className={cn(
-                      'flex h-10 shrink-0 items-center gap-[7px] rounded-full border px-3.5 text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      on ? 'border-primary/60 bg-primary/20 font-semibold text-foreground' : 'border-border bg-secondary font-medium text-muted-foreground hover:text-foreground',
-                      c.own && loaded && c.count === 0 && !on && 'opacity-60 hover:opacity-100', // his empty category: dim, still reachable (Edit / Delete in ⋯)
-                    )}>
-                    {c.label}
-                    {c.own && <span aria-label="your category" className="h-1.5 w-1.5 rounded-[3px] bg-accent-2" />}
-                    {loaded && <span className="text-xs text-faint">{c.count.toLocaleString()}</span>}
-                  </button>
-                );
-              })}
+          {/* One line at every width: "All" pinned left, the rest scroll sideways under a fade, "+ Category" last. */}
+          <div ref={chipRow} role="radiogroup" aria-label="Category" className="-mx-4 flex items-center gap-2 pl-4 sm:-mx-6 sm:pl-6 lg:mx-0 lg:pl-0">
+            {[{ name: 'all', label: 'All', count: total, own: false }].map((c) => chip(c))}
+            <span aria-hidden="true" className="h-6 w-px shrink-0 bg-border" />
+            <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)] [scrollbar-width:none] sm:pr-6 lg:pr-0 [&::-webkit-scrollbar]:hidden">
+              {chips.map((c) => chip({ name: c.name, label: c.name, count: c.count, own: ownNames.some((o) => o.toLowerCase() === c.name.toLowerCase()) }))}
+              <button type="button" onClick={() => setCategoryEdit('new')}
+                className="mr-8 flex h-[40px] shrink-0 items-center gap-2 rounded-full border border-dashed border-border-strong px-3 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring touch:min-h-[44px]">
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Category
+              </button>
             </div>
-            <button type="button" onClick={() => setCategoryEdit('new')}
-              className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-strong px-3.5 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Category
-            </button>
           </div>
 
           {!loaded ? (
