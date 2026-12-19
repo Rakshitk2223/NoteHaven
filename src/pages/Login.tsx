@@ -204,19 +204,7 @@ const Login = () => {
               </motion.div>
             </motion.form>
 
-            {/* Divider */}
-            <div className="relative my-8">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-border/60"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-4 bg-background/80 text-muted-foreground">
-                  New here?
-                </span>
-              </div>
-            </div>
-
-            {/* No sign-up link: new sign-ups are off (2026-12-01). */}
+            {/* No sign-up link or "New here?" divider: new sign-ups are off (2026-12-01). */}
           </div>
         </div>
         
