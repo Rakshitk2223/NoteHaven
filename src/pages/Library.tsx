@@ -19,10 +19,14 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ToastAction } from "@/components/ui/toast";
+import { projectForCategory } from "@/lib/project-items";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -177,7 +181,7 @@ const Library = () => {
         </TabsList>
 
         <TabsContent value="prompts">
-          <PromptsTab focusId={paramPrompt ? Number(paramPrompt) : null} />
+          <PromptsTab focusId={paramPrompt ? Number(paramPrompt) : null} onOpenCommands={() => handleTabChange('commands')} />
         </TabsContent>
 
         <TabsContent value="snippets">
@@ -214,16 +218,32 @@ async function loadPrompts(): Promise<Prompt[]> {
 
 type PromptSort = 'newest' | 'oldest' | 'title';
 
-const PromptsTab = ({ focusId }: { focusId: number | null }) => {
+const PromptsTab = ({ focusId, onOpenCommands }: { focusId: number | null; onOpenCommands: () => void }) => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   // React Query keeps both tabs warm across switches — Radix unmounts the
   // inactive TabsContent, so useState+useEffect refetched everything each time.
-  const { data: prompts = [], isLoading: loading } = useQuery({
+  const { data: prompts = [], isLoading: promptsLoading } = useQuery({
     queryKey: ['prompts'],
     queryFn: loadPrompts,
   });
+  // The projects (snippet_folders; same key as Commands and Snippets). Saved text whose
+  // folder has a project's name is shown with that project on the Commands tab
+  // (lib/project-items), so this tab's folders leave it out. Search and deep links still
+  // reach it here, and nothing is moved: the match is by name at read time.
+  const { data: projects = [], isLoading: projectsLoading } = useQuery({
+    queryKey: ['snippetFolders'],
+    queryFn: fetchFolders,
+  });
+  // Wait for both, or project-bound items would show for a beat and then vanish.
+  const loading = promptsLoading || projectsLoading;
+  const boundIds = useMemo(
+    () => new Set(prompts.filter(p => projectForCategory(p.category, projects)).map(p => p.id)),
+    [prompts, projects],
+  );
+  const ownPrompts = useMemo(() => prompts.filter(p => !boundIds.has(p.id)), [prompts, boundIds]);
+  const [newFolder, setNewFolder] = useState(false);
   const { data: availableTags = [] } = useQuery({
     queryKey: ['tags'],
     queryFn: fetchUserTags,
@@ -253,9 +273,9 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
 
   const categories = useMemo(
     () => Array.from(new Set(
-      prompts.map(p => p.category?.trim()).filter((c): c is string => !!c),
+      ownPrompts.map(p => p.category?.trim()).filter((c): c is string => !!c),
     )),
-    [prompts],
+    [ownPrompts],
   );
 
   // Deep link from TagView: /library?prompt=<id> scrolls to and highlights it.
@@ -276,6 +296,16 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       resolved.push(tag.id < 0 ? await createTag(tag.name, tag.color) : tag);
     }
     await setPromptTags(promptId, resolved.map(t => t.id));
+  };
+
+  // An item saved into a project's folder leaves this tab's list, so say where it went.
+  const projectToast = (category: string) => {
+    const project = projectForCategory(category, projects);
+    if (!project) return {};
+    return {
+      description: `It’s with ${project.name} on the Commands tab.`,
+      action: <ToastAction altText="Open Commands" onClick={onOpenCommands}>Open</ToastAction>,
+    };
   };
 
   const handleCreatePrompt = async () => {
@@ -305,7 +335,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       closeModal();
       refreshPrompts();
       refreshTags();
-      toast({ title: 'Saved text added' });
+      toast({ title: 'Saved text added', ...projectToast(formData.category) });
     } catch (err) {
       toast({ title: 'Couldn’t add the saved text', description: 'Check your connection and try again.', variant: 'destructive' });
     }
@@ -328,10 +358,11 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
 
       await persistTags(editingPrompt.id, editingPromptTags);
 
+      const wasBound = boundIds.has(editingPrompt.id);
       closeModal();
       refreshPrompts();
       refreshTags();
-      toast({ title: 'Saved text updated' });
+      toast({ title: 'Saved text updated', ...(wasBound ? {} : projectToast(formData.category)) });
     } catch (err) {
       toast({ title: 'Couldn’t save the changes', description: 'Check your connection and try again.', variant: 'destructive' });
     }
@@ -424,6 +455,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
   const promptSavingRef = useRef(false);
 
   const handleEditPrompt = (prompt: Prompt) => {
+    setNewFolder(false);
     setEditingPrompt(prompt);
     // The prompt already carries its tags. They used to come from a second fetch,
     // and saving before it landed (or after it failed) saved "no tags".
@@ -433,9 +465,11 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
   };
 
   const openCreateModal = () => {
+    setNewFolder(false);
     setEditingPrompt(null);
     setEditingPromptTags([]);
-    setFormData({ title: "", prompt_text: "", category: "" });
+    // Adding from inside a folder files it there.
+    setFormData({ title: "", prompt_text: "", category: activeFilter !== 'All' && !favOnly ? activeFilter : "" });
     setFormTags([]);
     setIsModalOpen(true);
   };
@@ -457,20 +491,28 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
   // Per-category counts for the filter tabs (from the full set).
   const categoryCounts = useMemo(() => {
     const m = new Map<string, number>();
-    for (const p of prompts) {
+    for (const p of ownPrompts) {
       const c = p.category?.trim();
       if (c) m.set(c, (m.get(c) || 0) + 1);
     }
     return m;
-  }, [prompts]);
+  }, [ownPrompts]);
+
+  // A deep link (Dashboard, Tags, Commands' "Open in Saved text") to an item that lives
+  // with a project: show it in All so it can still be edited here.
+  const focusBound = focusId != null && boundIds.has(focusId) ? prompts.find(p => p.id === focusId) : undefined;
 
   const filteredPrompts = useMemo(() => {
-    let list = prompts;
-    if (activeFilter !== 'All') list = list.filter(p => (p.category?.trim() || '') === activeFilter);
-    if (favOnly) list = list.filter(p => p.is_favorited);
+    let list: Prompt[];
     if (searchQuery.trim()) {
+      // Search looks in every folder, the projects' ones included (the title says so).
       const q = searchQuery.toLowerCase();
-      list = list.filter(p => p.title.toLowerCase().includes(q) || p.prompt_text.toLowerCase().includes(q));
+      list = prompts.filter(p => p.title.toLowerCase().includes(q) || p.prompt_text.toLowerCase().includes(q));
+    } else {
+      list = ownPrompts;
+      if (activeFilter !== 'All') list = list.filter(p => (p.category?.trim() || '') === activeFilter);
+      if (favOnly) list = list.filter(p => p.is_favorited);
+      if (focusBound && activeFilter === 'All' && !favOnly) list = [...list, focusBound];
     }
     if (selectedTags.length > 0) {
       list = list.filter(prompt => {
@@ -490,9 +532,10 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
     return [...list].sort(
       (a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0) || bySort(a, b),
     );
-  }, [prompts, activeFilter, favOnly, searchQuery, selectedTags, sortBy]);
+  }, [prompts, ownPrompts, focusBound, activeFilter, favOnly, searchQuery, selectedTags, sortBy]);
 
-  const favCount = useMemo(() => prompts.filter(p => p.is_favorited).length, [prompts]);
+  const favCount = useMemo(() => ownPrompts.filter(p => p.is_favorited).length, [ownPrompts]);
+  const boundCount = boundIds.size;
 
   // One save at a time: a double tap on Create made two prompts.
   const handleSubmit = async (e: React.FormEvent) => {
@@ -517,10 +560,19 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
 
   // The folders, as a rail from the iPad up and as pills on a phone (UI-RULES §8).
   const folders: { key: string; label: string; count: number; fav?: boolean }[] = [
-    { key: 'All', label: 'All', count: prompts.length },
+    { key: 'All', label: 'All', count: ownPrompts.length },
     { key: 'All', label: 'Favorites', count: favCount, fav: true },
     ...categories.map((c) => ({ key: c, label: c, count: categoryCounts.get(c) || 0 })),
   ];
+  // The folder picker: projects first (the item then shows in Commands), then this
+  // tab's own folders. A stored folder name missing from both stays selectable.
+  const formProject = projectForCategory(formData.category, projects);
+  const projectOptions = [...projects.map(f => f.name)].sort((a, b) => a.localeCompare(b));
+  const folderOptions = [...categories].sort((a, b) => a.localeCompare(b));
+  const current = formData.category.trim();
+  if (!newFolder && current && !projectOptions.includes(current) && !folderOptions.includes(current)) {
+    (formProject ? projectOptions : folderOptions).push(current);
+  }
   const isSelected = (f: { key: string; fav?: boolean }) => !searching && (f.fav ? favOnly : !favOnly && activeFilter === f.key);
 
   return (
@@ -547,6 +599,16 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
             </Button>
           )}
         </div>
+        {availableTags.length > 0 && prompts.length > 0 && (
+          <TagFilter
+            availableTags={availableTags}
+            selectedTags={selectedTags}
+            onChange={setSelectedTags}
+            align="end"
+            className="shrink-0"
+            buttonClassName="h-[40px]"
+          />
+        )}
         {/* Close through closeModal() on every path, not just Cancel. */}
         <Dialog open={isModalOpen} onOpenChange={(open) => { if (open) openCreateModal(); else closeModal(); }}>
           <DialogTrigger asChild>
@@ -584,13 +646,45 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="category">Folder (optional)</Label>
-                <Input
-                  id="category"
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  placeholder="A project’s name puts it beside that project’s commands"
-                />
+                <Label htmlFor="category">Folder</Label>
+                <Select
+                  value={newFolder ? '__new' : (formData.category.trim() || '__none')}
+                  onValueChange={(v) => {
+                    if (v === '__new') { setNewFolder(true); setFormData({ ...formData, category: '' }); return; }
+                    setNewFolder(false);
+                    setFormData({ ...formData, category: v === '__none' ? '' : v });
+                  }}
+                >
+                  <SelectTrigger id="category"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none">No folder</SelectItem>
+                    {projectOptions.length > 0 && (
+                      <SelectGroup>
+                        <SelectLabel>Projects, shown in Commands</SelectLabel>
+                        {projectOptions.map(n => <SelectItem key={`p-${n}`} value={n}>{n}</SelectItem>)}
+                      </SelectGroup>
+                    )}
+                    {folderOptions.length > 0 && (
+                      <SelectGroup>
+                        <SelectLabel>Saved text folders</SelectLabel>
+                        {folderOptions.map(n => <SelectItem key={`f-${n}`} value={n}>{n}</SelectItem>)}
+                      </SelectGroup>
+                    )}
+                    <SelectItem value="__new">New folder…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {newFolder && (
+                  <Input
+                    aria-label="New folder name"
+                    value={formData.category}
+                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                    placeholder="Folder name"
+                    autoFocus
+                  />
+                )}
+                <p className="text-caption text-muted-foreground">
+                  {formProject ? `Shown with ${formProject.name} on the Commands tab.` : 'Shown here in Saved text.'}
+                </p>
               </div>
               <div className="space-y-2">
                 <Label>Tags</Label>
@@ -617,16 +711,6 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
           </DialogContent>
         </Dialog>
       </div>
-
-      {availableTags.length > 0 && prompts.length > 0 && (
-        <div className="mb-4">
-          <TagFilter
-            availableTags={availableTags}
-            selectedTags={selectedTags}
-            onChange={setSelectedTags}
-          />
-        </div>
-      )}
 
       {loading ? (
         <div className="md:grid md:grid-cols-[13rem_1fr] md:gap-6 lg:grid-cols-[15rem_1fr]">
@@ -666,6 +750,12 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                 </li>
               ))}
             </ul>
+            {boundCount > 0 && (
+              <p className="mt-3 px-3 text-caption text-muted-foreground">
+                {boundCount} more {boundCount === 1 ? 'is' : 'are'} kept with {boundCount === 1 ? 'its project' : 'their projects'} in{' '}
+                <button type="button" onClick={onOpenCommands} className="rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Commands</button>.
+              </p>
+            )}
           </nav>
 
           <section className="min-w-0" aria-label={folderTitle}>
@@ -698,7 +788,12 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
               </DropdownMenu>
             </div>
 
-            {filteredPrompts.length === 0 ? (
+            {filteredPrompts.length === 0 && !searching && ownPrompts.length === 0 ? (
+              <div className="rounded-md border border-border bg-card px-4 py-8 text-center">
+                <p className="text-sm text-muted-foreground">Everything you’ve saved is kept with a project.</p>
+                <Button variant="outline" className="mt-4" onClick={onOpenCommands}>Open Commands</Button>
+              </div>
+            ) : filteredPrompts.length === 0 ? (
               <div className="rounded-md border border-border bg-card px-4 py-8 text-center">
                 <p className="text-sm text-muted-foreground">
                   {searching ? `Nothing matches ${quoted(searchQuery)}.` : 'Nothing here matches these filters.'}
@@ -750,6 +845,12 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                   />
                 ))}
               </ul>
+            )}
+            {boundCount > 0 && ownPrompts.length > 0 && (
+              <p className="mt-3 text-caption text-muted-foreground md:hidden">
+                {boundCount} more {boundCount === 1 ? 'is' : 'are'} kept with {boundCount === 1 ? 'its project' : 'their projects'} in{' '}
+                <button type="button" onClick={onOpenCommands} className="inline-flex min-h-[44px] items-center rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Commands</button>.
+              </p>
             )}
           </section>
         </div>

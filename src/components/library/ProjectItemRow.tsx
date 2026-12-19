@@ -38,18 +38,21 @@ export function ProjectItemRow({
   const masked = maskSecretsInText(text);
   const hasSecret = masked !== text;
   const KindIcon = kind === 'text' ? (hasSecret ? KeyRound : FileText) : Terminal;
+  // Display only: a text that starts with blank lines showed an empty first line.
+  const shown = (revealed ? text : masked).replace(/^(?:[ \t]*\n)+/, '');
 
   return (
     <li id={id} className="flex items-start gap-3 border-b border-border py-2 pl-4 pr-1 transition-shadow last:border-b-0">
       <KindIcon className="mt-3 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      <div className="min-w-0 flex-1">
+      <div className="relative min-w-0 flex-1">
       <button
         type="button"
         onClick={onCopy}
         className="flex w-full min-w-0 items-start gap-2 rounded-sm py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Copy ${title}`}
       >
-        <span className="block min-w-0 flex-1">
+        {/* Room for Show, which sits over this column so the copy cue keeps one x on every row. */}
+        <span className={cn('block min-w-0 flex-1', hasSecret && 'pr-10 touch:pr-11')}>
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium text-foreground">{title}</span>
           {pinned && <Pin className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
@@ -63,7 +66,7 @@ export function ProjectItemRow({
             kind === 'text' ? 'line-clamp-3' : 'line-clamp-2 md:line-clamp-none',
           )}
         >
-          {revealed ? text : masked}
+          {shown}
         </code>
         {description && <span className="mt-1 block text-caption text-muted-foreground">{description}</span>}
         </span>
@@ -73,20 +76,20 @@ export function ProjectItemRow({
         </span>
       </button>
       {footer && <div className="pb-1 pr-12">{footer}</div>}
+      {hasSecret && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute right-[40px] top-1 text-muted-foreground"
+          onClick={onToggleReveal}
+          aria-pressed={revealed}
+          aria-label={revealed ? `Hide ${title}` : `Show ${title} for 30 seconds`}
+        >
+          {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </Button>
+      )}
       </div>
       <div className="flex shrink-0 items-center">
-        {hasSecret && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground"
-            onClick={onToggleReveal}
-            aria-pressed={revealed}
-            aria-label={revealed ? `Hide ${title}` : `Show ${title} for 30 seconds`}
-          >
-            {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-          </Button>
-        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button

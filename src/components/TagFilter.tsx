@@ -10,13 +10,18 @@ interface TagFilterProps {
   selectedTags: string[];
   onChange: (tags: string[]) => void;
   className?: string;
+  /** 'end' opens the panel leftwards, for a filter at the right of a toolbar. */
+  align?: 'start' | 'end';
+  buttonClassName?: string;
 }
 
 export function TagFilter({
   availableTags,
   selectedTags,
   onChange,
-  className
+  className,
+  align = 'start',
+  buttonClassName,
 }: TagFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -43,7 +48,7 @@ export function TagFilter({
         variant={selectedTags.length > 0 ? 'default' : 'outline'}
         size="sm"
         onClick={() => setIsOpen(!isOpen)}
-        className="gap-2"
+        className={cn('gap-2', buttonClassName)}
       >
         <Filter className="h-4 w-4" />
         Filter
@@ -64,7 +69,7 @@ export function TagFilter({
           />
 
           {/* Filter Panel */}
-          <div className="absolute z-50 mt-2 w-64 bg-popover border rounded-md shadow-lg p-4">
+          <div className={cn('absolute z-50 mt-2 w-64 bg-popover border rounded-md shadow-lg p-4', align === 'end' && 'right-0')}>
             <div className="flex items-center justify-between mb-3">
               <h4 className="font-medium text-sm">Filter by Tags</h4>
               <button

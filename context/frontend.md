@@ -105,8 +105,12 @@ items appended automatically.
   overdue is red and due-today amber, with relative labels. Complete and pin write to the database first,
   then update state. AND tag filtering; tags appear on hover on pointer devices and always on touch.
 - **Library:** three tabs (tab persisted in `library-active-tab`), all on React Query.
-  *Prompts:* cards, a category filter, a tag filter, copy with a `{{variable}}` fill-in dialog, optimistic
-  favourite/pin with rollback, and "Move to Commands" (which deletes the prompt).
+  *Saved text* (`prompts`): a folder rail (pills on a phone) over one list of tap-to-copy rows
+  (`components/library/ProjectItemRow.tsx`), a tag filter, copy with a `{{variable}}` fill-in dialog,
+  optimistic favourite/pin with rollback, and "Move to Commands" (which deletes the prompt). An item whose
+  category names a project (`snippet_folders`, matched by name in `lib/project-items.ts`) is listed under
+  that project on Commands, so this tab's folders leave it out (2026-12-20); search and `?prompt=ID` still
+  reach it here. The folder field is a picker: projects first, then Saved text folders, or a new one.
   *Snippets:* grouped by project folder (`snippet_folders`) plus "Unfiled", a CodeMirror viewer/editor,
   and secret masking for any language (`lib/secret-mask.ts`).
   *Commands* (`components/library/CommandsTab.tsx`): grouped by project folder, then by free-text
