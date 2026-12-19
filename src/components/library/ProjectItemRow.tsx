@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Check, Copy, Eye, EyeOff, FileText, KeyRound, MoreHorizontal, Pin, Terminal } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, FileText, KeyRound, MoreHorizontal, Pin, Star, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { maskSecretsInText } from '@/lib/secret-mask';
@@ -14,6 +14,11 @@ interface ProjectItemRowProps {
   meta?: string | null;
   description?: string | null;
   pinned?: boolean;
+  favorite?: boolean;
+  /** Under the text, outside the copy target (tags). */
+  footer?: ReactNode;
+  /** For deep links that scroll to and highlight the row. */
+  id?: string;
   revealed: boolean;
   copied: boolean;
   onCopy: () => void;
@@ -28,31 +33,34 @@ interface ProjectItemRowProps {
  * Show (the copy is always the real text).
  */
 export function ProjectItemRow({
-  kind, title, text, meta, description, pinned, revealed, copied, onCopy, onToggleReveal, menu,
+  kind, title, text, meta, description, pinned, favorite, footer, id, revealed, copied, onCopy, onToggleReveal, menu,
 }: ProjectItemRowProps) {
   const masked = maskSecretsInText(text);
   const hasSecret = masked !== text;
   const KindIcon = kind === 'text' ? (hasSecret ? KeyRound : FileText) : Terminal;
 
   return (
-    <li className="flex items-start gap-3 border-b border-border py-2 pl-4 pr-1 last:border-b-0">
+    <li id={id} className="flex items-start gap-3 border-b border-border py-2 pl-4 pr-1 transition-shadow last:border-b-0">
       <KindIcon className="mt-3 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="min-w-0 flex-1">
       <button
         type="button"
         onClick={onCopy}
-        className="flex min-w-0 flex-1 items-start gap-2 rounded-sm py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full min-w-0 items-start gap-2 rounded-sm py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Copy ${title}`}
       >
         <span className="block min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium text-foreground">{title}</span>
           {pinned && <Pin className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
+          {favorite && <Star className="h-3 w-3 shrink-0 fill-current text-warning" aria-label="Favorite" />}
           {meta && <span className="shrink-0 text-caption text-muted-foreground">{meta}</span>}
         </span>
         <code
           className={cn(
             'mt-1 block whitespace-pre-wrap font-mono text-sm text-muted-foreground [overflow-wrap:anywhere]',
-            'line-clamp-2 md:line-clamp-none',
+            // Commands show in full from the iPad up; saved text can be paragraphs, so it stays at 3 lines.
+            kind === 'text' ? 'line-clamp-3' : 'line-clamp-2 md:line-clamp-none',
           )}
         >
           {revealed ? text : masked}
@@ -64,6 +72,8 @@ export function ProjectItemRow({
           {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
         </span>
       </button>
+      {footer && <div className="pb-1 pr-12">{footer}</div>}
+      </div>
       <div className="flex shrink-0 items-center">
         {hasSecret && (
           <Button

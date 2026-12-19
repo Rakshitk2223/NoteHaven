@@ -42,7 +42,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
+import { EmptyState } from "@/components/ui/empty-state";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { TagBadge } from "@/components/TagBadge";
 import { TagFilter } from "@/components/TagFilter";
@@ -54,7 +54,7 @@ const codeFallback = (code: string) => (
   <pre className="h-full overflow-auto whitespace-pre-wrap p-3 font-mono text-sm text-muted-foreground">{code}</pre>
 );
 import { CommandsTab, MoveToCommandsDialog } from "@/components/library/CommandsTab";
-import { maskSecretsInText } from "@/lib/secret-mask";
+import { ProjectItemRow } from "@/components/library/ProjectItemRow";
 import { filterPill } from "@/components/ui/filter-pill";
 import {
   type CodeSnippet,
@@ -264,8 +264,8 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
     const el = document.getElementById(`prompt-${focusId}`);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    el.classList.add('ring-2', 'ring-primary');
-    const t = setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 2000);
+    el.classList.add('ring-2', 'ring-inset', 'ring-primary');
+    const t = setTimeout(() => el.classList.remove('ring-2', 'ring-inset', 'ring-primary'), 2000);
     return () => clearTimeout(t);
   }, [focusId, loading, prompts]);
 
@@ -509,45 +509,50 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
     }
   };
 
+  const sortLabel = sortBy === 'title' ? 'Title A–Z' : sortBy === 'oldest' ? 'Oldest first' : 'Newest first';
+  const searching = searchQuery.trim().length > 0;
+  const folderTitle = searching ? 'Results in every folder' : favOnly ? 'Favorites' : activeFilter === 'All' ? 'All saved text' : activeFilter;
+  const choose = (f: string, fav = false) => { setActiveFilter(f); setFavOnly(fav); };
+  const clearFilters = () => { setActiveFilter('All'); setFavOnly(false); setSearchQuery(''); setSelectedTags([]); };
+
+  // The folders, as a rail from the iPad up and as pills on a phone (UI-RULES §8).
+  const folders: { key: string; label: string; count: number; fav?: boolean }[] = [
+    { key: 'All', label: 'All', count: prompts.length },
+    { key: 'All', label: 'Favorites', count: favCount, fav: true },
+    ...categories.map((c) => ({ key: c, label: c, count: categoryCounts.get(c) || 0 })),
+  ];
+  const isSelected = (f: { key: string; fav?: boolean }) => !searching && (f.fav ? favOnly : !favOnly && activeFilter === f.key);
+
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative flex-1">
+      <div className="mb-4 flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search saved text…"
+            placeholder="Search saved text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-9 rounded-full pl-9 pr-8"
+            className="pl-9 pr-10"
             aria-label="Search saved text"
           />
           {searchQuery && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-sm"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 text-muted-foreground"
               aria-label="Clear search"
             >
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           )}
         </div>
-        <Select value={sortBy} onValueChange={(v) => setSortBy(v as PromptSort)}>
-          <SelectTrigger className="h-9 w-[140px] flex-shrink-0 rounded-full" aria-label="Sort prompts">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="newest">Newest first</SelectItem>
-            <SelectItem value="oldest">Oldest first</SelectItem>
-            <SelectItem value="title">Title A–Z</SelectItem>
-          </SelectContent>
-        </Select>
         {/* Close through closeModal() on every path, not just Cancel. */}
         <Dialog open={isModalOpen} onOpenChange={(open) => { if (open) openCreateModal(); else closeModal(); }}>
           <DialogTrigger asChild>
-            <Button variant="gradient" className="h-9 flex-shrink-0 rounded-full">
-              <Plus className="h-4 w-4 mr-2" />
-              Add saved text
+            <Button className="shrink-0" aria-label="Add saved text">
+              <Plus className="h-4 w-4" />
+              <span className="hidden sm:inline">Add saved text</span>
             </Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-[500px] md:max-w-2xl">
@@ -568,7 +573,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="prompt_text">Prompt Text</Label>
+                <Label htmlFor="prompt_text">Text</Label>
                 <Textarea
                   id="prompt_text"
                   value={formData.prompt_text}
@@ -579,12 +584,12 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="category">Category (optional)</Label>
+                <Label htmlFor="category">Folder (optional)</Label>
                 <Input
                   id="category"
                   value={formData.category}
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  placeholder="e.g. Writing, Code, Marketing"
+                  placeholder="A project’s name puts it beside that project’s commands"
                 />
               </div>
               <div className="space-y-2">
@@ -596,16 +601,16 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                   maxTags={3}
                 />
               </div>
-              <div className="flex justify-end space-x-2 pt-4">
+              <div className="flex justify-end gap-2 pt-4">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   onClick={closeModal}
                 >
                   Cancel
                 </Button>
                 <Button type="submit" disabled={promptSaving}>
-                  {promptSaving ? 'Saving…' : editingPrompt ? 'Update' : 'Create'}
+                  {promptSaving ? 'Saving…' : editingPrompt ? 'Save' : 'Add saved text'}
                 </Button>
               </div>
             </form>
@@ -613,35 +618,8 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
         </Dialog>
       </div>
 
-      {/* Category filter tabs — dynamic, stable, switch instantly (client-side) */}
-      <div className="mb-4 -mx-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-1">
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setActiveFilter('All')} className={filterPill(activeFilter === 'All')}>
-            <span>All</span>
-            <span className="text-xs tabular-nums opacity-70">{prompts.length}</span>
-          </button>
-          {/* Favourites were toggleable but never filterable. */}
-          <button
-            type="button"
-            onClick={() => setFavOnly(v => !v)}
-            className={filterPill(favOnly)}
-            aria-pressed={favOnly}
-          >
-            <Star className={`h-3.5 w-3.5 ${favOnly ? 'fill-current' : ''}`} />
-            <span>Favorites</span>
-            <span className="text-xs tabular-nums opacity-70">{favCount}</span>
-          </button>
-          {categories.map(cat => (
-            <button key={cat} type="button" onClick={() => setActiveFilter(cat)} className={filterPill(activeFilter === cat)}>
-              <span>{cat}</span>
-              <span className="text-xs tabular-nums opacity-70">{categoryCounts.get(cat) || 0}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {availableTags.length > 0 && (
-        <div className="mb-6">
+      {availableTags.length > 0 && prompts.length > 0 && (
+        <div className="mb-4">
           <TagFilter
             availableTags={availableTags}
             selectedTags={selectedTags}
@@ -651,150 +629,130 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="zen-card p-6">
-              <Skeleton className="h-5 w-1/2 mb-3" />
-              <Skeleton className="h-3 w-full mb-2" />
-              <Skeleton className="h-3 w-5/6 mb-2" />
-              <Skeleton className="h-3 w-2/3" />
-              <div className="flex gap-2 mt-4">
-                <Skeleton className="h-8 w-20" />
-                <Skeleton className="h-8 w-8" />
-              </div>
-            </div>
-          ))}
+        <div className="md:grid md:grid-cols-[13rem_1fr] md:gap-6 lg:grid-cols-[15rem_1fr]">
+          <div className="hidden space-y-2 md:block">
+            {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
+          </div>
+          <div className="space-y-2">
+            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
+          </div>
         </div>
       ) : prompts.length === 0 ? (
-        <div className="zen-card p-4 sm:p-8 text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-            <MessageSquare className="h-7 w-7" />
-          </div>
-          <p className="text-muted-foreground mb-4">
-            Nothing saved yet. Keep text, keys and prompts you reuse here, one tap from the clipboard.
-          </p>
-          <Button onClick={openCreateModal}>
-            <Plus className="h-4 w-4 mr-2" /> Add saved text
-          </Button>
-        </div>
-      ) : filteredPrompts.length === 0 ? (
-        <div className="zen-card p-4 sm:p-8 text-center">
-          <p className="text-muted-foreground mb-4">
-            Nothing matches your filters.
-          </p>
-          <Button
-            variant="outline"
-            onClick={() => { setActiveFilter('All'); setFavOnly(false); setSearchQuery(''); setSelectedTags([]); }}
-          >
-            Clear filters
-          </Button>
-        </div>
+        <EmptyState
+          icon={MessageSquare}
+          title="Nothing saved yet"
+          description="Keep text, keys and prompts you reuse here, one tap from the clipboard. Use Add saved text above."
+        />
       ) : (
-        <motion.div
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-          initial="hidden"
-          animate="show"
-          variants={{
-            hidden: { opacity: 0 },
-            // No per-card stagger (UI-RULES §12): 30 prompts used to take ~1.9 s to appear.
-            show: { opacity: 1, transition: { duration: 0.12 } }
-          }}
-        >
-          {filteredPrompts
-            .map((prompt) => (
-              <motion.div key={prompt.id} id={`prompt-${prompt.id}`} className="zen-card p-5 relative group flex flex-col"
-              >
-                <div className="mb-2 flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    {prompt.is_pinned && <Pin className="h-3.5 w-3.5 flex-shrink-0 fill-current text-primary" />}
-                    <h3 className="truncate text-base font-semibold text-foreground">{prompt.title}</h3>
-                  </div>
-                  {prompt.category && (
-                    <Badge variant="secondary" className="flex-shrink-0 whitespace-nowrap text-[12px]">
-                      {prompt.category}
-                    </Badge>
-                  )}
-                </div>
-                {(() => {
-                  // Keys and tokens are masked on the card; Show reveals them, Copy always copies the real text.
-                  const masked = maskSecretsInText(prompt.prompt_text);
-                  const hasSecret = masked !== prompt.prompt_text;
-                  const revealed = revealedPromptIds.has(prompt.id);
-                  return (
-                    <div className="mb-3 flex-1">
-                      <p className="overflow-hidden text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]" style={{ display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical' }}>
-                        {hasSecret && !revealed ? masked : prompt.prompt_text}
-                      </p>
-                      {hasSecret && (
-                        <button
-                          type="button"
-                          onClick={() => toggleRevealPrompt(prompt.id)}
-                          className="mt-1.5 inline-flex min-h-[32px] items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-pressed={revealed}
-                        >
-                          {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                          {revealed ? 'Hide' : 'Show'}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })()}
-                {prompt.tags && prompt.tags.length > 0 && (
-                  <div className="mb-3 flex flex-wrap gap-1">
-                    {prompt.tags.map(tag => (
-                      <TagBadge key={tag.id} tag={tag} size="sm" />
-                    ))}
-                  </div>
-                )}
-                <div className="mt-auto flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleCopyPrompt(prompt.prompt_text, prompt.id)}
-                    className="flex-1"
-                  >
-                    {copiedId === prompt.id ? (
-                      <><Check className="h-4 w-4 mr-1.5" /> Copied</>
-                    ) : (
-                      <><Copy className="h-4 w-4 mr-1.5" /> Copy</>
+        <div className="md:grid md:grid-cols-[13rem_1fr] md:items-start md:gap-6 lg:grid-cols-[15rem_1fr]">
+          {/* Folders: a rail from the iPad up. */}
+          <nav aria-label="Folders" className="hidden md:sticky md:top-4 md:block md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto">
+            <ul className="space-y-1">
+              {folders.map((f) => (
+                <li key={f.label}>
+                  <button
+                    type="button"
+                    onClick={() => { setSearchQuery(''); choose(f.key, !!f.fav); }}
+                    aria-current={isSelected(f) ? 'true' : undefined}
+                    className={cn(
+                      'flex h-10 w-full items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isSelected(f) ? 'bg-primary/10 font-semibold text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
                     )}
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    onClick={() => handleToggleFavorite(prompt)}
-                    className={prompt.is_favorited ? 'h-9 w-9 text-warning hover:text-warning' : 'h-9 w-9 text-muted-foreground'}
-                    title={prompt.is_favorited ? 'Unfavorite' : 'Favorite'}
-                    aria-label="Toggle favorite"
                   >
-                    <Star className={`h-4 w-4 ${prompt.is_favorited ? 'fill-current' : ''}`} />
+                    {f.fav ? <Star className="h-4 w-4 shrink-0" aria-hidden /> : <Folder className="h-4 w-4 shrink-0" aria-hidden />}
+                    <span className="min-w-0 flex-1 truncate">{f.label}</span>
+                    <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{f.count}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <section className="min-w-0" aria-label={folderTitle}>
+            {/* Folders: pills on a phone. */}
+            <div className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden" role="group" aria-label="Folders">
+              {folders.map((f) => (
+                <button key={f.label} type="button" aria-pressed={isSelected(f)} onClick={() => choose(f.key, !!f.fav)} className={filterPill(isSelected(f))}>
+                  {f.fav && <Star className={cn('h-3.5 w-3.5', favOnly && 'fill-current')} aria-hidden />}
+                  {f.label} <span className="tabular-nums text-muted-foreground">{f.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="mb-2 flex min-h-11 items-center gap-2">
+              <h2 className="min-w-0 truncate text-h2 font-heading text-foreground">{folderTitle}</h2>
+              <div className="flex-1" />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" aria-label={`Sort: ${sortLabel}`}>
+                    {sortLabel} <ChevronDown className="h-4 w-4" />
                   </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="icon-sm" variant="ghost" className="h-9 w-9 text-muted-foreground" aria-label="More actions">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => handleTogglePin(prompt)}>
-                        <Pin className={`h-4 w-4 mr-2 ${prompt.is_pinned ? 'fill-current' : ''}`} /> {prompt.is_pinned ? 'Unpin' : 'Pin'}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleEditPrompt(prompt)}>
-                        <Edit className="h-4 w-4 mr-2" /> Edit
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setMovePrompt(prompt)}>
-                        <Terminal className="h-4 w-4 mr-2" /> Move to Commands
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => setDeleteConfirm({ open: true, id: prompt.id })} className="text-destructive focus:text-destructive">
-                        <Trash2 className="h-4 w-4 mr-2" /> Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </motion.div>
-            ))}
-        </motion.div>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  {([['newest', 'Newest first'], ['oldest', 'Oldest first'], ['title', 'Title A–Z']] as const).map(([k, label]) => (
+                    <DropdownMenuItem key={k} onClick={() => setSortBy(k)}>
+                      <Check className={cn('h-4 w-4', sortBy !== k && 'invisible')} /> {label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {filteredPrompts.length === 0 ? (
+              <div className="rounded-md border border-border bg-card px-4 py-8 text-center">
+                <p className="text-sm text-muted-foreground">
+                  {searching ? `Nothing matches ${quoted(searchQuery)}.` : 'Nothing here matches these filters.'}
+                </p>
+                <Button variant="outline" className="mt-4" onClick={clearFilters}>Clear filters</Button>
+              </div>
+            ) : (
+              <ul className="overflow-hidden rounded-md border border-border bg-card">
+                {filteredPrompts.map((prompt) => (
+                  <ProjectItemRow
+                    key={prompt.id}
+                    id={`prompt-${prompt.id}`}
+                    kind="text"
+                    title={prompt.title}
+                    text={prompt.prompt_text}
+                    meta={activeFilter === 'All' || searching || favOnly ? prompt.category?.trim() || null : null}
+                    pinned={!!prompt.is_pinned}
+                    favorite={!!prompt.is_favorited}
+                    revealed={revealedPromptIds.has(prompt.id)}
+                    copied={copiedId === prompt.id}
+                    onCopy={() => handleCopyPrompt(prompt.prompt_text, prompt.id)}
+                    onToggleReveal={() => toggleRevealPrompt(prompt.id)}
+                    footer={prompt.tags && prompt.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {prompt.tags.map(tag => <TagBadge key={tag.id} tag={tag} size="sm" />)}
+                      </div>
+                    )}
+                    menu={
+                      <>
+                        <DropdownMenuItem onClick={() => handleToggleFavorite(prompt)}>
+                          <Star className={cn('h-4 w-4', prompt.is_favorited && 'fill-current text-warning')} />
+                          {prompt.is_favorited ? 'Remove from favorites' : 'Add to favorites'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleTogglePin(prompt)}>
+                          <Pin className={cn('h-4 w-4', prompt.is_pinned && 'fill-current')} /> {prompt.is_pinned ? 'Unpin' : 'Pin to top'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleEditPrompt(prompt)}>
+                          <Edit className="h-4 w-4" /> Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setMovePrompt(prompt)}>
+                          <Terminal className="h-4 w-4" /> Move to Commands
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => setDeleteConfirm({ open: true, id: prompt.id })} className="text-destructive focus:text-destructive">
+                          <Trash2 className="h-4 w-4" /> Delete
+                        </DropdownMenuItem>
+                      </>
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
       )}
 
       <ConfirmDialog
@@ -833,8 +791,8 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
             ))}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setVarFill(null)}>Cancel</Button>
-            <Button variant="gradient" onClick={handleCopyWithValues}>
+            <Button variant="ghost" onClick={() => setVarFill(null)}>Cancel</Button>
+            <Button onClick={handleCopyWithValues}>
               <Copy className="h-4 w-4 mr-1.5" /> Copy filled prompt
             </Button>
           </DialogFooter>
