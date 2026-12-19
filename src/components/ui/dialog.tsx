@@ -32,7 +32,8 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
  * - under sm, a bottom sheet: full width, rounded top, grab bar, room for the
  *   home indicator, sliding up from the bottom edge within thumb reach;
  * - from sm, top-anchored (8vh) instead of centred, so a dialog that grows as
- *   results arrive grows downward and its input never jumps.
+ *   results arrive grows downward and its input never jumps. It is at most
+ *   84vh tall (8vh free below too) and scrolls inside, so a footer stays on screen.
  * alert-dialog.tsx carries the same list: keep the two in step.
  */
 const dialogSurface = cn(
@@ -42,7 +43,7 @@ const dialogSurface = cn(
   "inset-x-0 bottom-0 w-full max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top))] rounded-b-none rounded-t-3xl px-4 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
   "data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
   // sm and up: top-anchored, centred horizontally (the -50% is kept through the animation).
-  "sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-[8vh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:max-h-[calc(92vh-env(safe-area-inset-bottom))] sm:-translate-x-1/2 sm:rounded-2xl sm:p-6",
+  "sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-[8vh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:max-h-[calc(84vh-env(safe-area-inset-bottom))] sm:-translate-x-1/2 sm:rounded-2xl sm:p-6",
   "sm:data-[state=open]:slide-in-from-left-1/2 sm:data-[state=closed]:slide-out-to-left-1/2 sm:data-[state=open]:slide-in-from-top-2 sm:data-[state=closed]:slide-out-to-top-2 sm:data-[state=open]:zoom-in-[0.98] sm:data-[state=closed]:zoom-out-[0.98]",
 );
 

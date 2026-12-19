@@ -41,7 +41,7 @@ const AlertDialogContent = React.forwardRef<
         "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
         "inset-x-0 bottom-0 w-full max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top))] rounded-b-none rounded-t-3xl px-4 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
         "data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
-        "sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-[8vh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:max-h-[calc(92vh-env(safe-area-inset-bottom))] sm:-translate-x-1/2 sm:rounded-2xl sm:p-6",
+        "sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-[8vh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:max-h-[calc(84vh-env(safe-area-inset-bottom))] sm:-translate-x-1/2 sm:rounded-2xl sm:p-6",
         "sm:data-[state=open]:slide-in-from-left-1/2 sm:data-[state=closed]:slide-out-to-left-1/2 sm:data-[state=open]:slide-in-from-top-2 sm:data-[state=closed]:slide-out-to-top-2 sm:data-[state=open]:zoom-in-[0.98] sm:data-[state=closed]:zoom-out-[0.98]",
         className
       )}
