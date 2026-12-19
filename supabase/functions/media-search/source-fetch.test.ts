@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createSourceFetch, SourceDown, SourceTimeout, BREAKER_OPEN_MS, retryAfterMs } from './source-fetch';
 
 // A fake upstream. `hang` never answers but honours the abort signal, like a
@@ -139,19 +139,30 @@ describe('sourceFetch: 429', () => {
 
 describe('sourceFetch: pacing', () => {
   it('a call abandoned while queued hands its slot back to the next one', async () => {
+    // Fake clock (sleeps and now() alike): the wall clock made this flaky on a busy machine, and CI
+    // runs it on every push. now is read through Date.now at call time, so the fake one is used.
+    vi.useFakeTimers();
     let calls = 0;
     const sf = createSourceFetch({
       fetch: () => { calls += 1; return Promise.resolve(new Response('{}', { status: 200 })); },
-      spacingMs: 80, log: () => {},
+      spacingMs: 80, log: () => {}, now: () => Date.now(),
     });
-    const t0 = Date.now();
-    await sf('anilist', 'a');           // now; the next slot is due 80 ms later
-    const c = new AbortController();
-    const queued = sf('anilist', 'b', { signal: c.signal });
-    c.abort(new Error('left'));
-    await expect(queued).rejects.toThrow('left');
-    await sf('anilist', 'c');           // takes the abandoned slot (≈80 ms), not the one after (160 ms)
-    expect(Date.now() - t0).toBeLessThan(140);
-    expect(calls).toBe(2);
+    try {
+      await sf('anilist', 'a');           // now; the next slot is due 80 ms later
+      const c = new AbortController();
+      const queued = sf('anilist', 'b', { signal: c.signal });
+      c.abort(new Error('left'));
+      await expect(queued).rejects.toThrow('left');
+      let done = false;
+      const next = sf('anilist', 'c').then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(79);
+      expect(done).toBe(false);           // the slot is still 80 ms out
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);            // took the abandoned slot (80 ms), not the one after (160 ms)
+      await next;
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
