@@ -36,6 +36,15 @@ export function useProfile() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // Every copy of this hook (Settings' name card, the Account section) follows a
+  // name or email change made anywhere, without a reload.
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'USER_UPDATED') refresh();
+    });
+    return () => subscription.unsubscribe();
+  }, [refresh]);
+
   return { profile, refresh, setProfile };
 }
 
