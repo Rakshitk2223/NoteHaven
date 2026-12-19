@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   File as FileIcon,
   FileText,
   FileArchive,
   Image as ImageIcon,
-  MoreVertical,
-  Eye,
+  MoreHorizontal,
   Download,
   Pencil,
   FolderInput,
@@ -19,10 +18,12 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StaggerItem } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 import {
+  cachedPreviewUrl,
   getPreviewUrl,
   getExtension,
   isImage,
@@ -34,13 +35,14 @@ import {
 interface VaultFileCardProps {
   file: VaultFile;
   view: "grid" | "list";
-  /** Whether this file is currently selected for a bulk action. */
+  /** Ticked for a bulk action. */
   selected?: boolean;
-  /** Keep the selection checkbox visible (select-mode on, or something selected). */
+  /** Open in the preview pane. */
+  active?: boolean;
+  /** Something is ticked: show every checkbox, and a tap ticks instead of opening. */
   selectionActive?: boolean;
-  /** Toggle this file's selection. When omitted, no checkbox is rendered. */
-  onToggleSelect?: () => void;
-  onPreview: () => void;
+  onToggleSelect: () => void;
+  onOpen: () => void;
   onDownload: () => void;
   onRename: () => void;
   onMove: () => void;
@@ -48,7 +50,7 @@ interface VaultFileCardProps {
   onDelete: () => void;
 }
 
-function pickIcon(file: VaultFile) {
+function pickFileIcon(file: VaultFile) {
   if (isImage(file)) return ImageIcon;
   if (isPdf(file)) return FileText;
   if (["zip", "rar", "7z", "tar", "gz"].includes(getExtension(file.name))) return FileArchive;
@@ -56,64 +58,97 @@ function pickIcon(file: VaultFile) {
   return FileIcon;
 }
 
+/**
+ * An image's picture, fetched only when the card comes near the screen: its
+ * signed URL is minted then (batched with its neighbours in lib/vault) and kept
+ * for the session, so a repeat visit paints at once.
+ */
+function useLazyImageUrl(file: VaultFile) {
+  const ref = useRef<HTMLDivElement>(null);
+  const image = isImage(file);
+  const [url, setUrl] = useState<string | null>(() => (image ? cachedPreviewUrl(file.storage_path) : null));
+
+  useEffect(() => {
+    if (!image || url) return;
+    const el = ref.current;
+    if (!el) return;
+    let active = true;
+    const load = () =>
+      getPreviewUrl(file.storage_path)
+        .then((u) => active && setUrl(u))
+        .catch(() => {});
+    if (typeof IntersectionObserver === "undefined") {
+      load();
+      return () => {
+        active = false;
+      };
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          load();
+        }
+      },
+      { rootMargin: "300px 0px" },
+    );
+    io.observe(el);
+    return () => {
+      active = false;
+      io.disconnect();
+    };
+  }, [file.storage_path, image, url]);
+
+  return { ref, url };
+}
+
 export function VaultFileCard({
   file,
   view,
   selected = false,
+  active = false,
   selectionActive = false,
   onToggleSelect,
-  onPreview,
+  onOpen,
   onDownload,
   onRename,
   onMove,
   onToggleStar,
   onDelete,
 }: VaultFileCardProps) {
-  const [thumb, setThumb] = useState<string | null>(null);
-  const Icon = pickIcon(file);
-  const showImage = isImage(file);
+  const { ref, url } = useLazyImageUrl(file);
+  const Icon = pickFileIcon(file);
+  const size = formatBytes(file.size_bytes);
 
-  // Lazily mint a signed URL for image thumbnails (only for images in view).
-  useEffect(() => {
-    if (!showImage) return;
-    let active = true;
-    getPreviewUrl(file.storage_path)
-      .then((u) => active && setThumb(u))
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [file.storage_path, showImage]);
-
-  const checkboxVisible = selected || selectionActive;
+  // A tap opens the file, or ticks it once a selection has started.
+  const onMain = selectionActive ? onToggleSelect : onOpen;
+  const mainLabel = selectionActive ? `${selected ? "Untick" : "Tick"} ${file.name}` : `Open ${file.name}`;
 
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          onClick={(e) => e.stopPropagation()}
-          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-          title="File options"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="relative z-10 shrink-0 text-muted-foreground"
+          aria-label={`More actions for ${file.name}`}
         >
-          <MoreVertical className="h-4 w-4" />
-        </button>
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuItem onClick={onPreview}>
-          <Eye className="h-4 w-4 mr-2" /> Preview
-        </DropdownMenuItem>
+      <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onDownload}>
           <Download className="h-4 w-4 mr-2" /> Download
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onToggleStar}>
+          <Star className={cn("h-4 w-4 mr-2", file.is_starred && "fill-current text-warning")} />
+          {file.is_starred ? "Remove star" : "Star"}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onRename}>
           <Pencil className="h-4 w-4 mr-2" /> Rename
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onMove}>
           <FolderInput className="h-4 w-4 mr-2" /> Move to…
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onToggleStar}>
-          <Star className={cn("h-4 w-4 mr-2", file.is_starred && "fill-current text-warning")} />
-          {file.is_starred ? "Remove star" : "Star"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
@@ -123,86 +158,92 @@ export function VaultFileCard({
     </DropdownMenu>
   );
 
+  // Hover-only on a mouse; always shown on touch and once anything is ticked.
+  // The label is the 44 px touch target around the 20 px box.
+  const checkbox = (extra?: string) => (
+    <label
+      className={cn(
+        "relative z-10 flex h-[32px] w-[32px] flex-shrink-0 cursor-pointer items-center justify-center rounded-md transition-opacity touch:h-[44px] touch:w-[44px]",
+        selected || selectionActive
+          ? "opacity-100"
+          : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+        extra,
+      )}
+    >
+      <Checkbox
+        checked={selected}
+        onCheckedChange={() => onToggleSelect()}
+        aria-label={`Select ${file.name}`}
+        className="h-5 w-5 bg-background/80"
+      />
+    </label>
+  );
+
+  const name = (
+    <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+      {file.is_starred && <Star className="h-3.5 w-3.5 flex-shrink-0 fill-current text-warning" aria-label="Starred" />}
+      <span className="truncate">{file.name}</span>
+    </span>
+  );
+
+  // The whole card is one button (UI-RULES §10); the checkbox and ⋯ sit above it.
+  const mainButton = (
+    <button
+      type="button"
+      onClick={onMain}
+      aria-label={mainLabel}
+      aria-pressed={selectionActive ? selected : undefined}
+      className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    />
+  );
+
+  const tone = selected || active ? "bg-primary/10 border-primary/40" : "";
+
   if (view === "list") {
     return (
-      <div
-        onClick={onPreview}
-        className={cn(
-          "group flex items-center gap-3 zen-card px-3 py-2.5 cursor-pointer",
-          selected && "ring-1 ring-primary"
-        )}
-      >
-        {onToggleSelect && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={cn(
-              "flex-shrink-0 transition-opacity",
-              checkboxVisible ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-            )}
-          >
-            <Checkbox checked={selected} onCheckedChange={() => onToggleSelect()} aria-label={`Select ${file.name}`} />
-          </div>
-        )}
-        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-secondary/60 overflow-hidden">
-          {showImage && thumb ? (
-            <img src={thumb} alt="" className="h-full w-full object-cover" />
+      <div className={cn("group zen-card flex min-h-[52px] items-center gap-3 px-3 py-1.5", tone)}>
+        {mainButton}
+        {checkbox("-ml-1.5")}
+        <div
+          ref={ref}
+          className="pointer-events-none relative flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary"
+        >
+          {url ? (
+            <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
           ) : (
             <Icon className="h-4 w-4 text-muted-foreground" />
           )}
         </div>
-        <div className="flex-1 min-w-0">
-          <p className="truncate text-sm font-medium text-foreground flex items-center gap-1.5">
-            {file.is_starred && <Star className="h-3 w-3 fill-current text-warning flex-shrink-0" />}
-            <span className="truncate">{file.name}</span>
-          </p>
-        </div>
-        <span className="text-xs text-muted-foreground flex-shrink-0">{formatBytes(file.size_bytes)}</span>
-        <div className="flex-shrink-0">{menu}</div>
+        <div className="pointer-events-none relative min-w-0 flex-1">{name}</div>
+        <span className="pointer-events-none relative hidden flex-shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">
+          {size}
+        </span>
+        {menu}
       </div>
     );
   }
 
   return (
     <StaggerItem>
-      <div
-        onClick={onPreview}
-        className={cn(
-          "group zen-card overflow-hidden cursor-pointer relative h-full flex flex-col",
-          selected && "ring-2 ring-primary ring-offset-1 ring-offset-background"
-        )}
-        title={file.name}
-      >
-        {/* Selection checkbox */}
-        {onToggleSelect && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={cn(
-              "absolute top-2 left-2 z-10 rounded-md bg-background/85 p-1 shadow-sm ring-1 ring-border/50 backdrop-blur-sm transition-opacity",
-              checkboxVisible ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-            )}
-          >
-            <Checkbox checked={selected} onCheckedChange={() => onToggleSelect()} aria-label={`Select ${file.name}`} />
-          </div>
-        )}
-
-        {/* Thumbnail / icon area */}
-        <div className="relative aspect-[4/3] bg-secondary/50 flex items-center justify-center overflow-hidden">
-          {showImage && thumb ? (
-            <img src={thumb} alt={file.name} className="h-full w-full object-cover" />
+      <div className={cn("group zen-card flex h-full flex-col overflow-hidden", tone)}>
+        {mainButton}
+        <div
+          ref={ref}
+          className="pointer-events-none relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-secondary"
+        >
+          {url ? (
+            <img src={url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
           ) : (
-            <Icon className="h-9 w-9 text-muted-foreground/70" />
+            <Icon className="h-8 w-8 text-muted-foreground" />
           )}
-          <div className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
-            {menu}
-          </div>
         </div>
-        {/* Meta */}
-        <div className="p-2.5">
-          <p className="truncate text-sm font-medium text-foreground flex items-center gap-1.5">
-            {file.is_starred && <Star className="h-3 w-3 fill-current text-warning flex-shrink-0" />}
-            <span className="truncate">{file.name}</span>
-          </p>
-          <p className="text-xs text-muted-foreground mt-0.5">{formatBytes(file.size_bytes)}</p>
+        {checkbox("absolute left-1 top-1")}
+        <div className="flex items-center gap-1 py-1.5 pl-3 pr-1">
+          <div className="pointer-events-none relative min-w-0 flex-1">
+            {name}
+            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{size}</p>
+          </div>
+          {menu}
         </div>
       </div>
     </StaggerItem>

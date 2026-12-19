@@ -9,17 +9,29 @@ import {
   Search,
   LayoutGrid,
   List,
-  HardDrive,
   Loader2,
   X,
   FolderInput,
   Trash2,
-  CheckSquare,
   Download,
+  MoreHorizontal,
+  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   Dialog,
   DialogContent,
@@ -62,7 +74,7 @@ import {
 } from "@/lib/vault";
 import { VaultFolderCard } from "@/components/vault/VaultFolderCard";
 import { VaultFileCard } from "@/components/vault/VaultFileCard";
-import { FilePreviewModal } from "@/components/vault/FilePreviewModal";
+import { FilePreviewModal, FilePreviewPane } from "@/components/vault/FilePreviewModal";
 import { MoveToFolderDialog } from "@/components/vault/MoveToFolderDialog";
 import { DuplicateResolveDialog } from "@/components/vault/DuplicateResolveDialog";
 import { quotedList } from '@/components/confirm-copy';
@@ -94,6 +106,8 @@ const Vault = () => {
     }
   });
   const [uploading, setUploading] = useState(false);
+  // What the upload strip shows: "Uploading 2 of 5" and the file on its way.
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number; name: string } | null>(null);
   const [conflicts, setConflicts] = useState<{ file: File; existing: VaultFile }[]>([]);
   const [conflictBusy, setConflictBusy] = useState(false);
   const batchStats = useRef({ added: 0, replaced: 0, skipped: 0, errors: [] as string[] });
@@ -102,10 +116,11 @@ const Vault = () => {
   const [dragOver, setDragOver] = useState(false);
   const [zippingId, setZippingId] = useState<number | null>(null);
   const [previewFile, setPreviewFile] = useState<VaultFile | null>(null);
+  // From the iPad up the open file sits beside the list; on a phone it's a dialog.
+  const wide = useMediaQuery("(min-width: 768px)");
 
-  // Multi-select
+  // Multi-select: ticking a checkbox starts it; while anything is ticked a tap ticks.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [selectMode, setSelectMode] = useState(false);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkDownloading, setBulkDownloading] = useState(false);
@@ -140,9 +155,12 @@ const Vault = () => {
   });
 
   const loadFailed = !!(foldersQuery.error || filesQuery.error);
+  // With nothing on screen the failure is an inline panel with Retry (below); a
+  // failed refresh over rows already shown is only a toast.
+  const hasRows = folders.length > 0 || files.length > 0;
   useEffect(() => {
-    if (loadFailed) toast({ title: "Error", description: "Failed to load your vault.", variant: "destructive" });
-  }, [loadFailed, toast]);
+    if (loadFailed && hasRows) toast({ title: "Couldn't refresh your vault", description: "Showing what was loaded before.", variant: "destructive" });
+  }, [loadFailed, hasRows, toast]);
 
   // After a save: refresh both lists in place (no skeletons; cached rows stay up).
   const load = async () => {
@@ -161,6 +179,7 @@ const Vault = () => {
   const navigateTo = (id: number | null) => {
     setCurrentFolderId(id);
     setSearch("");
+    setPreviewFile(null);
   };
 
   // ---- multi-select ----
@@ -177,10 +196,18 @@ const Vault = () => {
       return next;
     });
   const clearSelection = () => setSelectedIds(new Set());
-  const exitSelectMode = () => {
-    setSelectMode(false);
-    setSelectedIds(new Set());
-  };
+  const exitSelectMode = clearSelection;
+  const selectionActive = selectedIds.size > 0;
+
+  // Esc clears a selection first, then closes the open file.
+  useEffect(() => {
+    if (!selectionActive) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) setSelectedIds(new Set());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectionActive]);
 
   // ---- derived ----
   const usage = useMemo(() => files.reduce((s, f) => s + (f.size_bytes ?? 0), 0), [files]);
@@ -208,6 +235,11 @@ const Vault = () => {
     files.filter((f) => f.folder_id === folderId).length;
 
   const isEmpty = !loading && shownFolders.length === 0 && shownFiles.length === 0;
+  const folderNameOf = (id: number | null | undefined) =>
+    id == null ? "Vault" : folders.find((f) => f.id === id)?.name ?? "Vault";
+
+  // A file renamed, starred or deleted elsewhere stays current in the open preview.
+  const openFile = previewFile ? files.find((f) => f.id === previewFile.id) ?? previewFile : null;
 
   // ---- uploads ----
   const finishBatch = async () => {
@@ -247,7 +279,8 @@ const Vault = () => {
       // two identically-named rows in the same folder. De-duplicate within the
       // batch too, using the same "name (n)" scheme as conflict resolution.
       const takenInBatch = new Set(namesHere);
-      for (const f of clean) {
+      for (const [i, f] of clean.entries()) {
+        setUploadProgress({ done: i, total: clean.length, name: f.name });
         const name = uniqueName(f.name, takenInBatch);
         takenInBatch.add(name);
         namesUsedRef.current.add(name);
@@ -259,6 +292,7 @@ const Vault = () => {
         }
       }
       setUploading(false);
+      setUploadProgress(null);
     }
 
     if (conflicting.length) {
@@ -507,42 +541,113 @@ const Vault = () => {
     return new Set<number>();
   }, [moveState, folders]);
 
-  const gridCls = "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3";
+  // Tiles fill whatever width is left, so the grid reflows when the preview pane opens.
+  const gridCls = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]";
+  // Folder tiles are a row (icon, name, count): they need room for the name.
+  const folderGridCls = "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]";
+  const openUpload = () => fileInputRef.current?.click();
 
+  const uploadIcon = uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />;
+
+  // Desktop header (UI-RULES §5): secondary, then the one primary.
   const headerActions = (
     <>
-      <Button variant="outline" size="sm" onClick={openCreateFolder}>
+      <Button variant="outline" onClick={openCreateFolder}>
         <FolderPlus className="h-4 w-4 mr-2" /> New folder
       </Button>
-      <Button
-        size="sm"
-        onClick={() => fileInputRef.current?.click()}
-        disabled={uploading}
-      >
-        {uploading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
+      <Button onClick={openUpload} disabled={uploading}>
+        <span className="mr-2">{uploadIcon}</span>
         {uploading ? "Uploading…" : "Upload"}
       </Button>
     </>
   );
 
+  const viewItems = (
+    <DropdownMenuRadioGroup value={view} onValueChange={(v) => setViewPref(v as "grid" | "list")}>
+      <DropdownMenuRadioItem value="grid">
+        <LayoutGrid className="h-4 w-4 mr-2" /> Grid
+      </DropdownMenuRadioItem>
+      <DropdownMenuRadioItem value="list">
+        <List className="h-4 w-4 mr-2" /> List
+      </DropdownMenuRadioItem>
+    </DropdownMenuRadioGroup>
+  );
+
+  // Phone header: the primary as an icon, then ⋯ for the rest (never more than two).
+  const phoneActions = (
+    <>
+      <Button size="icon" onClick={openUpload} disabled={uploading} aria-label="Upload files">
+        {uploadIcon}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="More vault actions">
+            <MoreHorizontal className="h-5 w-5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem onClick={openCreateFolder}>
+            <FolderPlus className="h-4 w-4 mr-2" /> New folder
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">View</DropdownMenuLabel>
+          {viewItems}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+
+  const selectedCount = selectedIds.size;
+  const allShownSelected = shownFiles.length > 0 && shownFiles.every((f) => selectedIds.has(f.id));
+  const toggleAll = () =>
+    setSelectedIds(allShownSelected ? new Set() : new Set(shownFiles.map((f) => f.id)));
+
+  const fileProps = (file: VaultFile) => ({
+    file,
+    selected: selectedIds.has(file.id),
+    active: !selectionActive && wide && openFile?.id === file.id,
+    selectionActive,
+    onToggleSelect: () => toggleSelect(file.id),
+    onOpen: () => setPreviewFile(file),
+    onDownload: () => handleDownloadFile(file),
+    onRename: () => setRenameModal({ open: true, id: file.id, name: file.name }),
+    onMove: () => setMoveState({ kind: "file", id: file.id, name: file.name, location: file.folder_id ?? null }),
+    onToggleStar: () => handleToggleStar(file),
+    onDelete: () => setDeleteFileState({ open: true, file }),
+  });
+
+  const folderProps = (f: VaultFolder) => ({
+    folder: f,
+    itemCount: itemCountOf(f.id),
+    zipping: zippingId === f.id,
+    onOpen: () => navigateTo(f.id),
+    onRename: () => openEditFolder(f),
+    onMove: () => setMoveState({ kind: "folder", id: f.id, name: f.name, location: f.parent_id ?? null }),
+    onDelete: () => setDeleteFolderState({ open: true, id: f.id, name: f.name }),
+    onDownloadZip: () => handleDownloadZip(f),
+  });
+
+  const previewProps = {
+    file: openFile,
+    folderName: openFile ? folderNameOf(openFile.folder_id) : undefined,
+    onClose: () => setPreviewFile(null),
+    onDownload: handleDownloadFile,
+    onToggleStar: handleToggleStar,
+    onRename: (f: VaultFile) => setRenameModal({ open: true, id: f.id, name: f.name }),
+    onMove: (f: VaultFile) => setMoveState({ kind: "file" as const, id: f.id, name: f.name, location: f.folder_id ?? null }),
+    onDelete: (f: VaultFile) => setDeleteFileState({ open: true, file: f }),
+  };
+
+  const bulkBusy = bulkDownloading;
+
   return (
     <PageShell
       hideSearch
       title="Vault"
-      subtitle="Your private files — encrypted at rest, never shared"
+      subtitle="Private files, encrypted at rest and never shared"
       icon={FolderLock}
       actions={headerActions}
-      mobileActions={
-        // New folder used to exist only in the desktop header (audit F-X08).
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon-sm" onClick={openCreateFolder} aria-label="New folder">
-            <FolderPlus className="h-4 w-4" />
-          </Button>
-          <Button size="icon-sm" onClick={() => fileInputRef.current?.click()} disabled={uploading} aria-label="Upload files">
-            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          </Button>
-        </div>
-      }
+      mobileActions={phoneActions}
     >
       <input
         ref={fileInputRef}
@@ -555,26 +660,65 @@ const Vault = () => {
         }}
       />
 
-      {/* Toolbar: breadcrumb + search + view toggle */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
-        <nav className="flex items-center gap-1 text-sm min-w-0 overflow-x-auto">
+      {/* Toolbar: search first, the view switch on the right (in ⋯ on a phone). */}
+      <div className="mb-4 flex items-center gap-2">
+        <div className="relative min-w-0 flex-1 md:max-w-[28rem]">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search files and folders"
+            aria-label="Search files and folders"
+            className="pl-9 pr-10"
+          />
+          {search && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+        <Tabs value={view} onValueChange={(v) => setViewPref(v as "grid" | "list")} className="hidden md:ml-auto md:block">
+          <TabsList aria-label="View">
+            <TabsTrigger value="grid" aria-label="Grid view" className="px-2.5 touch:min-w-[44px]">
+              <LayoutGrid className="h-4 w-4" />
+            </TabsTrigger>
+            <TabsTrigger value="list" aria-label="List view" className="px-2.5 touch:min-w-[44px]">
+              <List className="h-4 w-4" />
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {/* Where you are: only inside a folder (at the top it would repeat the title). */}
+      {currentFolderId !== null && !searching && (
+        <nav aria-label="Folder path" className="-mx-1 -mt-1 mb-3 flex min-w-0 items-center gap-0.5 overflow-x-auto text-sm">
           <button
+            type="button"
             onClick={() => navigateTo(null)}
+            aria-current={currentFolderId === null ? "page" : undefined}
             className={cn(
-              "flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-secondary/70 transition-colors flex-shrink-0",
-              currentFolderId === null ? "text-foreground font-medium" : "text-muted-foreground"
+              "flex h-[36px] flex-shrink-0 items-center rounded-md px-2 transition-colors hover:bg-secondary touch:h-[44px]",
+              currentFolderId === null ? "font-medium text-foreground" : "text-muted-foreground"
             )}
           >
-            <HardDrive className="h-4 w-4" /> Vault
+            Vault
           </button>
           {breadcrumb.map((f) => (
-            <div key={f.id} className="flex items-center gap-1 min-w-0 flex-shrink-0">
-              <ChevronRight className="h-4 w-4 text-muted-foreground/50 flex-shrink-0" />
+            <div key={f.id} className="flex min-w-0 flex-shrink-0 items-center gap-0.5">
+              <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground" aria-hidden />
               <button
+                type="button"
                 onClick={() => navigateTo(f.id)}
+                aria-current={f.id === currentFolderId ? "page" : undefined}
                 className={cn(
-                  "px-2 py-1 rounded-md hover:bg-secondary/70 transition-colors truncate max-w-[12rem]",
-                  f.id === currentFolderId ? "text-foreground font-medium" : "text-muted-foreground"
+                  "h-[36px] max-w-[12rem] truncate rounded-md px-2 transition-colors hover:bg-secondary touch:h-[44px]",
+                  f.id === currentFolderId ? "font-medium text-foreground" : "text-muted-foreground"
                 )}
               >
                 {f.name}
@@ -582,255 +726,224 @@ const Vault = () => {
             </div>
           ))}
         </nav>
-
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search files…"
-              className="h-9 pl-8 pr-8 w-full sm:w-56"
-            />
-            {search && (
-              <button
-                onClick={() => setSearch("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-          <div className="flex items-center rounded-lg border border-border p-0.5">
-            <button
-              onClick={() => setViewPref("grid")}
-              className={cn(
-                "p-1.5 rounded-md transition-colors",
-                view === "grid" ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"
-              )}
-              title="Grid view"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setViewPref("list")}
-              className={cn(
-                "p-1.5 rounded-md transition-colors",
-                view === "list" ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground"
-              )}
-              title="List view"
-            >
-              <List className="h-4 w-4" />
-            </button>
-          </div>
-          <Button
-            variant={selectMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-            title="Select multiple files"
-          >
-            <CheckSquare className="h-4 w-4 mr-2" /> {selectMode ? "Done" : "Select"}
-          </Button>
-        </div>
-      </div>
-
-      {/* Storage meter */}
-      <div className="zen-card p-3 mb-4">
-        <div className="flex items-center justify-between text-xs mb-1.5">
-          <span className="text-muted-foreground">Storage used</span>
-          <span className="font-medium text-foreground">
-            {formatBytes(usage)} <span className="text-muted-foreground">of {formatBytes(STORAGE_LIMIT_BYTES)}</span>
-          </span>
-        </div>
-        <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-primary to-accent-2 transition-all"
-            style={{ width: `${Math.max(usagePct, usage > 0 ? 2 : 0)}%` }}
-          />
-        </div>
-      </div>
-
-      {searching && (
-        <p className="text-xs text-muted-foreground mb-3">
-          Showing matches across all folders for “{search.trim()}”.
-        </p>
       )}
 
-      {/* Selection action bar */}
-      {selectedIds.size > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 mb-4">
-          <div className="flex items-center gap-1">
-            <span className="text-sm font-medium text-foreground">{selectedIds.size} selected</span>
-            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set(shownFiles.map((f) => f.id)))}>
-              Select all ({shownFiles.length})
-            </Button>
-            <Button variant="ghost" size="sm" onClick={clearSelection}>
-              Clear
-            </Button>
+      {/* Upload strip: progress you can see without a toast. */}
+      {uploadProgress && (
+        <div role="status" aria-live="polite" className="mb-4 rounded-md border border-border bg-card px-3 py-2.5">
+          <div className="mb-1.5 flex items-center gap-2 text-sm">
+            <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin text-muted-foreground" aria-hidden />
+            <span className="flex-shrink-0 font-medium text-foreground">
+              Uploading {uploadProgress.done + 1} of {uploadProgress.total}
+            </span>
+            <span className="min-w-0 truncate text-muted-foreground">{uploadProgress.name}</span>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={doBulkDownload} disabled={bulkDownloading}>
-              {bulkDownloading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
-              {bulkDownloading ? "Preparing…" : "Download"}
+          <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-200"
+              style={{ width: `${Math.max(4, (uploadProgress.done / uploadProgress.total) * 100)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Selection bar, from the iPad up: above the list, stays in view. */}
+      {selectionActive && (
+        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] z-20 mb-4 hidden items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 shadow-sm md:flex lg:top-4">
+          <Button variant="ghost" size="icon-sm" onClick={clearSelection} aria-label="Clear selection">
+            <X className="h-4 w-4" />
+          </Button>
+          <span className="text-sm font-medium tabular-nums text-foreground">{selectedCount} selected</span>
+          <Button variant="ghost" size="sm" onClick={toggleAll}>
+            {allShownSelected ? "Select none" : `Select all ${shownFiles.length}`}
+          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={doBulkDownload} disabled={bulkBusy}>
+              {bulkBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Download className="h-4 w-4 mr-2" />}
+              {bulkBusy ? "Preparing…" : "Download"}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setBulkMoveOpen(true)}>
               <FolderInput className="h-4 w-4 mr-2" /> Move
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setBulkDeleteOpen(true)}
-              className="text-destructive hover:text-destructive"
-            >
+            <Button variant="outline" size="sm" onClick={() => setBulkDeleteOpen(true)} className="text-destructive hover:text-destructive">
               <Trash2 className="h-4 w-4 mr-2" /> Delete
             </Button>
           </div>
         </div>
       )}
 
-      {/* Droppable content region */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!dragOver) setDragOver(true);
-        }}
-        onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setDragOver(false);
-        }}
-        onDrop={onDrop}
-        className={cn(
-          "relative rounded-xl min-h-[40vh]",
-          dragOver && "ring-2 ring-primary ring-offset-2 ring-offset-background"
-        )}
-      >
-        {dragOver && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-primary/10 backdrop-blur-sm pointer-events-none">
-            <div className="flex flex-col items-center gap-2 text-primary">
-              <Upload className="h-8 w-8" />
-              <p className="font-medium">Drop files to upload here</p>
+      {/* List + (from the iPad up) the open file beside it. */}
+      <div className={cn("md:grid md:items-start md:gap-4", wide && openFile && "md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]")}>
+        {/* Droppable content region */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!dragOver) setDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setDragOver(false);
+          }}
+          onDrop={onDrop}
+          className={cn(
+            "relative min-h-[40vh] min-w-0 rounded-md",
+            dragOver && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+            selectionActive && "pb-24 md:pb-0"
+          )}
+        >
+          {dragOver && (
+            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-md bg-background/85">
+              <div className="flex flex-col items-center gap-2 text-primary">
+                <Upload className="h-6 w-6" />
+                <p className="font-medium">Drop to upload to {folderNameOf(currentFolderId)}</p>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {loading ? (
-          <div className={gridCls}>
-            {Array.from({ length: 10 }).map((_, i) => (
-              <Skeleton key={i} className="h-32 rounded-xl" />
-            ))}
-          </div>
-        ) : isEmpty ? (
-          searching ? (
-            <EmptyState icon={Search} title="No matches" description="No files or folders match your search." />
-          ) : (
+          {searching && !isEmpty && (
+            <p className="mb-3 text-sm text-muted-foreground">Matches in every folder</p>
+          )}
+
+          {loading ? (
+            <div className={gridCls}>
+              {Array.from({ length: 8 }).map((_, i) => (
+                <Skeleton key={i} className="h-40 rounded-md" />
+              ))}
+            </div>
+          ) : loadFailed && !hasRows ? (
             <EmptyState
-              icon={FolderLock}
-              title={currentFolderId === null ? "Your vault is empty" : "This folder is empty"}
-              description="Drop files here, or use Upload and New folder above."
+              icon={AlertCircle}
+              title="Couldn't load your vault"
+              description="Check your connection, then try again."
+              action={<Button variant="outline" onClick={() => void load()}>Retry</Button>}
             />
-          )
-        ) : (
-          <div key={`${currentFolderId}-${searching}`} className="space-y-6">
-            {shownFolders.length > 0 && (
-              <section>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2.5">
-                  Folders
-                </h2>
-                {view === "grid" ? (
-                  <Stagger className={gridCls}>
-                    {shownFolders.map((f) => (
-                      <VaultFolderCard
-                        key={f.id}
-                        folder={f}
-                        itemCount={itemCountOf(f.id)}
-                        view="grid"
-                        zipping={zippingId === f.id}
-                        onOpen={() => navigateTo(f.id)}
-                        onRename={() => openEditFolder(f)}
-                        onMove={() => setMoveState({ kind: "folder", id: f.id, name: f.name, location: f.parent_id ?? null })}
-                        onDelete={() => setDeleteFolderState({ open: true, id: f.id, name: f.name })}
-                        onDownloadZip={() => handleDownloadZip(f)}
-                      />
-                    ))}
-                  </Stagger>
-                ) : (
-                  <div className="space-y-1.5">
-                    {shownFolders.map((f) => (
-                      <VaultFolderCard
-                        key={f.id}
-                        folder={f}
-                        itemCount={itemCountOf(f.id)}
-                        view="list"
-                        zipping={zippingId === f.id}
-                        onOpen={() => navigateTo(f.id)}
-                        onRename={() => openEditFolder(f)}
-                        onMove={() => setMoveState({ kind: "folder", id: f.id, name: f.name, location: f.parent_id ?? null })}
-                        onDelete={() => setDeleteFolderState({ open: true, id: f.id, name: f.name })}
-                        onDownloadZip={() => handleDownloadZip(f)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
+          ) : isEmpty ? (
+            searching ? (
+              <EmptyState
+                icon={Search}
+                title="No files or folders match"
+                action={<Button variant="outline" onClick={() => setSearch("")}>Clear search</Button>}
+              />
+            ) : (
+              <EmptyState
+                icon={FolderLock}
+                title={currentFolderId === null ? "Your vault is empty" : "This folder is empty"}
+                description={wide ? "Drop files here, or use Upload above." : "Use the upload button at the top."}
+              />
+            )
+          ) : (
+            <div key={`${currentFolderId}-${searching}`} className="space-y-6">
+              {shownFolders.length > 0 && (
+                <section aria-labelledby="vault-folders-h">
+                  <h2 id="vault-folders-h" className="mb-2 text-label text-muted-foreground">
+                    Folders <span className="tabular-nums">{shownFolders.length}</span>
+                  </h2>
+                  {view === "grid" ? (
+                    <Stagger className={folderGridCls}>
+                      {shownFolders.map((f) => (
+                        <VaultFolderCard key={f.id} view="grid" {...folderProps(f)} />
+                      ))}
+                    </Stagger>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {shownFolders.map((f) => (
+                        <VaultFolderCard key={f.id} view="list" {...folderProps(f)} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
 
-            {shownFiles.length > 0 && (
-              <section>
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2.5">
-                  Files
-                </h2>
-                {view === "grid" ? (
-                  <Stagger className={gridCls}>
-                    {shownFiles.map((file) => (
-                      <VaultFileCard
-                        key={file.id}
-                        file={file}
-                        view="grid"
-                        selected={selectedIds.has(file.id)}
-                        selectionActive={selectMode || selectedIds.size > 0}
-                        onToggleSelect={() => toggleSelect(file.id)}
-                        onPreview={() => (selectMode ? toggleSelect(file.id) : setPreviewFile(file))}
-                        onDownload={() => handleDownloadFile(file)}
-                        onRename={() => setRenameModal({ open: true, id: file.id, name: file.name })}
-                        onMove={() => setMoveState({ kind: "file", id: file.id, name: file.name, location: file.folder_id ?? null })}
-                        onToggleStar={() => handleToggleStar(file)}
-                        onDelete={() => setDeleteFileState({ open: true, file })}
-                      />
-                    ))}
-                  </Stagger>
-                ) : (
-                  <div className="space-y-1.5">
-                    {shownFiles.map((file) => (
-                      <VaultFileCard
-                        key={file.id}
-                        file={file}
-                        view="list"
-                        selected={selectedIds.has(file.id)}
-                        selectionActive={selectMode || selectedIds.size > 0}
-                        onToggleSelect={() => toggleSelect(file.id)}
-                        onPreview={() => (selectMode ? toggleSelect(file.id) : setPreviewFile(file))}
-                        onDownload={() => handleDownloadFile(file)}
-                        onRename={() => setRenameModal({ open: true, id: file.id, name: file.name })}
-                        onMove={() => setMoveState({ kind: "file", id: file.id, name: file.name, location: file.folder_id ?? null })}
-                        onToggleStar={() => handleToggleStar(file)}
-                        onDelete={() => setDeleteFileState({ open: true, file })}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-          </div>
-        )}
+              {shownFiles.length > 0 && (
+                <section aria-labelledby="vault-files-h">
+                  <h2 id="vault-files-h" className="mb-2 text-label text-muted-foreground">
+                    Files <span className="tabular-nums">{shownFiles.length}</span>
+                  </h2>
+                  {view === "grid" ? (
+                    <Stagger className={gridCls}>
+                      {shownFiles.map((file) => (
+                        <VaultFileCard key={file.id} view="grid" {...fileProps(file)} />
+                      ))}
+                    </Stagger>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {shownFiles.map((file) => (
+                        <VaultFileCard key={file.id} view="list" {...fileProps(file)} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Storage: one slim line under the list. */}
+          {!loading && hasRows && (
+            <div className="mt-8 flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                {formatBytes(usage)} of {formatBytes(STORAGE_LIMIT_BYTES)} used
+              </span>
+              <div
+                className="h-1 w-24 overflow-hidden rounded-full bg-secondary"
+                role="meter"
+                aria-label="Storage used"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(usagePct)}
+              >
+                <div
+                  className={cn("h-full rounded-full", usagePct >= 90 ? "bg-warning" : "bg-accent-2")}
+                  style={{ width: `${Math.max(usagePct, usage > 0 ? 2 : 0)}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {wide && <FilePreviewPane {...previewProps} />}
       </div>
 
-      {/* Preview */}
-      <FilePreviewModal
-        file={previewFile}
-        onOpenChange={(o) => !o && setPreviewFile(null)}
-        onDownload={handleDownloadFile}
-        onToggleStar={handleToggleStar}
-        onDelete={(f) => setDeleteFileState({ open: true, file: f })}
-      />
+      {/* Selection bar on a phone: fixed at the bottom, under the thumb. */}
+      {selectionActive && (
+        <div
+          role="toolbar"
+          aria-label={`${selectedCount} selected`}
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+        >
+          <div className="flex items-center gap-1 px-2 py-1.5">
+            <Button variant="ghost" size="icon" onClick={clearSelection} aria-label="Clear selection">
+              <X className="h-5 w-5" />
+            </Button>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium tabular-nums text-foreground">{selectedCount} selected</p>
+              <button type="button" onClick={toggleAll} className="text-xs font-medium text-primary">
+                {allShownSelected ? "Select none" : `Select all ${shownFiles.length}`}
+              </button>
+            </div>
+            {[
+              { label: bulkBusy ? "Preparing" : "Download", icon: bulkBusy ? Loader2 : Download, spin: bulkBusy, onClick: doBulkDownload, disabled: bulkBusy, danger: false },
+              { label: "Move", icon: FolderInput, spin: false, onClick: () => setBulkMoveOpen(true), disabled: false, danger: false },
+              { label: "Delete", icon: Trash2, spin: false, onClick: () => setBulkDeleteOpen(true), disabled: false, danger: true },
+            ].map(({ label, icon: Icon, spin, onClick, disabled, danger }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                disabled={disabled}
+                className={cn(
+                  "flex h-[52px] w-[64px] flex-col items-center justify-center gap-0.5 rounded-md text-xs font-medium transition-colors active:bg-secondary disabled:opacity-50",
+                  danger ? "text-destructive" : "text-foreground"
+                )}
+              >
+                <Icon className={cn("h-5 w-5", spin && "animate-spin")} aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Preview on a phone */}
+      {!wide && <FilePreviewModal {...previewProps} />}
 
       {/* Move */}
       <MoveToFolderDialog
@@ -884,19 +997,20 @@ const Vault = () => {
                     key={c.value}
                     type="button"
                     onClick={() => setFolderModal((s) => ({ ...s, color: c.value }))}
+                    aria-label={c.name}
+                    aria-pressed={folderModal.color === c.value}
                     className={cn(
-                      "h-6 w-6 rounded-md border-2 transition-transform hover:scale-110",
+                      "h-8 w-8 rounded-md border-2 touch:h-11 touch:w-11",
                       folderModal.color === c.value ? "border-foreground" : "border-transparent"
                     )}
                     style={{ backgroundColor: c.value }}
-                    title={c.name}
                   />
                 ))}
               </div>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setFolderModal((s) => ({ ...s, open: false }))}>
+            <Button variant="ghost" onClick={() => setFolderModal((s) => ({ ...s, open: false }))}>
               Cancel
             </Button>
             <Button onClick={saveFolder}>{folderModal.mode === "create" ? "Create" : "Save"}</Button>
@@ -926,7 +1040,7 @@ const Vault = () => {
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setRenameModal({ open: false, id: null, name: "" })}>
+            <Button variant="ghost" onClick={() => setRenameModal({ open: false, id: null, name: "" })}>
               Cancel
             </Button>
             <Button onClick={saveRename}>Save</Button>

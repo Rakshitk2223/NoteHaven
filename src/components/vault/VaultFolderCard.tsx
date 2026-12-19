@@ -1,4 +1,4 @@
-import { Folder, MoreVertical, Download, Pencil, FolderInput, Trash2, Loader2 } from "lucide-react";
+import { Folder, MoreHorizontal, Download, Pencil, FolderInput, Trash2, Loader2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -6,8 +6,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { StaggerItem } from "@/components/ui/motion";
-import { cn } from "@/lib/utils";
 import type { VaultFolder } from "@/lib/vault";
 
 interface VaultFolderCardProps {
@@ -33,25 +33,28 @@ export function VaultFolderCard({
   onDelete,
   onDownloadZip,
 }: VaultFolderCardProps) {
-  const tint = folder.color || "#6366F1";
+  // His own folder colour (stored per folder), used as a tint only.
+  const tint = folder.color || "hsl(var(--primary))";
+  const count = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
 
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          onClick={(e) => e.stopPropagation()}
-          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-          title="Folder options"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="relative z-10 shrink-0 text-muted-foreground"
+          aria-label={`More actions for ${folder.name}`}
         >
-          {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreVertical className="h-4 w-4" />}
-        </button>
+          {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
+        </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onDownloadZip} disabled={zipping}>
           <Download className="h-4 w-4 mr-2" /> Download as ZIP
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onRename}>
-          <Pencil className="h-4 w-4 mr-2" /> Rename / recolor
+          <Pencil className="h-4 w-4 mr-2" /> Rename or recolour
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onMove}>
           <FolderInput className="h-4 w-4 mr-2" /> Move to…
@@ -64,47 +67,51 @@ export function VaultFolderCard({
     </DropdownMenu>
   );
 
+  // The whole card is one button (UI-RULES §10); ⋯ sits above it.
+  const mainButton = (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open folder ${folder.name}, ${count}`}
+      className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    />
+  );
+
+  const icon = (
+    <div
+      className="pointer-events-none relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md"
+      style={{ backgroundColor: `color-mix(in srgb, ${tint} 14%, transparent)`, color: tint }}
+    >
+      <Folder className="h-4 w-4" />
+    </div>
+  );
+
+  const text = (
+    <div className="pointer-events-none relative min-w-0 flex-1">
+      <p className="truncate text-sm font-medium text-foreground">{folder.name}</p>
+      <p className="text-xs tabular-nums text-muted-foreground">{count}</p>
+    </div>
+  );
+
   if (view === "list") {
     return (
-      <div
-        onClick={onOpen}
-        className="group flex items-center gap-3 zen-card px-3 py-2.5 cursor-pointer"
-      >
-        <div
-          className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg"
-          style={{ backgroundColor: `${tint}22`, color: tint }}
-        >
-          <Folder className="h-4 w-4" />
-        </div>
-        <span className="flex-1 min-w-0 truncate font-medium text-foreground">{folder.name}</span>
-        <span className="text-xs text-muted-foreground flex-shrink-0">
-          {itemCount} {itemCount === 1 ? "item" : "items"}
-        </span>
-        <div className="flex-shrink-0">{menu}</div>
+      <div className="zen-card flex min-h-[52px] items-center gap-3 px-3 py-1.5">
+        {mainButton}
+        {icon}
+        {text}
+        {menu}
       </div>
     );
   }
 
+  // A folder is a compact row-tile in the grid too: it has no picture to show.
   return (
     <StaggerItem>
-      <div
-        onClick={onOpen}
-        className="zen-card p-4 cursor-pointer relative h-full flex flex-col"
-        title={folder.name}
-      >
-        <div className="flex items-start justify-between mb-3">
-          <div
-            className="flex h-11 w-11 items-center justify-center rounded-xl"
-            style={{ backgroundColor: `${tint}22`, color: tint }}
-          >
-            <Folder className="h-5 w-5" />
-          </div>
-          {menu}
-        </div>
-        <p className="font-medium text-foreground truncate">{folder.name}</p>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          {itemCount} {itemCount === 1 ? "item" : "items"}
-        </p>
+      <div className="zen-card flex h-full items-center gap-3 py-2 pl-3 pr-1">
+        {mainButton}
+        {icon}
+        {text}
+        {menu}
       </div>
     </StaggerItem>
   );
