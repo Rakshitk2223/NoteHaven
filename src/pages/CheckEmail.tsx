@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { AuthCard } from "@/components/AuthCard";
 import { supabase } from "@/integrations/supabase/client";
 
 const CheckEmail = () => {
@@ -33,20 +35,23 @@ const CheckEmail = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="max-w-md w-full mx-auto p-6 sm:p-8 rounded-lg shadow-lg bg-card text-center">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4">Check Your Email</h1>
-        <p className="mb-6 text-muted-foreground">
-          We've sent a confirmation link to the email address you provided.<br />
-          Please check your inbox (and spam folder) to complete your registration.
-        </p>
-        <Button onClick={handleResend} disabled={resending} className="mb-2 w-full">
-          {resending ? "Resending..." : "Resend Email"}
-        </Button>
-        {resent && <div className="text-success text-sm mb-2">Confirmation email resent!</div>}
-        {error && <div className="text-destructive text-sm mb-2">{error}</div>}
+    <AuthCard
+      title="Check your email"
+      description="We sent a confirmation link to the address you signed up with. Open it to finish, and check spam if it isn't there."
+      footer={
+        <Link to="/login" className="inline-flex items-center font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline touch:min-h-[44px]">
+          Back to sign in
+        </Link>
+      }
+    >
+      <Button variant="outline" onClick={handleResend} disabled={resending} className="w-full">
+        {resending ? "Sending…" : "Send the link again"}
+      </Button>
+      <div aria-live="polite" className="mt-3 text-sm empty:hidden">
+        {resent && <p className="text-success">Sent. Check your inbox.</p>}
+        {error && <p className="text-destructive">{error}</p>}
       </div>
-    </div>
+    </AuthCard>
   );
 };
 

@@ -1,47 +1,12 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AuthCard } from "@/components/AuthCard";
 import { useAuth } from "@/hooks/useAuth";
 import { getCachedPrefs } from "@/lib/preferences";
-
-// Floating background shapes component
-const FloatingShapes = () => {
-  return (
-    <div className="fixed inset-0 overflow-hidden pointer-events-none">
-      {[...Array(6)].map((_, i) => (
-        <motion.div
-          key={i}
-          className="absolute rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-xl opacity-30 dark:opacity-40"
-          style={{
-            background: i % 2 === 0
-              ? 'linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary) / 0.4) 100%)'
-              : 'linear-gradient(135deg, hsl(var(--accent-2)) 0%, hsl(var(--accent-2) / 0.4) 100%)',
-            width: `${200 + i * 50}px`,
-            height: `${200 + i * 50}px`,
-          }}
-          animate={{
-            x: [0, 100, 0],
-            y: [0, -50, 0],
-            scale: [1, 1.2, 1],
-          }}
-          transition={{
-            duration: 15 + i * 3,
-            repeat: Infinity,
-            ease: "easeInOut",
-            delay: i * 2,
-          }}
-          initial={{
-            x: `${20 + i * 15}%`,
-            y: `${30 + i * 10}%`,
-          }}
-        />
-      ))}
-    </div>
-  );
-};
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -69,156 +34,49 @@ const Login = () => {
   }, [user, navigate]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20 flex items-center justify-center p-4 relative">
-      <FloatingShapes />
-      
-      <motion.div 
-        className="relative z-10 w-full max-w-md"
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-      >
-        {/* Glassmorphism Card */}
-        <div className="glass rounded-2xl overflow-hidden">
-          {/* Top gradient bar */}
-          <div className="h-1.5 bg-gradient-brand" />
-          
-          <div className="p-8 sm:p-10">
-            {/* Logo and Title Section */}
-            <motion.div 
-              className="text-center mb-10"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-            >
-              {/* Animated Icon */}
-              <motion.div 
-                className="mb-6 flex justify-center"
-                whileHover={{ scale: 1.05, rotate: 5 }}
-                transition={{ type: "spring", stiffness: 300 }}
-              >
-                <img src="/icon-512.png" alt="NoteHaven" className="w-20 h-20 rounded-2xl object-cover shadow-glow-md" />
-              </motion.div>
-
-              {/* Title */}
-              <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight mb-3">
-                <span className="gradient-text">NoteHaven</span>
-              </h1>
-
-              <p className="text-muted-foreground text-base sm:text-lg max-w-xs mx-auto leading-relaxed">
-                Your digital sanctuary for thoughts, ideas, and inspiration
-              </p>
-            </motion.div>
-
-            {/* Form */}
-            <motion.form 
-              onSubmit={handleSubmit} 
-              className="space-y-5"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.5, delay: 0.4 }}
-            >
-              <div className="space-y-2">
-                <Label 
-                  htmlFor="email" 
-                  className="text-sm font-medium text-foreground/90"
-                >
-                  Email
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="h-12 pl-4 bg-background/50 border-border/60 focus:border-primary focus:ring-primary/20 transition-all duration-200"
-                    placeholder="name@example.com"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label 
-                  htmlFor="password" 
-                  className="text-sm font-medium text-foreground/90"
-                >
-                  Password
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-12 pl-4 bg-background/50 border-border/60 focus:border-primary focus:ring-primary/20 transition-all duration-200"
-                    placeholder="Enter your password"
-                  />
-                </div>
-                <div className="text-right">
-                  <Link
-                    to="/reset-password"
-                    className="text-sm text-muted-foreground hover:text-primary transition-colors underline-offset-4 hover:underline"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-              </div>
-
-              <motion.div
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.99 }}
-              >
-                <Button
-                  type="submit"
-                  variant="gradient"
-                  className="w-full h-12 text-base font-semibold"
-                  size="lg"
-                  disabled={loading || !email || !password}
-                >
-                  {loading ? (
-                    <motion.div 
-                      className="flex items-center gap-2"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                    >
-                      <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                        <circle 
-                          className="opacity-25" 
-                          cx="12" cy="12" r="10" 
-                          stroke="currentColor" 
-                          strokeWidth="4"
-                          fill="none"
-                        />
-                        <path 
-                          className="opacity-75" 
-                          fill="currentColor" 
-                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                        />
-                      </svg>
-                      Signing in...
-                    </motion.div>
-                  ) : (
-                    "Sign In"
-                  )}
-                </Button>
-              </motion.div>
-            </motion.form>
-
-            {/* No sign-up link or "New here?" divider: new sign-ups are off (2026-12-01). */}
-          </div>
+    // No sign-up link or "New here?" divider: new sign-ups are off (2026-12-01).
+    <AuthCard title="Sign in to NoteHaven" documentTitle="Sign in">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoFocus
+          />
         </div>
-        
-        {/* Footer text */}
-        <motion.p 
-          className="text-center text-sm text-muted-foreground/60 mt-6"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.8 }}
-        >
-          Secure, private, and always yours
-        </motion.p>
-      </motion.div>
-    </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <Label htmlFor="password">Password</Label>
+            <Link
+              to="/reset-password"
+              className="inline-flex items-center text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline touch:min-h-[44px]"
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+
+        <Button type="submit" className="w-full" disabled={loading || !email || !password}>
+          {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {loading ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+    </AuthCard>
   );
 };
 
