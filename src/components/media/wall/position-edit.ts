@@ -25,7 +25,7 @@ export function positionFormOf(mode: PositionMode, at: Pos): PositionForm {
 
 export const POSITION_MAX = 100_000;
 const INT = /^\d+$/;
-const DECIMAL = /^\d+(\.\d{1,2})?$/; // chapters can be 12.5
+const DECIMAL = /^\d+(\.\d{1,2})?$/; // he may type 12.5; it's stored as 12 (the column is INTEGER, as the import floors)
 
 export type PositionParse = { ok: true; patch: Partial<ProgressPosition> } | { ok: false; error: string };
 
@@ -35,7 +35,7 @@ export function parsePosition(f: PositionForm): PositionParse {
     const c = f.chapter.trim();
     if (!c) return { ok: false, error: 'Type the chapter you’re on.' };
     if (!DECIMAL.test(c) || Number(c) > POSITION_MAX) return { ok: false, error: 'A chapter is a number, like 42 or 42.5.' };
-    return { ok: true, patch: { current_chapter: Number(c) } };
+    return { ok: true, patch: { current_chapter: Math.floor(Number(c)) } };
   }
   const s = f.season.trim();
   const e = f.episode.trim();

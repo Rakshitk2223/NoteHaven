@@ -17,8 +17,8 @@ describe('typing where he is', () => {
     expect(parsePosition({ mode: 'episode', season: '3', episode: '', chapter: '' })).toEqual({ ok: true, patch: { current_season: 3, current_episode: 0 } });
   });
 
-  it('chapters take a half chapter; never clamped to a source total', () => {
-    expect(parsePosition({ mode: 'chapter', chapter: '42.5', season: '', episode: '' })).toEqual({ ok: true, patch: { current_chapter: 42.5 } });
+  it('a half chapter saves as the whole one (INTEGER column, like the import); never clamped to a source total', () => {
+    expect(parsePosition({ mode: 'chapter', chapter: '42.5', season: '', episode: '' })).toEqual({ ok: true, patch: { current_chapter: 42 } });
     expect(parsePosition({ mode: 'chapter', chapter: '1500', season: '', episode: '' })).toEqual({ ok: true, patch: { current_chapter: 1500 } });
   });
 
