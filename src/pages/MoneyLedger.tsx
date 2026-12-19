@@ -553,7 +553,6 @@ const MoneyLedger = () => {
                 icon={Wallet}
                 title={`Nothing in ${getMonthName(selectedMonth)} ${selectedYear}`}
                 description="Add what came in or went out, and money in hand keeps up."
-                action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden /> Add entry</Button>}
               />
             )
           ) : (

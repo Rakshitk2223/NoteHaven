@@ -1,25 +1,31 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useId } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Plus, Trash2, Pin, Pencil, ListTodo } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { ChevronDown, ListTodo, MoreHorizontal, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
 import { PageShell } from "@/components/PageShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/components/ui/use-toast";
 import { ToastAction } from "@/components/ui/toast";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { dateToYMD, parseYMD, formatDateForDisplay } from "@/lib/date-utils";
+import { dateToYMD, parseYMD } from "@/lib/date-utils";
+import { cn } from "@/lib/utils";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { TagBadge } from "@/components/TagBadge";
 import { TagFilter } from "@/components/TagFilter";
-import { fetchUserTags, fetchTaskTags, setTaskTags, createTag, type Tag } from "@/lib/tags";
-import { quoted } from '@/components/confirm-copy';
+import { fetchUserTags, setTaskTags, createTag, type Tag } from "@/lib/tags";
+import { useListQuery, optimistic } from "@/hooks/use-list-query";
+import { dueCaption, daysBetween, groupOpenTasks, type TaskGroupKey } from "@/lib/task-groups";
 
 interface Task {
   id: number;
@@ -32,117 +38,88 @@ interface Task {
   tags?: Tag[];
 }
 
-/**
- * Whole days from today to a `YYYY-MM-DD` due date, in local time.
- * Negative = overdue, 0 = today.
- */
-function daysUntilDue(due: string): number {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((parseYMD(due.slice(0, 10)).getTime() - today.getTime()) / 86_400_000);
+const TASKS_KEY = ['tasks', 'list'] as const;
+
+// Tags come embedded in the same request (one round trip, audit P-01).
+async function loadTasks(): Promise<Task[]> {
+  const { data, error } = await supabase
+    .from('tasks')
+    .select('*, task_tags(tags(*))')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data || []).map(({ task_tags, ...task }) => ({
+    ...(task as unknown as Task),
+    is_completed: !!task.is_completed,
+    tags: ((task_tags ?? []) as unknown as { tags: Tag | null }[])
+      .map((tt) => tt.tags)
+      .filter((t): t is Tag => !!t),
+  }));
 }
 
-/** Due today is not overdue — it used to render in the same alarming red. */
-function dueDateClass(due: string): string {
-  const d = daysUntilDue(due);
-  if (d < 0) return 'text-xs font-medium text-destructive';
-  if (d === 0) return 'text-xs font-medium text-warning';
-  return 'text-xs font-medium text-muted-foreground';
+/** Persist placeholder tags (negative ids) and return the saved set. */
+async function saveTags(tags: Tag[]): Promise<Tag[]> {
+  const saved: Tag[] = [];
+  for (const tag of tags) saved.push(tag.id < 0 ? await createTag(tag.name, tag.color) : tag);
+  return saved;
 }
 
-function dueDateLabel(due: string): string {
-  const d = daysUntilDue(due);
-  if (d === 0) return 'Due today';
-  if (d === 1) return 'Due tomorrow';
-  if (d === -1) return 'Overdue by 1 day';
-  if (d < 0) return `Overdue by ${Math.abs(d)} days`;
-  return `Due ${formatDateForDisplay(due)}`;
-}
+const formatDay = (ymd: string) => {
+  const d = parseYMD(ymd);
+  return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+};
+
+// Groups that already say when; the row caption would only repeat it.
+const GROUP_SAYS_WHEN: TaskGroupKey[] = ['today', 'tomorrow'];
 
 const Tasks = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const qc = useQueryClient();
   const { toast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const addingRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  const [newTaskText, setNewTaskText] = useState("");
-  const [newTaskDue, setNewTaskDue] = useState<string>("");
-  const [newTaskDueObj, setNewTaskDueObj] = useState<Date | undefined>(undefined);
+  const ids = useId();
+
+  // The list lives in the query cache: a repeat visit paints at once and refreshes behind it.
+  const tasksQuery = useListQuery<Task>(TASKS_KEY, loadTasks);
+  const tasks = tasksQuery.data;
+  const setTasks = tasksQuery.setData;
+  const loading = tasksQuery.isPending;
+
+  const [newText, setNewText] = useState("");
+  const [newDue, setNewDue] = useState<Date | undefined>(undefined);
+  const [newTags, setNewTags] = useState<Tag[]>([]);
+
   const [editTask, setEditTask] = useState<Task | null>(null);
   const [editText, setEditText] = useState("");
-  const [editDue, setEditDue] = useState("");
-  const [editDueObj, setEditDueObj] = useState<Date | undefined>(undefined);
-  const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
-  
-  // Tags state
+  const [editDue, setEditDue] = useState<Date | undefined>(undefined);
+  const [editTags, setEditTags] = useState<Tag[]>([]);
+
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [newTaskTags, setNewTaskTags] = useState<Tag[]>([]);
-  const [editTaskTags, setEditTaskTags] = useState<Tag[]>([]);
-
-  // Load tags when editing a task.
-  //
-  // This used to hold an AbortController whose signal was never passed to
-  // anything — fetchTaskTags() takes no signal, so nothing was ever aborted and
-  // the AbortError branch was unreachable (audit DEAD-04). A per-effect
-  // `cancelled` flag does the actual job: ignore a late response once the
-  // selected task has changed or the component unmounted.
-  useEffect(() => {
-    if (!editTask?.id) {
-      setEditTaskTags([]);
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const tags = await fetchTaskTags(editTask.id);
-        if (!cancelled) setEditTaskTags(tags);
-      } catch (err) {
-        if (!cancelled) console.error('Failed to load task tags:', err);
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [editTask]);
-
-  // Fetch tasks on component mount
-  useEffect(() => {
-    fetchTasks();
-    fetchTags();
-  }, []);
+  const [showDone, setShowDone] = useState(false);
 
   const fetchTags = async () => {
     try {
-      const tags = await fetchUserTags();
-      setAvailableTags(tags);
+      setAvailableTags(await fetchUserTags());
     } catch (err) {
       console.error('Failed to fetch tags:', err);
     }
   };
+  useEffect(() => { fetchTags(); }, []);
 
-  // Scroll to and flash the task named by ?task=ID, once per link. The timers
-  // used to be left dangling on unmount, and the highlight re-fired on every
-  // subsequent state change because `tasks` is in the dependency list.
-  // ?new=1 (command palette "New Task") focuses the inline add field — Tasks
-  // creates from that form, not a dialog, so focusing it IS the new-task action.
-  const newTaskInputRef = useRef<HTMLInputElement>(null);
+  // ?new=1 (⌘K "New task") focuses the capture field.
+  const newInputRef = useRef<HTMLInputElement>(null);
   const consumedNewParamRef = useRef(false);
   useEffect(() => {
-    // Deferred until the fetch settles: the field is disabled while loading and
-    // a disabled input silently refuses focus.
-    if (loading) return;
     if (new URLSearchParams(location.search).get('new') !== '1') return;
     if (consumedNewParamRef.current) return;
     consumedNewParamRef.current = true;
     navigate(location.pathname, { replace: true });
-    newTaskInputRef.current?.focus();
-    newTaskInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    newInputRef.current?.focus();
+    newInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search, loading]);
+  }, [location.search]);
 
+  // ?task=ID scrolls to and flashes that task, once per link.
   const highlightedTaskRef = useRef<string | null>(null);
   useEffect(() => {
     const taskIdParam = new URLSearchParams(location.search).get('task');
@@ -151,6 +128,7 @@ const Tasks = () => {
     const idNum = Number(taskIdParam);
     if (!Number.isFinite(idNum)) return;
     highlightedTaskRef.current = taskIdParam;
+    if (tasks.find((t) => t.id === idNum)?.is_completed) setShowDone(true);
 
     let clearTimer: ReturnType<typeof setTimeout> | undefined;
     const scrollTimer = setTimeout(() => {
@@ -160,571 +138,360 @@ const Tasks = () => {
       el.classList.add('ring-2', 'ring-primary');
       clearTimer = setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1500);
     }, 200);
-
     return () => {
       clearTimeout(scrollTimer);
       if (clearTimer) clearTimeout(clearTimer);
     };
   }, [location.search, tasks]);
 
-  // quiet: refresh after an add without turning the list into skeletons (and
-  // without disabling the input, which threw focus away between tasks).
-  const fetchTasks = async ({ quiet = false }: { quiet?: boolean } = {}) => {
-    try {
-      if (!quiet) setLoading(true);
-      setError(null);
-      
-      // Tags come embedded in the same request. This used to be a second, sequential
-      // round trip (`task_tags … .in('task_id', <every id>)`), which also grew the URL
-      // with every task and silently dropped tags when it failed (audit P-01).
-      const { data, error } = await supabase
-        .from('tasks')
-        .select('*, task_tags(tags(*))')
-        .order('is_pinned', { ascending: false })
-        .order('created_at', { ascending: false });
+  const failed = (what: string) => toast({ title: `Couldn’t ${what}`, description: 'Nothing changed. Try again.', variant: 'destructive' });
 
-      if (error) {
-        throw error;
-      }
-
-      const loaded: Task[] = (data || []).map(({ task_tags, ...task }) => ({
-        ...task,
-        tags: ((task_tags ?? []) as unknown as { tags: Tag | null }[])
-          .map((tt) => tt.tags)
-          .filter((t): t is Tag => !!t),
-      }));
-
-      setTasks(loaded);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch tasks');
-    } finally {
-      setLoading(false);
-    }
+  // Insert a task row and attach its tags; returns the saved row.
+  const insertTask = async (fields: Pick<Task, 'task_text' | 'due_date' | 'is_pinned' | 'is_completed'> & { created_at?: string }, tags: Tag[]) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) throw new Error('Not signed in');
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert([{ ...fields, due_date: fields.due_date || null, user_id: session.user.id }])
+      .select()
+      .single();
+    if (error) throw error;
+    const saved = await saveTags(tags);
+    if (saved.length) await setTaskTags(data.id, saved.map((t) => t.id));
+    return { ...(data as unknown as Task), is_completed: !!data.is_completed, tags: saved };
   };
 
-  const handleAddTask = async (e: React.FormEvent) => {
+  // Add: the row appears at once (a temporary negative id) and the field is ready
+  // for the next task; a failure takes the row back and returns the text.
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!newTaskText.trim() || addingRef.current) return;
-    addingRef.current = true;
-
+    const text = newText.trim();
+    if (!text) return;
+    const due = newDue ? dateToYMD(newDue) : null;
+    const tags = newTags;
+    const tempId = -Date.now();
+    setTasks((rows) => [{
+      id: tempId, user_id: '', task_text: text, is_completed: false, is_pinned: false,
+      created_at: new Date().toISOString(), due_date: due, tags,
+    }, ...rows]);
+    setNewText(''); setNewDue(undefined); setNewTags([]);
+    newInputRef.current?.focus();
     try {
-      // Get the current authenticated user
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      
-      if (!user) {
-        throw new Error('User not authenticated');
-      }
-
-      const { data: newTask, error } = await supabase
-        .from('tasks')
-        .insert([{ task_text: newTaskText.trim(), user_id: user.id, due_date: newTaskDue || null }])
-        .select()
-        .single();
-
-      if (error) {
-        throw error;
-      }
-
-      // Save tags for the new task
-      if (newTaskTags.length > 0 && newTask) {
-        const tagsToSave: Tag[] = [];
-        for (const tag of newTaskTags) {
-          if (tag.id < 0) {
-            const created = await createTag(tag.name, tag.color);
-            tagsToSave.push(created);
-          } else {
-            tagsToSave.push(tag);
-          }
-        }
-        await setTaskTags(newTask.id, tagsToSave.map(t => t.id));
-      }
-
-      setNewTaskText("");
-      setNewTaskDue("");
-      setNewTaskDueObj(undefined);
-      setNewTaskTags([]);
-      fetchTasks({ quiet: true });
-      fetchTags(); // Refresh available tags
-      toast({ title: 'Task added' });
-    } catch (err) {
-      toast({ title: 'Error', description: 'Failed to add task. Please try again.', variant: 'destructive' });
-    } finally {
-      addingRef.current = false;
+      const row = await insertTask({ task_text: text, due_date: due, is_pinned: false, is_completed: false }, tags);
+      setTasks((rows) => rows.map((r) => (r.id === tempId ? row : r)));
+      if (tags.some((t) => t.id < 0)) fetchTags();
+    } catch {
+      setTasks((rows) => rows.filter((r) => r.id !== tempId));
+      setNewText((cur) => cur || text);
+      failed('add the task');
     }
   };
 
-  // The box flips on tap; the write follows, and a failure flips it back.
-  // Completing offers Undo, so a mis-tap on the phone costs one more tap.
-  const handleToggleTask = async (taskId: number, currentStatus: boolean, { undo = false } = {}) => {
-    const next = !currentStatus;
-    const setCompleted = (value: boolean) =>
-      setTasks(prev => prev.map(task => task.id === taskId ? { ...task, is_completed: value } : task));
-    setCompleted(next);
-    try {
-      const { error } = await supabase
-        .from('tasks')
-        .update({ is_completed: next })
-        .eq('id', taskId);
+  const patchRemote = async (id: number, fields: Partial<Pick<Task, 'is_completed' | 'is_pinned' | 'task_text' | 'due_date'>>) => {
+    const { error } = await supabase.from('tasks').update(fields).eq('id', id);
+    if (error) throw error;
+  };
 
-      if (error) {
-        throw error;
-      }
+  // Ticking flips at once; completing offers Undo, so a mis-tap costs one more tap.
+  const handleToggle = async (task: Task, { undo = false } = {}) => {
+    const next = !task.is_completed;
+    try {
+      await optimistic<Task>(qc, TASKS_KEY,
+        (rows) => rows.map((t) => (t.id === task.id ? { ...t, is_completed: next } : t)),
+        () => patchRemote(task.id, { is_completed: next }));
       if (next && !undo) {
         toast({
           title: 'Task done',
           action: (
-            <ToastAction altText="Undo" onClick={() => void handleToggleTask(taskId, true, { undo: true })}>
+            <ToastAction altText="Undo" onClick={() => void handleToggle({ ...task, is_completed: true }, { undo: true })}>
               Undo
             </ToastAction>
           ),
         });
       }
-    } catch (err) {
-      setCompleted(currentStatus);
-      toast({ title: 'Error', description: 'Failed to update task. Please try again.', variant: 'destructive' });
+    } catch {
+      failed('update the task');
     }
   };
 
   const handleTogglePin = async (task: Task) => {
+    const next = !task.is_pinned;
     try {
-      const { error } = await supabase
-        .from('tasks')
-        .update({ is_pinned: !task.is_pinned })
-        .eq('id', task.id);
-
-      if (error) throw error;
-
-      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, is_pinned: !task.is_pinned } : t));
-    } catch (err) {
-      toast({ title: 'Error', description: 'Failed to update pin status.', variant: 'destructive' });
+      await optimistic<Task>(qc, TASKS_KEY,
+        (rows) => rows.map((t) => (t.id === task.id ? { ...t, is_pinned: next } : t)),
+        () => patchRemote(task.id, { is_pinned: next }));
+    } catch {
+      failed(next ? 'pin the task' : 'unpin the task');
     }
   };
 
-  const handleDeleteTask = async () => {
-    const taskId = deleteConfirm.id;
-    if (!taskId) return;
-
+  // Delete goes at once; Undo puts it back (a new row with the same text, date, pin and tags).
+  const restoreTask = async (task: Task) => {
+    setTasks((rows) => [task, ...rows]);
     try {
-      const { error } = await supabase
-        .from('tasks')
-        .delete()
-        .eq('id', taskId);
-
-      if (error) {
-        throw error;
-      }
-
-      // Remove the task from the local state immediately
-      setTasks(prev => prev.filter(task => task.id !== taskId));
-      toast({ title: 'Deleted', description: 'Task deleted successfully' });
-    } catch (err) {
-      toast({ title: 'Error', description: 'Failed to delete task', variant: 'destructive' });
-    } finally {
-      setDeleteConfirm({ open: false, id: null });
+      const row = await insertTask({
+        task_text: task.task_text, due_date: task.due_date ?? null, is_pinned: !!task.is_pinned,
+        is_completed: task.is_completed, created_at: task.created_at,
+      }, task.tags ?? []);
+      setTasks((rows) => rows.map((r) => (r.id === task.id ? row : r)));
+    } catch {
+      setTasks((rows) => rows.filter((r) => r.id !== task.id));
+      failed('restore the task');
     }
   };
 
-  // Open the edit dialog seeded from the task.
-  //
-  // The DatePicker is driven by `editDueObj`, which the old inline handlers
-  // never set — so an existing due date showed as "No due date", and whatever
-  // date you last picked leaked into the next task you opened.
+  const handleDelete = async (task: Task) => {
+    try {
+      await optimistic<Task>(qc, TASKS_KEY,
+        (rows) => rows.filter((t) => t.id !== task.id),
+        async () => {
+          const { error } = await supabase.from('tasks').delete().eq('id', task.id);
+          if (error) throw error;
+        });
+      toast({
+        title: 'Task deleted',
+        action: <ToastAction altText="Undo delete" onClick={() => void restoreTask(task)}>Undo</ToastAction>,
+      });
+    } catch {
+      failed('delete the task');
+    }
+  };
+
   const openEdit = (task: Task) => {
     setEditTask(task);
     setEditText(task.task_text);
-    setEditDue(task.due_date || '');
-    setEditDueObj(task.due_date ? parseYMD(task.due_date.slice(0, 10)) : undefined);
+    setEditTags(task.tags ?? []); // the list query embeds them: no second fetch
+    setEditDue(task.due_date ? parseYMD(task.due_date.slice(0, 10)) : undefined);
+  };
+  const closeEdit = () => setEditTask(null);
+
+  // Save closes the dialog at once and patches the row; a failure puts it back.
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const task = editTask;
+    const text = editText.trim();
+    if (!task || !text) return;
+    const due = editDue ? dateToYMD(editDue) : null;
+    const tags = editTags;
+    closeEdit();
+    try {
+      let saved: Tag[] = tags;
+      await optimistic<Task>(qc, TASKS_KEY,
+        (rows) => rows.map((t) => (t.id === task.id ? { ...t, task_text: text, due_date: due, tags } : t)),
+        async () => {
+          await patchRemote(task.id, { task_text: text, due_date: due });
+          saved = await saveTags(tags);
+          await setTaskTags(task.id, saved.map((t) => t.id));
+        });
+      if (tags.some((t) => t.id < 0)) {
+        setTasks((rows) => rows.map((t) => (t.id === task.id ? { ...t, tags: saved } : t)));
+        fetchTags();
+      }
+    } catch {
+      failed('save the task');
+    }
   };
 
-  const closeEdit = () => {
-    setEditTask(null);
-    setEditTaskTags([]);
-    setEditDue('');
-    setEditDueObj(undefined);
+  const matchesTags = (task: Task) => {
+    if (selectedTags.length === 0) return true;
+    const names = task.tags?.map((t) => t.name) || [];
+    return selectedTags.every((tag) => names.includes(tag));
   };
+  const todayYMD = dateToYMD(new Date());
+  const open = tasks.filter((t) => !t.is_completed && matchesTags(t));
+  const done = tasks.filter((t) => t.is_completed && matchesTags(t));
+  const groups = groupOpenTasks(open, todayYMD);
+  const openTotal = tasks.filter((t) => !t.is_completed).length;
 
-  // Filter tasks by selected tags
-  const filterTasksByTags = (taskList: Task[]) => {
-    if (selectedTags.length === 0) return taskList;
-    return taskList.filter(task => {
-      const taskTagNames = task.tags?.map(t => t.name) || [];
-      return selectedTags.every(tag => taskTagNames.includes(tag));
-    });
+  const renderRow = (task: Task, group: TaskGroupKey | 'done') => {
+    const pending = task.id < 0;
+    const isDone = group === 'done';
+    const dueDays = task.due_date ? daysBetween(todayYMD, task.due_date) : null;
+    const showDue = !!task.due_date && !isDone && !GROUP_SAYS_WHEN.includes(group as TaskGroupKey);
+    return (
+      <li key={task.id} id={`task-${task.id}`} className="flex items-start gap-1 pr-2 transition-colors hover:bg-secondary/60 md:pr-4">
+        {/* The box is 20 px to see and 44 px to hit (px, not rem: the root font can be 14 px). */}
+        <label className="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center md:ml-2">
+          <Checkbox
+            checked={task.is_completed}
+            disabled={pending}
+            onCheckedChange={() => handleToggle(task)}
+            className="h-[20px] w-[20px] rounded-sm"
+            aria-label={isDone ? `Mark “${task.task_text}” not done` : `Mark “${task.task_text}” done`}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => openEdit(task)}
+          disabled={pending}
+          className="min-h-[44px] min-w-0 flex-1 rounded-sm py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className={cn('block break-words text-sm', isDone ? 'text-muted-foreground line-through' : 'text-foreground')}>
+            {task.task_text}
+          </span>
+          {(showDue || (task.tags && task.tags.length > 0)) && (
+            <span className="mt-1 flex flex-wrap items-center gap-2">
+              {showDue && (
+                <span className={cn('text-caption',
+                  dueDays === null || dueDays > 0 ? 'text-muted-foreground'
+                    : dueDays < 0 ? 'text-destructive' : 'text-warning')}>
+                  {dueCaption(task.due_date!, todayYMD, formatDay)}
+                </span>
+              )}
+              {task.tags?.map((tag) => <TagBadge key={tag.id} tag={tag} size="sm" />)}
+            </span>
+          )}
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="mt-1 shrink-0 md:mt-2" disabled={pending} aria-label={`More actions for ${task.task_text}`}>
+              <MoreHorizontal className="h-4 w-4" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {!isDone && (
+              <DropdownMenuItem onSelect={() => handleTogglePin(task)}>
+                {task.is_pinned ? <PinOff className="h-4 w-4" aria-hidden /> : <Pin className="h-4 w-4" aria-hidden />}
+                {task.is_pinned ? 'Unpin' : 'Pin to top'}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => openEdit(task)}><Pencil className="h-4 w-4" aria-hidden /> Edit</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => handleDelete(task)} className="text-destructive focus:text-destructive">
+              <Trash2 className="h-4 w-4" aria-hidden /> Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </li>
+    );
   };
-
-  // To do: pinned first, then by due date (overdue at the top, the Launcher's
-  // "due today" right after), then undated tasks newest first (server order).
-  const byDue = (a: Task, b: Task) => {
-    const ad = a.due_date?.slice(0, 10) ?? '';
-    const bd = b.due_date?.slice(0, 10) ?? '';
-    if (ad && bd) return ad.localeCompare(bd);
-    return ad ? -1 : bd ? 1 : 0;
-  };
-  const todoTasks = filterTasksByTags(tasks.filter(task => !task.is_completed))
-    .sort((a, b) => ((b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0)) || byDue(a, b));
-  const completedTasks = filterTasksByTags(tasks.filter(task => task.is_completed)).sort((a,b) => (b.is_pinned?1:0) - (a.is_pinned?1:0));
 
   return (
-    <PageShell title="Tasks" icon={ListTodo} subtitle={`${todoTasks.length} to do · ${completedTasks.length} done`} maxWidth="5xl">
-            {error && (
-              <div className="mb-4 p-4 bg-destructive/10 border border-destructive/20 rounded-lg text-destructive">
-                {error}
-              </div>
-            )}
-
-            {/* Tag Filter */}
-            {availableTags.length > 0 && (
-              <div className="mb-4">
-                <TagFilter
-                  availableTags={availableTags}
-                  selectedTags={selectedTags}
-                  onChange={setSelectedTags}
-                />
-              </div>
-            )}
-
-            {/* Add Task Form */}
-            <div className="mb-8">
-              <form onSubmit={handleAddTask} className="space-y-3">
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <Input
-                    ref={newTaskInputRef}
-                    value={newTaskText}
-                    onChange={(e) => setNewTaskText(e.target.value)}
-                    placeholder="Add a new task..."
-                    className="flex-1"
-                    disabled={loading}
-                  />
-                  <div className="w-full sm:w-48">
-                    <DatePicker
-                      date={newTaskDueObj}
-                      setDate={(d) => { setNewTaskDueObj(d); setNewTaskDue(d ? dateToYMD(d) : ''); }}
-                      placeholder="Due date"
-                      showClear={true}
-                    />
-                  </div>
-                  <Button type="submit" disabled={!newTaskText.trim() || loading} className="w-full sm:w-auto whitespace-nowrap">
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add Task
-                  </Button>
-                </div>
-                {/* Tags */}
-                <div className="mt-2">
-                  <CompactTagSelector
-                    selectedTags={newTaskTags}
-                    onChange={setNewTaskTags}
-                    availableTags={availableTags}
-                    maxTags={3}
-                  />
-                </div>
-              </form>
+    <PageShell
+      title="Tasks"
+      icon={ListTodo}
+      subtitle={loading ? undefined : openTotal === 0 ? 'Nothing to do' : `${openTotal} to do`}
+      maxWidth="5xl"
+    >
+      <div className="space-y-6">
+        {/* Capture: type, Enter. The date and tags are there when he wants them. */}
+        <form
+          onSubmit={handleAdd}
+          className="rounded-md border border-border bg-card p-2 focus-within:ring-2 focus-within:ring-ring"
+        >
+          <div className="flex items-center gap-2">
+            <Plus className="ml-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <Input
+              ref={newInputRef}
+              value={newText}
+              onChange={(e) => setNewText(e.target.value)}
+              placeholder="Add a task"
+              aria-label="New task"
+              enterKeyHint="done"
+              className="h-11 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+            <div className="w-40">
+              <DatePicker date={newDue} setDate={setNewDue} placeholder="Due date" showClear />
             </div>
+            <CompactTagSelector selectedTags={newTags} onChange={setNewTags} availableTags={availableTags} maxTags={3} />
+            <Button type="submit" size="sm" className="ml-auto" disabled={!newText.trim()}>Add task</Button>
+          </div>
+        </form>
 
-            {loading ? (
-              <div className="zen-card p-6 space-y-3">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="p-4 border rounded-md">
-                    <div className="flex items-center gap-3">
-                      <Skeleton className="h-5 w-5 rounded-sm" />
-                      <Skeleton className="h-4 w-2/3" />
-                    </div>
-                  </div>
-                ))}
+        {availableTags.length > 0 && (
+          <TagFilter availableTags={availableTags} selectedTags={selectedTags} onChange={setSelectedTags} />
+        )}
+
+        {loading ? (
+          <div className="space-y-2 rounded-md border border-border bg-card p-4" aria-busy="true" aria-label="Loading tasks">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 py-2">
+                <Skeleton className="h-5 w-5 rounded-sm" />
+                <Skeleton className="h-4 w-2/3" />
               </div>
-            ) : tasks.length === 0 ? (
-              <div className="zen-card p-4 sm:p-8">
-                <EmptyState
-                  icon={ListTodo}
-                  title="No tasks yet"
-                  description="Add your first task using the field above to get started."
-                />
-              </div>
-            ) : todoTasks.length === 0 && completedTasks.length === 0 ? (
-              <div className="zen-card p-4 sm:p-8">
-                <EmptyState
-                  icon={ListTodo}
-                  title="No tasks match these tags"
-                  description="No task carries every tag you've selected. Clear a tag to widen the search."
-                  action={
-                    <Button variant="secondary" onClick={() => setSelectedTags([])}>
-                      Clear tag filter
-                    </Button>
-                  }
-                />
-              </div>
-            ) : (
-              <div className="space-y-8">
-                {/* To-Do Section */}
-                <div>
-                  <h2 className="text-xl font-semibold text-foreground mb-4">
-                    To-Do ({todoTasks.length})
+            ))}
+          </div>
+        ) : tasksQuery.isError && tasks.length === 0 ? (
+          <div className="flex flex-col items-start gap-3 rounded-md border border-border bg-card p-4 md:p-6">
+            <p className="text-sm text-foreground">Tasks didn’t load.</p>
+            <Button variant="outline" onClick={() => tasksQuery.refetch()}>Retry</Button>
+          </div>
+        ) : tasks.length === 0 ? (
+          <div className="rounded-md border border-border bg-card">
+            <EmptyState icon={ListTodo} title="Nothing to do" description="Type a task above and press Enter." />
+          </div>
+        ) : open.length === 0 && done.length === 0 ? (
+          <div className="rounded-md border border-border bg-card">
+            <EmptyState
+              icon={ListTodo}
+              title="No tasks with these tags"
+              description="No task carries every tag you picked."
+              action={<Button variant="outline" onClick={() => setSelectedTags([])}>Clear tags</Button>}
+            />
+          </div>
+        ) : (
+          <>
+            <section aria-label="To do" className="overflow-hidden rounded-md border border-border bg-card">
+              {groups.length === 0 ? (
+                <p className="px-4 py-6 text-sm text-muted-foreground md:px-6">All done. Nice.</p>
+              ) : groups.map((g) => (
+                <div key={g.key}>
+                  <h2 className={cn('flex items-baseline gap-2 bg-secondary/40 px-4 py-2 text-caption md:px-6',
+                    g.key === 'overdue' ? 'text-destructive' : 'text-muted-foreground')}>
+                    {g.label}<span className="tabular-nums text-muted-foreground">{g.tasks.length}</span>
                   </h2>
-                  {todoTasks.length === 0 ? (
-                    <div className="zen-card p-6 text-center">
-                      <p className="text-muted-foreground">No tasks to do. Great job!</p>
-                    </div>
-                  ) : (
-                    <motion.div
-                      className="space-y-2"
-                      initial="hidden"
-                      animate="show"
-                      variants={{ 
-                        hidden: { opacity: 0 }, 
-                        show: { 
-                          opacity: 1, 
-                          transition: { 
-                            staggerChildren: 0.04,
-                            delayChildren: 0.08
-                          } 
-                        } 
-                      }}
-                    >
-                      {todoTasks.map((task) => (
-                        <motion.div
-                          key={task.id}
-                          id={`task-${task.id}`}
-                          className="zen-card p-3 sm:p-4 flex items-start gap-2 sm:gap-3 zen-shadow hover:zen-shadow-lg transition-all duration-200 ease-out group"
-                          variants={{ 
-                            hidden: { opacity: 0, x: -12, scale: 0.97 }, 
-                            show: { 
-                              opacity: 1, 
-                              x: 0, 
-                              scale: 1,
-                              transition: {
-                                duration: 0.3,
-                                ease: [0.4, 0, 0.2, 1]
-                              }
-                            } 
-                          }}
-                          whileHover={{ scale: 1.005, transition: { duration: 0.15 } }}
-                        >
-                          <Checkbox
-                            checked={task.is_completed}
-                            onCheckedChange={() => handleToggleTask(task.id, task.is_completed)}
-                            className="flex-shrink-0 mt-0.5 touch-manipulation"
-                          />
-                          <div className="flex-1 text-foreground flex flex-col gap-1 min-w-0">
-                            <span className="flex items-center gap-2 break-words">
-                              {task.is_pinned && <Pin className="h-3 w-3 text-foreground flex-shrink-0" />}
-                              <span className="break-words">{task.task_text}</span>
-                            </span>
-                            {task.due_date && (
-                              <span className={dueDateClass(task.due_date)}>
-                                {dueDateLabel(task.due_date)}
-                              </span>
-                            )}
-                            {/* Tags (show on hover) */}
-                            {task.tags && task.tags.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
-                                {task.tags.map(tag => (
-                                  <TagBadge key={tag.id} tag={tag} size="sm" />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-0.5 sm:gap-1 flex-shrink-0">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleTogglePin(task)}
-                              className={"h-8 w-8 p-0 text-muted-foreground hover:text-foreground touch-manipulation" + (task.is_pinned ? ' text-foreground' : '')}
-                              title={task.is_pinned ? 'Unpin' : 'Pin'}
-                            >
-                              <Pin className={`h-4 w-4 ${task.is_pinned ? 'fill-current' : ''}`} />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openEdit(task)}
-                              className="h-8 w-8 p-0 touch-manipulation"
-                              title="Edit"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setDeleteConfirm({ open: true, id: task.id })}
-                              className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10 touch-manipulation"
-                              title="Delete"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </motion.div>
-                      ))}
-                    </motion.div>
-                  )}
+                  <ul className="divide-y divide-border">{g.tasks.map((t) => renderRow(t, g.key))}</ul>
                 </div>
+              ))}
+            </section>
 
-                {/* Completed Section */}
-                {completedTasks.length > 0 && (
-                  <div>
-                    <h2 className="text-xl font-semibold text-foreground mb-4">
-                      Completed ({completedTasks.length})
-                    </h2>
-                    <motion.div
-                      className="space-y-2"
-                      initial="hidden"
-                      animate="show"
-                      variants={{ 
-                        hidden: { opacity: 0 }, 
-                        show: { 
-                          opacity: 1, 
-                          transition: { 
-                            staggerChildren: 0.04,
-                            delayChildren: 0.08
-                          } 
-                        } 
-                      }}
-                    >
-                      {completedTasks.map((task) => (
-                        <motion.div
-                          key={task.id}
-                          id={`task-${task.id}`}
-                          className="zen-card p-4 flex items-center gap-3 zen-shadow hover:zen-shadow-lg transition-all duration-200 ease-out opacity-75 group"
-                          variants={{ 
-                            hidden: { opacity: 0, x: -12, scale: 0.97 }, 
-                            show: { 
-                              opacity: 0.75, 
-                              x: 0, 
-                              scale: 1,
-                              transition: {
-                                duration: 0.3,
-                                ease: [0.4, 0, 0.2, 1]
-                              }
-                            } 
-                          }}
-                          whileHover={{ scale: 1.005, transition: { duration: 0.15 } }}
-                        >
-                          <Checkbox
-                            checked={task.is_completed}
-                            onCheckedChange={() => handleToggleTask(task.id, task.is_completed)}
-                            className="flex-shrink-0"
-                          />
-                          <div className="flex-1 text-foreground line-through text-muted-foreground flex flex-col gap-1">
-                            <span className="flex items-center gap-2">
-                              {task.is_pinned && <Pin className="h-3 w-3" />}
-                              {task.task_text}
-                            </span>
-                            {task.due_date && (
-                              <span className="text-xs">Due {formatDateForDisplay(task.due_date)}</span>
-                            )}
-                            {/* Tags (show on hover) */}
-                            {task.tags && task.tags.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
-                                {task.tags.map(tag => (
-                                  <TagBadge key={tag.id} tag={tag} size="sm" />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleTogglePin(task)}
-                            className={"text-muted-foreground hover:text-foreground" + (task.is_pinned ? ' text-foreground' : '')}
-                          >
-                            <Pin className={`h-4 w-4 ${task.is_pinned ? 'fill-current' : ''}`} />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => openEdit(task)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setDeleteConfirm({ open: true, id: task.id })}
-                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </motion.div>
-                      ))}
-                    </motion.div>
-                  </div>
-                )}
-              </div>
+            {done.length > 0 && (
+              <section aria-labelledby={`${ids}-done`} className="overflow-hidden rounded-md border border-border bg-card">
+                <h2 id={`${ids}-done`}>
+                  <button
+                    type="button"
+                    onClick={() => setShowDone((v) => !v)}
+                    aria-expanded={showDone}
+                    className="flex min-h-[44px] w-full items-center gap-2 px-4 text-left text-sm font-medium text-foreground transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-6"
+                  >
+                    Done <span className="tabular-nums text-muted-foreground">{done.length}</span>
+                    <ChevronDown className={cn('ml-auto h-4 w-4 text-muted-foreground transition-transform', showDone && 'rotate-180')} aria-hidden />
+                  </button>
+                </h2>
+                {showDone && <ul className="divide-y divide-border border-t border-border">{done.map((t) => renderRow(t, 'done'))}</ul>}
+              </section>
             )}
+          </>
+        )}
+      </div>
+
       <Dialog open={!!editTask} onOpenChange={(o) => { if (!o) closeEdit(); }}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Task</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Task Text</label>
-              <Input value={editText} onChange={e => setEditText(e.target.value)} />
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <DialogHeader><DialogTitle>Edit task</DialogTitle></DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-text`}>Task</Label>
+              <Input id={`${ids}-text`} value={editText} onChange={(e) => setEditText(e.target.value)} autoFocus />
             </div>
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Due Date</label>
-              <DatePicker
-                date={editDueObj}
-                setDate={(d) => { setEditDueObj(d); setEditDue(d ? dateToYMD(d) : ''); }}
-                placeholder="No due date"
-                showClear={true}
-              />
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-due`}>Due date <span className="text-muted-foreground">(optional)</span></Label>
+              <div id={`${ids}-due`}>
+                <DatePicker date={editDue} setDate={setEditDue} placeholder="No due date" showClear />
+              </div>
             </div>
-            {/* Tags */}
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Tags</label>
-              <CompactTagSelector
-                selectedTags={editTaskTags}
-                onChange={setEditTaskTags}
-                availableTags={availableTags}
-                maxTags={3}
-              />
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Tags <span className="text-muted-foreground">(optional)</span></p>
+              <CompactTagSelector selectedTags={editTags} onChange={setEditTags} availableTags={availableTags} maxTags={3} />
             </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={closeEdit}>Cancel</Button>
-              <Button size="sm" disabled={!editText.trim()} onClick={async () => {
-                if (!editTask) return;
-                try {
-                  const { error } = await supabase.from('tasks').update({ task_text: editText.trim(), due_date: editDue || null }).eq('id', editTask.id);
-                  if (error) throw error;
-                  
-                  // Save tags
-                  if (editTaskTags.length > 0) {
-                    const tagsToSave: Tag[] = [];
-                    for (const tag of editTaskTags) {
-                      if (tag.id < 0) {
-                        const created = await createTag(tag.name, tag.color);
-                        tagsToSave.push(created);
-                      } else {
-                        tagsToSave.push(tag);
-                      }
-                    }
-                    await setTaskTags(editTask.id, tagsToSave.map(t => t.id));
-                  } else {
-                    await setTaskTags(editTask.id, []);
-                  }
-                  
-                  setTasks(prev => prev.map(t => t.id === editTask.id ? { ...t, task_text: editText.trim(), due_date: editDue || null, tags: editTaskTags } : t));
-                  closeEdit();
-                  fetchTags();
-                  toast({ title: 'Task updated', description: 'Your task changes have been saved.' });
-                } catch (e) {
-                  const message = e instanceof Error ? e.message : 'Failed to update task.';
-                  toast({ title: 'Error', description: message, variant: 'destructive' });
-                }
-              }}>Save</Button>
-            </div>
-          </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={closeEdit}>Cancel</Button>
+              <Button type="submit" disabled={!editText.trim()}>Save</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
-      
-      <ConfirmDialog
-        open={deleteConfirm.open}
-        onOpenChange={(open) => setDeleteConfirm({ open, id: null })}
-        onConfirm={handleDeleteTask}
-        title="Delete Task"
-        description={`Delete the task ${quoted(tasks.find((t) => t.id === deleteConfirm.id)?.task_text, 'this task')}? This action cannot be undone.`}
-      />
     </PageShell>
   );
 };

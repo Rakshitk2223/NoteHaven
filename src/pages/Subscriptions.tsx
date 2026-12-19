@@ -465,7 +465,6 @@ const Subscriptions = () => {
               icon={CreditCard}
               title="No subscriptions yet"
               description="Add one and its charges show up in Money Ledger."
-              action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add subscription</Button>}
             />
           ) : (
             <ul className="divide-y divide-border">
