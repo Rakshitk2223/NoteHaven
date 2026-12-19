@@ -87,6 +87,8 @@ export interface EdgeCallOptions {
   retry?: boolean;
   /** Pause before the retry. Default 600. */
   retryDelayMs?: number;
+  /** Send `params` as a POST JSON body instead of the query string (nothing private in a URL). */
+  post?: boolean;
 }
 
 export const EDGE_TIMEOUT_MS = 8000;
@@ -124,10 +126,12 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) 
   signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
 });
 
-async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | undefined, timeoutMs: number): Promise<EdgeResult> {
+async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | undefined, timeoutMs: number, body?: string): Promise<EdgeResult> {
   const t = withTimeout(caller, timeoutMs);
   try {
-    const res = await fetch(url, { headers, signal: t.signal });
+    const res = await fetch(url, body === undefined
+      ? { headers, signal: t.signal }
+      : { method: 'POST', headers: { ...(headers as Record<string, string>), 'Content-Type': 'application/json' }, body, signal: t.signal });
     if (res.status === 401 || res.status === 403) return { ok: false, reason: 'unauthenticated', status: res.status };
     if (res.status === 429) {
       const data = await bodyOf(res);
@@ -170,23 +174,24 @@ export async function mediaSearchCall(
   params: Record<string, string | number | undefined>,
   opts: EdgeCallOptions = {},
 ): Promise<EdgeResult> {
-  const { signal, timeoutMs = EDGE_TIMEOUT_MS, retry = true, retryDelayMs = RETRY_DELAY_MS } = opts;
+  const { signal, timeoutMs = EDGE_TIMEOUT_MS, retry = true, retryDelayMs = RETRY_DELAY_MS, post = false } = opts;
   if (signal?.aborted) return { ok: false, reason: 'aborted', status: null };
   let headers: HeadersInit | null;
   let url: string;
+  const body = post ? JSON.stringify(params) : undefined;
   try {
     headers = await authHeaders();
-    url = mediaSearchUrl(params);
+    url = mediaSearchUrl(post ? {} : params);
   } catch {
     return { ok: false, reason: signal?.aborted ? 'aborted' : 'network', status: null };
   }
   if (!headers) return { ok: false, reason: 'unauthenticated', status: null };
 
-  const first = await attempt(url, headers, signal, timeoutMs);
+  const first = await attempt(url, headers, signal, timeoutMs, body);
   if (!retry || !retryable(first)) return first;
   await sleep(retryDelayMs, signal);
   if (signal?.aborted) return { ok: false, reason: 'aborted', status: null };
-  return attempt(url, headers, signal, timeoutMs);
+  return attempt(url, headers, signal, timeoutMs, body);
 }
 
 // ---------------------------------------------------------------------------

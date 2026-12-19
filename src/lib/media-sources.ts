@@ -184,14 +184,17 @@ export async function searchSourcesBatch(
   if (!items.length) return [];
   // The edge knows no novel / other leg (it answers 400): those are never batched.
   if (items.some((it) => !isSearchable(it.type) || !edgeTypeOf(it.type))) return null;
-  const data = await mediaSearchGet(
+  // POST: these are often reader-import titles, which stay out of URLs (and so out of request logs).
+  // An edge without POST search_batch answers something else, and the caller searches one by one.
+  const r = await mediaSearchCall(
     {
       action: 'search_batch',
       items: JSON.stringify(items.map((it) => ({ q: it.q.trim().slice(0, 200), type: edgeTypeOf(it.type) }))),
       limit: opts.limit ?? 5,
     },
-    opts.signal,
-  ) as { action?: string; results?: EdgeSearch[] } | null;
+    { signal: opts.signal, timeoutMs: 30_000, retry: false, post: true },
+  );
+  const data = (r.ok ? r.data : null) as { action?: string; results?: EdgeSearch[] } | null;
   if (!data || data.action !== 'search_batch' || !Array.isArray(data.results) || data.results.length !== items.length) return null;
   return data.results.map((r, i) => ({
     candidates: Array.isArray(r.candidates) ? r.candidates.map((c) => ({ ...c, fit: typeFit(c, items[i].type) })) : [],

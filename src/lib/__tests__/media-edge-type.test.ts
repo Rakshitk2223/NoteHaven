@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { edgeTypeOf, setCustomTypes, type MediaTypeDef } from '@/lib/media-types';
 
 const calls: Array<Record<string, unknown>> = [];
+const posted: boolean[] = [];
 vi.mock('@/lib/edge-function', () => ({
-  mediaSearchCall: async (params: Record<string, unknown>) => { calls.push(params); return { ok: true, data: { action: params.action, results: [] } }; },
+  mediaSearchCall: async (params: Record<string, unknown>, opts?: { post?: boolean }) => { calls.push(params); posted.push(!!opts?.post); return { ok: true, data: { action: params.action, results: [] } }; },
   mediaSearchGet: async (params: Record<string, unknown>) => { calls.push(params); return null; },
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
@@ -85,6 +86,7 @@ describe('on the wire', () => {
     expect(calls.at(-1)).toMatchObject({ action: 'search', type: 'anime' });
     await searchSourcesBatch([{ q: '[audit] a', type: 'zz Webtoon' as never }, { q: '[audit] b', type: 'zz Docs' as never }]);
     expect(JSON.parse(String(calls.at(-1)!.items)).map((i: { type: string }) => i.type)).toEqual(['manhwa', 'series']);
+    expect(posted.at(-1)).toBe(true); // reader-import titles travel in a POST body, never a URL
     calls.length = 0;
     await searchSources('[audit] q', 'zz Other' as never);
     expect(calls).toEqual([]);
