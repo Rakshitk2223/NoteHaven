@@ -254,6 +254,8 @@ export function positionText(
   const type = field === 'current_chapter' ? 'Manga' : 'Series';
   const text = progressText({ type, status: status ?? 'Watching', ...p } as ProgressFields);
   if (field === 'current_episode' && showSeason && (p.current_episode ?? 0) > 0 && (p.current_season ?? 1) <= 1) return `S${p.current_season ?? 1} · E${p.current_episode}`;
+  // Season 1 with no episode is nothing logged yet, as Ch 0 is: the toast reads "E2", not "Season 1 → E2".
+  if (field === 'current_episode' && (p.current_episode ?? 0) === 0 && (p.current_season ?? 1) <= 1 && text === 'Season 1') return 'Nothing logged';
   return text || 'Nothing logged';
 }
 

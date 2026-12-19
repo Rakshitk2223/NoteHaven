@@ -165,6 +165,10 @@ describe('positionText (toasts never say E0)', () => {
     expect(positionText('current_chapter', pos(null, null, 0), false, 'Reading')).toBe('Nothing logged');
     expect(positionText('current_chapter', pos(null, null, 12), false)).toBe('Ch 12');
     expect(positionText('current_season', pos(3, 0), false)).toBe('Season 3');
+    // Season 1, no episode, watching: nothing logged (the toast then reads just "E2").
+    expect(positionText('current_episode', pos(1, 0), false)).toBe('Nothing logged');
+    expect(positionText('current_episode', pos(null, 0), true)).toBe('Nothing logged');
+    expect(moveLine(positionText('current_episode', pos(1, 0), false), positionText('current_episode', pos(1, 2), false))).toBe('E2');
   });
 
   it('moveLine: from nothing the toast names only where he is now', () => {
