@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { initialsOf } from './types';
 import { useNearViewport } from './near-viewport';
+import { displayCover, markThumbMissing, thumbUrlOf } from '@/lib/cover-thumb';
 
 interface CoverArtProps {
   src?: string | null;
@@ -18,12 +19,14 @@ interface CoverArtProps {
 /**
  * A cover over the gradient letter tile, for the grid and the detail hero alike:
  * a missing, loading, failed or 1px-blank image never leaves an empty box.
- * Render inside a `relative` sized container.
+ * Render inside a `relative` sized container. A cover in NoteHaven storage loads its
+ * 400 px thumbnail first (S4) and falls back to the full image when there's none.
  */
 export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl', imgClassName, lazy }: CoverArtProps) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  useEffect(() => { setFailed(false); setLoaded(false); }, [src]);
+  const [shown, setShown] = useState(() => displayCover(src));
+  useEffect(() => { setFailed(false); setLoaded(false); setShown(displayCover(src)); }, [src]);
   // The letter tile fills the cover's box, so it's what's watched. A lazy cover's <img> exists only
   // near the screen, and once loaded it stays (leaving early drops the download).
   const tile = useRef<HTMLSpanElement>(null);
@@ -42,16 +45,20 @@ export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl
       <span ref={tile} aria-hidden="true" className={cn('absolute inset-0 grid place-items-center bg-gradient-brand-soft font-extrabold text-primary', letterClassName)}>
         {initialsOf(title, initials)}
       </span>
-      {src && !failed && (near || loaded) && (
+      {shown && !failed && (near || loaded) && (
         <img
           ref={keepImg}
-          src={src}
+          src={shown}
           alt=""
           loading={lazy ? 'lazy' : undefined}
           decoding="async"
           referrerPolicy="no-referrer"
           draggable={false}
-          onError={() => setFailed(true)}
+          onError={() => {
+            // No thumbnail yet: remember it for this session and load the full cover instead.
+            if (shown !== src && shown === thumbUrlOf(src)) { markThumbMissing(shown); setShown(src ?? null); }
+            else setFailed(true);
+          }}
           onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); else setLoaded(true); }}
           className={cn('relative h-full w-full object-cover', imgClassName)}
         />

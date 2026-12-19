@@ -5,6 +5,7 @@ import { createSourceFetch } from './source-fetch.ts';
 import { hasAdultGenre, MU_EXCLUDE_GENRES } from './adult.ts';
 import { CACHE_COLUMNS, mergeCacheRows, STATUS_GUESS, type CacheRow } from './cache-merge.ts';
 import { COVER_BUCKET, copyCovers, coverCopyAllowed, MAX_ITEMS as MAX_COVER_ITEMS, type CopyDeps } from './cover-copy.ts';
+import { MAX_THUMB_ITEMS, storeThumbs, type ThumbDeps } from './cover-thumb.ts';
 
 // CORS. Set ALLOWED_ORIGINS to a comma-separated allow-list (e.g.
 // "https://notehaven.example,http://localhost:8080"). Unset falls back to '*'
@@ -76,6 +77,34 @@ async function resolveHost(host: string): Promise<string[] | null> {
   const notFound = (r: PromiseSettledResult<string[]>) => r.status === 'rejected' && /not ?found|NXDOMAIN|no data/i.test(String(r.reason));
   if (got.length) return got;
   return notFound(a) && notFound(aaaa) ? [] : null; // other errors (unsupported, permission): unknown
+}
+
+/** POST { action: 'cover_thumb', items: [{ key, jpeg (base64) }] } → { action, results } (S4; see cover-thumb.ts). */
+async function handleCoverThumb(req: Request, supabase: SupabaseClient, cors: Record<string, string>, body: Record<string, unknown>): Promise<Response> {
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+  const userId = userIdOf(req);
+  if (!userId) return json({ error: 'Sign in required' }, 401);
+  if (!coverCopyAllowed(userId, Deno.env.get('COVER_COPY_USERS'))) return json({ action: 'cover_thumb', error: 'not_enabled' }, 403);
+  const items = Array.isArray(body.items) ? (body.items as Array<{ key: unknown; jpeg: unknown }>).slice(0, MAX_THUMB_ITEMS) : [];
+  if (!items.length) return json({ error: 'items required' }, 400);
+  const publicUrl = (key: string) => supabase.storage.from(COVER_BUCKET).getPublicUrl(key).data.publicUrl;
+  const deps: ThumbDeps = {
+    ownsObject: async (uid, key) => {
+      const shown = await supabase.from('media_tracker').select('id').eq('user_id', uid).eq('cover_image', publicUrl(key)).limit(1);
+      if (shown.data?.length) return true;
+      const copied = await supabase.from('media_cover_copies').select('id').eq('user_id', uid).eq('object_key', key).limit(1);
+      return !!copied.data?.length;
+    },
+    put: async (path, bytes) => {
+      const { error } = await supabase.storage.from(COVER_BUCKET)
+        .upload(path, bytes, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+      if (!error) return 'stored';
+      const e = error as { statusCode?: string | number; message?: string };
+      if (String(e.statusCode) === '409' || /already exists|duplicate/i.test(e.message || '')) return 'exists';
+      throw error;
+    },
+  };
+  return json({ action: 'cover_thumb', results: await storeThumbs(userId, items, deps) });
 }
 
 /** POST { action: 'cover_copy', items: [{ media_id, url }] } → { action, results }. */
@@ -1470,6 +1499,7 @@ Deno.serve(async (req) => {
     if (req.method === 'POST' && !query) {
       const body = await req.clone().json().catch(() => null) as Record<string, unknown> | null;
       if (body?.action === 'cover_copy') return await handleCoverCopy(req, supabase, corsHeaders, body);
+      if (body?.action === 'cover_thumb') return await handleCoverThumb(req, supabase, corsHeaders, body);
       return await handleBatchSearch(req, supabase);
     }
 

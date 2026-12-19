@@ -516,6 +516,9 @@ export async function copyCovers(items: Array<{ mediaId: number; url: string }>)
       else out.push({ url: null, reason: r.reason ?? 'fetch_failed' });
     });
   }
+  // S4: new copies get their small wall copy in the background (a deduped one already had its chance).
+  const fresh = out.flatMap((o) => ('deduped' in o && o.url && !o.deduped ? [o.url] : []));
+  if (fresh.length) void import('@/lib/cover-thumb-make').then((m) => m.queueThumbs(fresh)).catch(() => {});
   return out;
 }
 
