@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useListQuery, optimistic } from "@/hooks/use-list-query";
 import {
   FolderLock,
   Upload,
@@ -66,14 +68,22 @@ import { DuplicateResolveDialog } from "@/components/vault/DuplicateResolveDialo
 import { quotedList } from '@/components/confirm-copy';
 
 const VIEW_KEY = "vault-view";
+const VAULT_FOLDERS_KEY = ['vault', 'folders'] as const;
+const VAULT_FILES_KEY = ['vault', 'files'] as const;
 
 const Vault = () => {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [folders, setFolders] = useState<VaultFolder[]>([]);
-  const [files, setFiles] = useState<VaultFile[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The listing lives in the query cache: a repeat visit paints at once and
+  // refreshes behind (it used to show skeletons on every open).
+  const qc = useQueryClient();
+  const foldersQuery = useListQuery<VaultFolder>(VAULT_FOLDERS_KEY, fetchFolders);
+  const filesQuery = useListQuery<VaultFile>(VAULT_FILES_KEY, fetchFiles);
+  const folders = foldersQuery.data;
+  const files = filesQuery.data;
+  const setFiles = filesQuery.setData;
+  const loading = foldersQuery.isPending || filesQuery.isPending;
   const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"grid" | "list">(() => {
@@ -129,25 +139,14 @@ const Vault = () => {
     file: null,
   });
 
+  const loadFailed = !!(foldersQuery.error || filesQuery.error);
   useEffect(() => {
-    load();
-  }, []);
+    if (loadFailed) toast({ title: "Error", description: "Failed to load your vault.", variant: "destructive" });
+  }, [loadFailed, toast]);
 
-  // Only the first open shows skeletons; refreshes after a save swap the data in
-  // place (they used to blank the whole Vault and replay the entrance animation).
-  const loadedOnceRef = useRef(false);
+  // After a save: refresh both lists in place (no skeletons; cached rows stay up).
   const load = async () => {
-    try {
-      if (!loadedOnceRef.current) setLoading(true);
-      const [fld, fls] = await Promise.all([fetchFolders(), fetchFiles()]);
-      setFolders(fld);
-      setFiles(fls);
-      loadedOnceRef.current = true;
-    } catch {
-      toast({ title: "Error", description: "Failed to load your vault.", variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
+    await Promise.all([foldersQuery.refetch(), filesQuery.refetch()]);
   };
 
   const setViewPref = (v: "grid" | "list") => {
@@ -398,10 +397,16 @@ const Vault = () => {
 
   const handleToggleStar = async (file: VaultFile) => {
     try {
-      await toggleStar(file.id, !!file.is_starred);
-      setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, is_starred: !f.is_starred } : f)));
-      setPreviewFile((prev) => (prev && prev.id === file.id ? { ...prev, is_starred: !prev.is_starred } : prev));
+      // Optimistic: the star flips on tap and flips back if the save fails.
+      setPreviewFile((prev) => (prev && prev.id === file.id ? { ...prev, is_starred: !file.is_starred } : prev));
+      await optimistic<VaultFile>(
+        qc,
+        VAULT_FILES_KEY,
+        (rows) => rows.map((f) => (f.id === file.id ? { ...f, is_starred: !file.is_starred } : f)),
+        () => toggleStar(file.id, !!file.is_starred),
+      );
     } catch {
+      setPreviewFile((prev) => (prev && prev.id === file.id ? { ...prev, is_starred: file.is_starred } : prev));
       toast({ title: "Error", description: "Could not update star.", variant: "destructive" });
     }
   };
