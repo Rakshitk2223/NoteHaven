@@ -133,12 +133,16 @@ const Vault = () => {
     load();
   }, []);
 
+  // Only the first open shows skeletons; refreshes after a save swap the data in
+  // place (they used to blank the whole Vault and replay the entrance animation).
+  const loadedOnceRef = useRef(false);
   const load = async () => {
     try {
-      setLoading(true);
+      if (!loadedOnceRef.current) setLoading(true);
       const [fld, fls] = await Promise.all([fetchFolders(), fetchFiles()]);
       setFolders(fld);
       setFiles(fls);
+      loadedOnceRef.current = true;
     } catch {
       toast({ title: "Error", description: "Failed to load your vault.", variant: "destructive" });
     } finally {

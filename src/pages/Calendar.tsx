@@ -22,9 +22,29 @@ function readDateParam(raw: string | null): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+const VIEW_KEY = 'calendarView';
+const VIEWS: CalendarView[] = ['month', 'week', 'agenda'];
+
+// His last view wins; the first time, a phone opens on Agenda (month cells there
+// are ~55 px wide and the chips read "S…", "M…") and anything wider on Month.
+function initialView(): CalendarView {
+  try {
+    const stored = localStorage.getItem(VIEW_KEY) as CalendarView | null;
+    if (stored && VIEWS.includes(stored)) return stored;
+  } catch { /* ignore */ }
+  try {
+    if (window.matchMedia('(max-width: 639px)').matches) return 'agenda';
+  } catch { /* ignore */ }
+  return 'month';
+}
+
 const Calendar = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [view, setView] = useState<CalendarView>('month');
+  const [view, setViewState] = useState<CalendarView>(initialView);
+  const setView = (v: CalendarView) => {
+    setViewState(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ }
+  };
   // Seed straight from the URL so a ?date= link lands on the right month
   // instead of flashing today's and then jumping.
   const [currentDate, setCurrentDate] = useState(

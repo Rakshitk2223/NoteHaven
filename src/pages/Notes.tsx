@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import AppSidebar from "@/components/AppSidebar";
 import { supabase } from "@/integrations/supabase/client";
 import { cn, getContrastTextColor, sanitizePreview } from "@/lib/utils";
+import { maskSecretsInHtml } from "@/lib/secret-mask";
 import { useToast } from "@/components/ui/use-toast";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { TagBadge } from "@/components/TagBadge";
@@ -1305,7 +1306,7 @@ const Notes = () => {
                          <div 
                            className="text-sm mt-1 line-clamp-3 text-foreground/80 prose dark:prose-invert max-w-none break-words overflow-hidden" 
                            style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
-                           dangerouslySetInnerHTML={{ __html: sanitizePreview(note.content || '') }} 
+                           dangerouslySetInnerHTML={{ __html: maskSecretsInHtml(sanitizePreview(note.content || '')) }} 
                          />
                          {/* Tags (hover-revealed on desktop, always visible on touch) */}
                          {note.tags && note.tags.length > 0 && (

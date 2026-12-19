@@ -27,7 +27,7 @@ export function maskEnvValues(code: string): string {
 }
 
 /** Keys whose value should be hidden regardless of the snippet's language. */
-const SECRET_KEY_RE = /(api[_-]?key|secret|password|passwd|pwd|token|auth|credential|private[_-]?key|access[_-]?key|client[_-]?secret|bearer|dsn|connection[_-]?string)/i;
+const SECRET_KEY_RE = /(api[_\s-]?key|secret|password|passwd|pwd|token|auth|credential|private[_\s-]?key|access[_\s-]?key|client[_\s-]?secret|bearer|dsn|connection[_\s-]?string)/i;
 
 /**
  * `key: value`, `key = value`, `"key": "value"` — covers env, yaml, json, ini
@@ -72,4 +72,61 @@ export function maskSecrets(code: string, language: string): string {
       return `${open}${key}${sep}${quoted}${tail}`;
     })
     .join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Free text (Prompts cards, Notes list previews)
+//
+// Prompts and notes hold bare tokens ("glpat-…", "sbp_…") and loose
+// "client secret - …" lines, which the key/value rules above never see.
+// Over-masking a preview is cheap (Copy and the open note still have the real
+// text); under-masking puts a key on screen in an office.
+
+const MASK = '••••••••';
+
+/** Well-known token shapes: keep the prefix so he can tell which key it is. */
+const PREFIXED_TOKEN_RE =
+  /\b(glpat|gldt|glptt|ghp|gho|ghu|ghs|ghr|github_pat|sbp|sk-ant|sk-proj|sk|rk_live|sk_live|xox[abposr]|GOCSPX|ya29|npm|hf|dop_v1|shpat)([-_.])[A-Za-z0-9_\-.]{10,}/g;
+const AWS_KEY_RE = /\b(AKIA|ASIA)[0-9A-Z]{16}\b/g;
+const GOOGLE_KEY_RE = /\bAIza[0-9A-Za-z_-]{30,}/g;
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
+/** A long opaque run with digits and both cases: most generated keys. */
+const OPAQUE_RUN_RE = /[A-Za-z0-9_\-+=]{32,}/g;
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** "client secret - abc", "API key: abc", "TOKEN=abc" on one line of prose. */
+const LOOSE_KEY_VALUE_RE =
+  /^(\s*["']?)([A-Za-z_][\w .-]{0,40}?)(["']?\s*(?:[:=]|\s[-–]\s)\s*)(\S.*)$/;
+
+function maskLine(line: string): string {
+  const m = line.match(LOOSE_KEY_VALUE_RE);
+  if (m && SECRET_KEY_RE.test(m[2])) return `${m[1]}${m[2]}${m[3]}${MASK}`;
+  return line
+    .replace(PREFIXED_TOKEN_RE, (_t, prefix: string, sep: string) => `${prefix}${sep}${MASK}`)
+    .replace(AWS_KEY_RE, (_t, prefix: string) => `${prefix}${MASK}`)
+    .replace(GOOGLE_KEY_RE, `AIza${MASK}`)
+    .replace(JWT_RE, `eyJ${MASK}`)
+    .replace(OPAQUE_RUN_RE, (run) => {
+      if (UUID_RE.test(run) || run.includes(MASK)) return run;
+      const opaque = /\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run);
+      return opaque ? MASK : run;
+    });
+}
+
+/** Mask secret-looking parts of plain text, line by line. */
+export function maskSecretsInText(text: string): string {
+  if (!text) return text;
+  return text.split('\n').map(maskLine).join('\n');
+}
+
+/**
+ * The same for sanitized preview HTML: only the text between tags is touched,
+ * so markup and attributes come through unchanged.
+ */
+export function maskSecretsInHtml(html: string): string {
+  if (!html) return html;
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part) => (part.startsWith('<') ? part : maskSecretsInText(part)))
+    .join('');
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Copy, Edit, Trash2, Check, Star, Pin, Code, MessageSquare, Search, ChevronDown, ChevronRight, ChevronLeft, X, Folder, FolderPlus, Eye, EyeOff, MoreVertical, FolderInput, Pencil, Terminal, Library as LibraryIcon } from "lucide-react";
@@ -46,9 +46,15 @@ import { motion } from "framer-motion";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { TagBadge } from "@/components/TagBadge";
 import { TagFilter } from "@/components/TagFilter";
-import { fetchUserTags, fetchPromptTags, setPromptTags, createTag, TAG_COLORS, type Tag } from "@/lib/tags";
-import CodeEditor from "@/components/CodeEditor";
+import { fetchUserTags, setPromptTags, createTag, TAG_COLORS, type Tag } from "@/lib/tags";
+// CodeMirror (~100 kB gz) loads only when a snippet is shown or edited, not on
+// every Library open (Prompts and Commands never need it).
+const CodeEditor = lazy(() => import("@/components/CodeEditor"));
+const codeFallback = (code: string) => (
+  <pre className="h-full overflow-auto whitespace-pre-wrap p-3 font-mono text-sm text-muted-foreground">{code}</pre>
+);
 import { CommandsTab, MoveToCommandsDialog } from "@/components/library/CommandsTab";
+import { maskSecretsInText } from "@/lib/secret-mask";
 import {
   type CodeSnippet,
   type SnippetFolder,
@@ -261,20 +267,6 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
     return () => clearTimeout(t);
   }, [focusId, loading, prompts]);
 
-  useEffect(() => {
-    const loadEditingPromptTags = async () => {
-      if (editingPrompt?.id) {
-        try {
-          const tags = await fetchPromptTags(editingPrompt.id);
-          setEditingPromptTags(tags);
-        } catch (err) {
-          console.error('Failed to load prompt tags:', err);
-        }
-      }
-    };
-    loadEditingPromptTags();
-  }, [editingPrompt]);
-
   /** Resolve any unsaved (negative-id) tags to real rows, then link them. */
   const persistTags = async (promptId: number, tags: Tag[]) => {
     const resolved: Tag[] = [];
@@ -419,8 +411,21 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
     }
   };
 
+  const [promptSaving, setPromptSaving] = useState(false);
+  // Prompt cards whose masked secrets he chose to show (this visit only).
+  const [revealedPromptIds, setRevealedPromptIds] = useState<Set<number>>(() => new Set());
+  const toggleRevealPrompt = (id: number) => setRevealedPromptIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const promptSavingRef = useRef(false);
+
   const handleEditPrompt = (prompt: Prompt) => {
     setEditingPrompt(prompt);
+    // The prompt already carries its tags. They used to come from a second fetch,
+    // and saving before it landed (or after it failed) saved "no tags".
+    setEditingPromptTags(prompt.tags ?? []);
     setFormData({ title: prompt.title, prompt_text: prompt.prompt_text, category: prompt.category || "" });
     setIsModalOpen(true);
   };
@@ -495,12 +500,18 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
         : 'bg-foreground/[0.04] text-muted-foreground border-transparent hover:bg-foreground/[0.08] hover:text-foreground'
     }`;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // One save at a time: a double tap on Create made two prompts.
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingPrompt) {
-      handleUpdatePrompt();
-    } else {
-      handleCreatePrompt();
+    if (promptSavingRef.current) return;
+    promptSavingRef.current = true;
+    setPromptSaving(true);
+    try {
+      if (editingPrompt) await handleUpdatePrompt();
+      else await handleCreatePrompt();
+    } finally {
+      promptSavingRef.current = false;
+      setPromptSaving(false);
     }
   };
 
@@ -599,8 +610,8 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                 >
                   Cancel
                 </Button>
-                <Button type="submit">
-                  {editingPrompt ? 'Update' : 'Create'}
+                <Button type="submit" disabled={promptSaving}>
+                  {promptSaving ? 'Saving…' : editingPrompt ? 'Update' : 'Create'}
                 </Button>
               </div>
             </form>
@@ -691,31 +702,13 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
           animate="show"
           variants={{
             hidden: { opacity: 0 },
-            show: {
-              opacity: 1,
-              transition: {
-                staggerChildren: 0.05,
-                delayChildren: 0.1
-              }
-            }
+            // No per-card stagger (UI-RULES §12): 30 prompts used to take ~1.9 s to appear.
+            show: { opacity: 1, transition: { duration: 0.12 } }
           }}
         >
           {filteredPrompts
             .map((prompt) => (
-              <motion.div key={prompt.id} id={`prompt-${prompt.id}`} className="zen-card p-5 zen-shadow hover:zen-shadow-lg transition-all duration-300 ease-out relative group flex flex-col"
-                variants={{
-                  hidden: { opacity: 0, y: 12, scale: 0.95 },
-                  show: {
-                    opacity: 1,
-                    y: 0,
-                    scale: 1,
-                    transition: {
-                      duration: 0.35,
-                      ease: [0.4, 0, 0.2, 1]
-                    }
-                  }
-                }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
+              <motion.div key={prompt.id} id={`prompt-${prompt.id}`} className="zen-card p-5 relative group flex flex-col"
               >
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -728,9 +721,30 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                     </Badge>
                   )}
                 </div>
-                <p className="mb-3 flex-1 overflow-hidden text-sm leading-relaxed text-muted-foreground" style={{ display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical' }}>
-                  {prompt.prompt_text}
-                </p>
+                {(() => {
+                  // Keys and tokens are masked on the card; Show reveals them, Copy always copies the real text.
+                  const masked = maskSecretsInText(prompt.prompt_text);
+                  const hasSecret = masked !== prompt.prompt_text;
+                  const revealed = revealedPromptIds.has(prompt.id);
+                  return (
+                    <div className="mb-3 flex-1">
+                      <p className="overflow-hidden text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]" style={{ display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical' }}>
+                        {hasSecret && !revealed ? masked : prompt.prompt_text}
+                      </p>
+                      {hasSecret && (
+                        <button
+                          type="button"
+                          onClick={() => toggleRevealPrompt(prompt.id)}
+                          className="mt-1.5 inline-flex min-h-[32px] items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-pressed={revealed}
+                        >
+                          {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          {revealed ? 'Hide' : 'Show'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
                 {prompt.tags && prompt.tags.length > 0 && (
                   <div className="mb-3 flex flex-wrap gap-1">
                     {prompt.tags.map(tag => (
@@ -1490,14 +1504,16 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
               </div>
 
               <div className="flex-1 overflow-auto p-2">
-                <CodeEditor
-                  value={formData.code}
-                  language={formData.language}
-                  onChange={(val) => setFormData(prev => ({ ...prev, code: val }))}
-                  onSave={isEditing ? handleUpdate : handleCreate}
-                  minHeight="100%"
-                  className="h-full"
-                />
+                <Suspense fallback={codeFallback(formData.code)}>
+                  <CodeEditor
+                    value={formData.code}
+                    language={formData.language}
+                    onChange={(val) => setFormData(prev => ({ ...prev, code: val }))}
+                    onSave={isEditing ? handleUpdate : handleCreate}
+                    minHeight="100%"
+                    className="h-full"
+                  />
+                </Suspense>
               </div>
 
               <div className="p-3 border-t border-border flex justify-end gap-2">
@@ -1640,13 +1656,15 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
               </div>
 
               <div className="flex-1 overflow-auto p-2">
-                <CodeEditor
-                  value={hasSecrets && !revealSecret ? maskSecrets(selectedSnippet.code, selectedSnippet.language) : selectedSnippet.code}
-                  language={selectedSnippet.language}
-                  readOnly
-                  minHeight="100%"
-                  className="h-full"
-                />
+                <Suspense fallback={codeFallback(hasSecrets && !revealSecret ? maskSecrets(selectedSnippet.code, selectedSnippet.language) : selectedSnippet.code)}>
+                  <CodeEditor
+                    value={hasSecrets && !revealSecret ? maskSecrets(selectedSnippet.code, selectedSnippet.language) : selectedSnippet.code}
+                    language={selectedSnippet.language}
+                    readOnly
+                    minHeight="100%"
+                    className="h-full"
+                  />
+                </Suspense>
               </div>
             </div>
           ) : (

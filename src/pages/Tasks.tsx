@@ -12,6 +12,7 @@ import { motion } from "framer-motion";
 import { PageShell } from "@/components/PageShell";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/components/ui/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { dateToYMD, parseYMD, formatDateForDisplay } from "@/lib/date-utils";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
@@ -64,6 +65,7 @@ const Tasks = () => {
   const [tasks, setTasks] = useState<Task[]>([]);
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
+  const addingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [newTaskText, setNewTaskText] = useState("");
   const [newTaskDue, setNewTaskDue] = useState<string>("");
@@ -165,9 +167,11 @@ const Tasks = () => {
     };
   }, [location.search, tasks]);
 
-  const fetchTasks = async () => {
+  // quiet: refresh after an add without turning the list into skeletons (and
+  // without disabling the input, which threw focus away between tasks).
+  const fetchTasks = async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
       
       // Tags come embedded in the same request. This used to be a second, sequential
@@ -201,7 +205,8 @@ const Tasks = () => {
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!newTaskText.trim()) return;
+    if (!newTaskText.trim() || addingRef.current) return;
+    addingRef.current = true;
 
     try {
       // Get the current authenticated user
@@ -240,32 +245,44 @@ const Tasks = () => {
       setNewTaskDue("");
       setNewTaskDueObj(undefined);
       setNewTaskTags([]);
-      fetchTasks();
+      fetchTasks({ quiet: true });
       fetchTags(); // Refresh available tags
-      toast({ title: 'Task added', description: 'Your task has been created successfully.' });
+      toast({ title: 'Task added' });
     } catch (err) {
       toast({ title: 'Error', description: 'Failed to add task. Please try again.', variant: 'destructive' });
+    } finally {
+      addingRef.current = false;
     }
   };
 
-  const handleToggleTask = async (taskId: number, currentStatus: boolean) => {
+  // The box flips on tap; the write follows, and a failure flips it back.
+  // Completing offers Undo, so a mis-tap on the phone costs one more tap.
+  const handleToggleTask = async (taskId: number, currentStatus: boolean, { undo = false } = {}) => {
+    const next = !currentStatus;
+    const setCompleted = (value: boolean) =>
+      setTasks(prev => prev.map(task => task.id === taskId ? { ...task, is_completed: value } : task));
+    setCompleted(next);
     try {
       const { error } = await supabase
         .from('tasks')
-        .update({ is_completed: !currentStatus })
+        .update({ is_completed: next })
         .eq('id', taskId);
 
       if (error) {
         throw error;
       }
-
-      // Update the task in the local state immediately for instant UI feedback
-      setTasks(prev => prev.map(task => 
-        task.id === taskId 
-          ? { ...task, is_completed: !currentStatus }
-          : task
-      ));
+      if (next && !undo) {
+        toast({
+          title: 'Task done',
+          action: (
+            <ToastAction altText="Undo" onClick={() => void handleToggleTask(taskId, true, { undo: true })}>
+              Undo
+            </ToastAction>
+          ),
+        });
+      }
     } catch (err) {
+      setCompleted(currentStatus);
       toast({ title: 'Error', description: 'Failed to update task. Please try again.', variant: 'destructive' });
     }
   };

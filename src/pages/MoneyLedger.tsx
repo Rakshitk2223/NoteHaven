@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus, Download, TrendingUp, TrendingDown, Wallet, Calendar, Filter, Trash2, Edit2,
   ArrowLeftRight, ChevronDown, Landmark, Banknote, CreditCard, Settings2, Repeat, Search,
@@ -48,6 +48,15 @@ const readStored = (key: string): string => {
 const writeStored = (key: string, val: string) => {
   try { localStorage.setItem(key, val); } catch { /* private mode */ }
 };
+// The viewed month lives for the browser session only: kept in localStorage it
+// survived the month rollover, so the ledger opened on last month and a new
+// expense seemed to vanish.
+const readSession = (key: string): string => {
+  try { return sessionStorage.getItem(key) ?? ''; } catch { return ''; }
+};
+const writeSession = (key: string, val: string) => {
+  try { sessionStorage.setItem(key, val); } catch { /* private mode */ }
+};
 
 const emptyForm = (): LedgerEntryFormData => ({
   type: 'expense', amount: '', category_id: '', description: '',
@@ -67,18 +76,18 @@ const MoneyLedger = () => {
   // The month/year snapped back to today on every visit, so reviewing an earlier
   // month meant re-picking two dropdowns each time you navigated away and back.
   const [selectedMonth, setSelectedMonth] = useState(() => {
-    const stored = Number(readStored(MONTH_KEY));
+    const stored = Number(readSession(MONTH_KEY));
     return stored >= 1 && stored <= 12 ? stored : new Date().getMonth() + 1;
   });
   const [selectedYear, setSelectedYear] = useState(() => {
-    const stored = Number(readStored(YEAR_KEY));
+    const stored = Number(readSession(YEAR_KEY));
     return stored >= 1970 && stored <= 2200 ? stored : new Date().getFullYear();
   });
   // Free-text search over the note/description of the month's entries.
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
-  useEffect(() => { writeStored(MONTH_KEY, String(selectedMonth)); }, [selectedMonth]);
-  useEffect(() => { writeStored(YEAR_KEY, String(selectedYear)); }, [selectedYear]);
+  useEffect(() => { writeSession(MONTH_KEY, String(selectedMonth)); }, [selectedMonth]);
+  useEffect(() => { writeSession(YEAR_KEY, String(selectedYear)); }, [selectedYear]);
   // Lets you find the entries that sit in the "Unassigned + subs" tile instead
   // of any account — otherwise they are invisible in the transaction list.
   const [unassignedOnly, setUnassignedOnly] = useState(false);
@@ -90,12 +99,18 @@ const MoneyLedger = () => {
   const [newEntry, setNewEntry] = useState<LedgerEntryFormData>(emptyForm);
   const [editForm, setEditForm] = useState<LedgerEntryFormData>(emptyForm);
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
+  // One save at a time: a double tap on Add Entry saved the entry twice.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const beginSave = () => { if (savingRef.current) return false; savingRef.current = true; setSaving(true); return true; };
+  const endSave = () => { savingRef.current = false; setSaving(false); };
 
   useEffect(() => { loadData(); }, []);
 
-  const loadData = async () => {
+  // quiet: refresh after a save without blanking the page to skeletons.
+  const loadData = async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       const [entriesData, cats, accs, subscriptions] = await Promise.all([
         fetchLedgerEntries(),
         ensureLedgerCategoriesExist(),
@@ -209,16 +224,26 @@ const MoneyLedger = () => {
     return true;
   };
 
+  // Show the month a saved entry landed in, so it is visible right away.
+  const showMonthOf = (ymd: string) => {
+    if (!ymd) return;
+    const d = parseYMD(ymd);
+    setSelectedMonth(d.getMonth() + 1);
+    setSelectedYear(d.getFullYear());
+  };
+
   const handleAdd = async () => {
-    if (!validate(newEntry)) return;
+    if (!validate(newEntry) || !beginSave()) return;
     try {
       await createLedgerEntry(buildPayload(newEntry));
       toast({ title: 'Entry added' });
       if (newEntry.account_id) writeStored(LAST_ACCOUNT_KEY, newEntry.account_id);
+      showMonthOf(newEntry.transaction_date);
       setIsAddOpen(false);
       setNewEntry(emptyForm());
-      loadData();
+      await loadData({ quiet: true });
     } catch { toast({ title: 'Error', description: 'Failed to add entry', variant: 'destructive' }); }
+    finally { endSave(); }
   };
 
   const handleEdit = (entry: LedgerEntry) => {
@@ -236,14 +261,16 @@ const MoneyLedger = () => {
   };
 
   const handleUpdate = async () => {
-    if (!editingEntry || !validate(editForm)) return;
+    if (!editingEntry || !validate(editForm) || !beginSave()) return;
     try {
       await updateLedgerEntry(editingEntry.id, buildPayload(editForm));
       toast({ title: 'Entry updated' });
+      showMonthOf(editForm.transaction_date);
       setIsEditOpen(false);
       setEditingEntry(null);
-      loadData();
+      await loadData({ quiet: true });
     } catch { toast({ title: 'Error', description: 'Failed to update entry', variant: 'destructive' }); }
+    finally { endSave(); }
   };
 
   // Deleting a financial record is irreversible, so it goes through the same
@@ -254,7 +281,7 @@ const MoneyLedger = () => {
     try {
       await deleteLedgerEntry(id);
       toast({ title: 'Entry deleted' });
-      loadData();
+      loadData({ quiet: true });
     } catch {
       toast({ title: 'Error', description: 'Failed to delete entry', variant: 'destructive' });
     } finally {
@@ -339,7 +366,7 @@ const MoneyLedger = () => {
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader><DialogTitle>Add Entry</DialogTitle></DialogHeader>
           <LedgerEntryForm value={newEntry} onChange={setNewEntry} categories={categories} accounts={accounts} onCreateCategories={refreshCategories} onSubmitShortcut={handleAdd} autoFocusAmount />
-          <Button onClick={handleAdd} className="w-full">Add Entry</Button>
+          <Button onClick={handleAdd} disabled={saving} className="w-full">{saving ? 'Saving…' : 'Add Entry'}</Button>
         </DialogContent>
       </Dialog>
 
@@ -347,7 +374,7 @@ const MoneyLedger = () => {
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader><DialogTitle>Edit Entry</DialogTitle></DialogHeader>
           <LedgerEntryForm value={editForm} onChange={setEditForm} categories={categories} accounts={accounts} onSubmitShortcut={handleUpdate} autoFocusAmount />
-          <Button onClick={handleUpdate} className="w-full">Update Entry</Button>
+          <Button onClick={handleUpdate} disabled={saving} className="w-full">{saving ? 'Saving…' : 'Update Entry'}</Button>
         </DialogContent>
       </Dialog>
 

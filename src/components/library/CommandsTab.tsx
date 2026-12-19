@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Copy, Check, Star, Pin, Search, X, ChevronDown, ChevronRight,
@@ -243,7 +243,12 @@ export const CommandsTab = () => {
     folder_id: cmd.folder_id ?? null,
   });
 
+  // One save at a time: a double tap on Create made duplicate commands.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
   const handleSave = async () => {
+    if (savingRef.current) return;
     if (!form.label.trim() || !form.command.trim()) {
       toast({ title: 'Error', description: 'Name and command are required.', variant: 'destructive' });
       return;
@@ -255,6 +260,8 @@ export const CommandsTab = () => {
       description: form.description,
       folder_id: form.folder_id,
     };
+    savingRef.current = true;
+    setSaving(true);
     try {
       if (form.id) {
         await updateCommand(form.id, payload);
@@ -266,6 +273,9 @@ export const CommandsTab = () => {
       toast({ title: form.id ? 'Updated' : 'Created', description: form.id ? 'Command saved.' : 'Command added.' });
     } catch {
       toast({ title: 'Error', description: 'Failed to save command.', variant: 'destructive' });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -645,7 +655,7 @@ export const CommandsTab = () => {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setForm(emptyForm())}>Cancel</Button>
-              <Button type="submit">{form.id ? 'Save' : 'Create'}</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Saving…' : form.id ? 'Save' : 'Create'}</Button>
             </div>
           </form>
         </DialogContent>

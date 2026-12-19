@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus, CreditCard, Trash2, Edit2, TrendingUp, Bell, CheckCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -59,9 +59,10 @@ const Subscriptions = () => {
     loadData();
   }, []);
 
-  const loadData = async () => {
+  // quiet: refresh after a save without blanking the page to skeletons.
+  const loadData = async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       
       // Fetch subscriptions and ensure categories exist
       const [subsData, catsData] = await Promise.all([
@@ -158,7 +159,12 @@ const Subscriptions = () => {
     }).length;
   }, [displaySubscriptions]);
 
+  // One save at a time: a double tap on Save created the subscription twice.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
   const handleSubmit = async () => {
+    if (savingRef.current) return;
     try {
       if (!formData.name.trim() || !formData.category_id) {
         toast({
@@ -214,6 +220,8 @@ const Subscriptions = () => {
         ledger_category_id: null
       };
 
+      savingRef.current = true;
+      setSaving(true);
       if (editingSubscription) {
         await updateSubscription(editingSubscription.id, subscriptionData);
         toast({ title: 'Subscription updated' });
@@ -228,7 +236,7 @@ const Subscriptions = () => {
       setIsAddDialogOpen(false);
       setEditingSubscription(null);
       resetForm();
-      loadData();
+      await loadData({ quiet: true });
     } catch (error) {
       console.error('Error saving subscription:', error);
       toast({
@@ -236,6 +244,9 @@ const Subscriptions = () => {
         description: 'Failed to save subscription',
         variant: 'destructive'
       });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -243,7 +254,7 @@ const Subscriptions = () => {
     try {
       await deleteSubscription(id);
       toast({ title: 'Subscription deleted' });
-      loadData();
+      loadData({ quiet: true });
     } catch (error) {
       console.error('Error deleting subscription:', error);
       toast({
@@ -417,8 +428,8 @@ const Subscriptions = () => {
                     />
                   </div>
                 </div>
-                <Button onClick={handleSubmit} className="w-full">
-                  {editingSubscription ? 'Update Subscription' : 'Add Subscription'}
+                <Button onClick={handleSubmit} disabled={saving} className="w-full">
+                  {saving ? 'Saving…' : editingSubscription ? 'Update Subscription' : 'Add Subscription'}
                 </Button>
               </DialogContent>
             </Dialog>
