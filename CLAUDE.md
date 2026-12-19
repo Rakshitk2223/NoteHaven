@@ -152,17 +152,22 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
 - **Styling:** design tokens only (`bg-background`, `text-foreground`, `border-border`, `text-primary`,
   `text-accent-2`, `text-success`, `text-warning`, …); no raw colours when a token exists. Tailwind
   classes must appear literally in source — building `md:${x}` strings produces classes that don't exist.
-- **Aurora design system:** charcoal canvas, indigo (`--primary`) → cyan (`--accent-2`) gradient
-  accents, glass surfaces with soft glow. Utilities in `index.css`: `.gradient-text[-soft]`,
-  `.bg-gradient-brand[-soft]`, `.zen-card` (workhorse card), `.aurora-card` (hero/stat tile), `.glass`
-  / `.glass-strong`, `.glow` + `shadow-glow*`, `.chip-tint`, `.loading-shimmer` (skeletons).
-  `<Button variant="gradient">` is the one hero CTA per screen; `default` is solid indigo + glow.
+- **Aurora design system:** charcoal canvas, one accent (`--primary`); `--accent-2` (cyan) is for data
+  only (progress fills, charts). **How the tokens are used lives in `docs/UI-RULES.md`; when a screen
+  and that file disagree, the screen is wrong.** In short: one primary `<Button>` (`default`, solid, no
+  glow) per screen; `variant="gradient"` is retired (an alias of `default`); `bg-gradient-brand` only on
+  the NoteHaven mark, the Media door's hero and progress fills; `gradient-text` retired from titles and
+  numbers; no glow on buttons, cards or icons at rest; glass only for chrome over scrolling content;
+  cards are solid `bg-card`. Text never under 12 px (`text-xs` = `max(0.75rem, 12px)`, no
+  `text-[10px]`/`[11px]`); control sizes in px; the `touch:` variant (`@media (pointer: coarse)`) gives
+  44 px targets on phone and iPad. Utilities still in `index.css`: `.zen-card`, `.aurora-card`,
+  `.glass` / `.glass-strong`, `.chip-tint`, `.loading-shimmer` (skeletons).
 - **Themes and preferences:** theme families `aurora` (default), `netflix`, `prime` (`lib/themes.ts`);
   mode is light / dark / system. `applyTheme` rewrites `--primary`, so follow it with
   `applyPreferencesToDOM(getCachedPrefs())` or a custom accent reverts. User preferences go through
   `usePreferences().update()` (stored in localStorage and in `user_preferences`).
 - **Page shell:** content pages render through `<PageShell title icon actions subtitle …>` (sidebar,
-  gradient header, `lg:hidden` mobile hamburger, entrance transition); Notes and Calendar
+  plain `text-h1` header, `lg:hidden` mobile hamburger, entrance transition); Notes and Calendar
   are bespoke full-height pages (Media renders through PageShell). Page roots stay transparent so `<AuroraBackdrop/>` shows through.
   `ui/dialog.tsx` and `ui/sheet.tsx` are already mobile-safe — no per-dialog width hacks.
 - **Motion:** the shared helpers in `components/ui/motion.tsx` (`PageTransition`, `Stagger`/`StaggerItem`,
