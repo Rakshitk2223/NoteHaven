@@ -8,7 +8,7 @@
 // casProgressWrite). Status is his own field, saved straight to his row.
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, FolderInput, ImageIcon, ImageOff, Link2, Minus, MoreHorizontal, Pencil, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
+import { Check, ExternalLink, FolderInput, History as HistoryIcon, ImageIcon, ImageOff, Link2, Minus, MoreHorizontal, Pencil, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
 import { removeAdded } from '@/lib/media-add';
 import { moveTitles } from '@/lib/media-category-move';
 import { kindOf, typeNames } from '@/lib/media-types';
@@ -47,7 +47,7 @@ import { setCoverPinned, unlinkEntry } from '@/lib/media-link';
 
 // The old page's Change cover dialog, unchanged (a pick pins; Search the web only on tap; refusals say why).
 const ChangeCover = lazy(() => import('@/components/media/ChangeCover'));
-import { undoBatch } from '@/lib/media-bulk';
+import { lastCoverChange, restoreCoverChange, undoBatch } from '@/lib/media-bulk';
 import { pickRefusalText } from '@/lib/cover-copy';
 
 interface TitleSheetProps {
@@ -82,6 +82,14 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
         .eq('source', item!.source!).eq('source_id', item!.source_id!).maybeSingle();
       return data as { title: string | null; description: string | null; country: string | null; year: number | null } | null;
     },
+  });
+  // "Restore previous cover": this title's last cover change (7 days), while it still shows that cover.
+  const coverCur = { cover_image: item?.cover_image ?? null, cover_origin: (item as { cover_origin?: string | null } | null)?.cover_origin ?? null, cover_pinned: !!item?.cover_pinned };
+  const prevCover = useQuery({
+    queryKey: ['coverRestore', id, coverCur.cover_image, coverCur.cover_pinned, coverCur.cover_origin],
+    enabled: id != null,
+    staleTime: 60_000,
+    queryFn: () => lastCoverChange(id!, coverCur).catch(() => null),
   });
   const show = useShowParts(isWatchable(item ?? { type: '' }) ? (item as ShowItem | null) : null);
   const [partKey, setPartKey] = useState<string | null>(null);
@@ -210,6 +218,19 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
     });
   };
 
+  /** Put the cover back as it was before his last cover change here (a missed 5 s Undo isn't a dead end). */
+  const restorePrevCover = async () => {
+    const c = prevCover.data;
+    if (!c) return;
+    const ok = await restoreCoverChange(c).catch(() => false);
+    refreshLists();
+    void qc.invalidateQueries({ queryKey: ['coverRestore'] });
+    void qc.invalidateQueries({ queryKey: ['mediaBulkLatest'] });
+    toast(ok
+      ? { title: 'Previous cover back', description: item.title }
+      : { title: 'Couldn’t restore the cover', description: 'It changed since. Nothing was touched.', variant: 'destructive' });
+  };
+
   /** A pinned cover can't be changed until it's unpinned (the Change cover dialog says so): one tap here. */
   const unpinCover = async () => {
     const res = await setCoverPinned(item.id, false);
@@ -285,6 +306,9 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                 <DropdownMenuContent align="start" className="w-60">
                   <DropdownMenuItem className="min-h-11" onSelect={() => setDetailsOpen(true)}><Pencil className="h-4 w-4" /> Edit details…</DropdownMenuItem>
                   <DropdownMenuItem className="min-h-11" onSelect={() => setCoverOpen(true)}><ImageIcon className="h-4 w-4" /> Change cover…</DropdownMenuItem>
+                  {prevCover.data && (
+                    <DropdownMenuItem className="min-h-11" onSelect={() => void restorePrevCover()}><HistoryIcon className="h-4 w-4" /> Restore previous cover</DropdownMenuItem>
+                  )}
                   {item.cover_image && (
                     <DropdownMenuItem className="min-h-11" onSelect={() => void removeCover()}><ImageOff className="h-4 w-4" /> Remove cover</DropdownMenuItem>
                   )}

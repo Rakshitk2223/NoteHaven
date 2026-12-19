@@ -46,29 +46,30 @@ describe('fixInChunks ("Fix all" in Wrong covers)', () => {
 
 describe('pickCover ("Change cover…": his pick always wins)', () => {
   // One in-memory row, with the real rules: setCover/setCovers refuse a pinned row and
-  // need the cover he saw; a cover Undo restores only while the row is unpinned.
+  // need the cover he saw; `pin` pins in the same write and journal entry; a cover Undo
+  // restores only while the row still holds what the entry wrote (pin included).
   const make = () => {
     const row = { id: 1, cover_image: 'https://old.jpg' as string | null, cover_pinned: false, cover_origin: 'source' as string | null };
-    let journal: { before: string | null; beforeOrigin: string | null; after: string } | null = null;
-    const setCovers = async (changes: Array<{ id: number; url: string | null; origin: string; expect: string | null }>) => {
+    let journal: { before: string | null; beforeOrigin: string | null; after: string; pinned: boolean } | null = null;
+    const setCovers = async (changes: Array<{ id: number; url: string | null; origin: string; expect: string | null }>, j: { pin?: boolean } = {}) => {
       const written: number[] = []; const skipped: Record<number, 'pinned' | 'changed'> = {};
       for (const c of changes) {
         if (row.cover_pinned) { skipped[c.id] = 'pinned'; continue; }
         if (row.cover_image !== c.expect) { skipped[c.id] = 'changed'; continue; }
-        journal = { before: row.cover_image, beforeOrigin: row.cover_origin, after: c.url! };
-        row.cover_image = c.url; row.cover_origin = c.origin; written.push(c.id);
+        journal = { before: row.cover_image, beforeOrigin: row.cover_origin, after: c.url!, pinned: !!j.pin };
+        row.cover_image = c.url; row.cover_origin = c.origin; row.cover_pinned = !!j.pin; written.push(c.id);
       }
       return { batchId: 'b', written, skipped };
     };
     const deps = {
-      setCover: (id: number, url: string | null, origin: string, o: { expect: string | null }) => setCovers([{ id, url, origin, expect: o.expect }]),
+      setCover: (id: number, url: string | null, origin: string, o: { expect: string | null; pin?: boolean }) => setCovers([{ id, url, origin, expect: o.expect }], { pin: o.pin }),
       setCoverPinned: async (_id: number, pinned: boolean) => {
         const was = row.cover_pinned; row.cover_pinned = pinned;
         return { ok: true as const, undo: async () => { row.cover_pinned = was; return true; } };
       },
       undoBatch: async () => {
-        if (!journal || row.cover_pinned || row.cover_image !== journal.after) return { restored: 0 };
-        row.cover_image = journal.before; row.cover_origin = journal.beforeOrigin; return { restored: 1 };
+        if (!journal || row.cover_pinned !== journal.pinned || row.cover_image !== journal.after) return { restored: 0 };
+        row.cover_image = journal.before; row.cover_origin = journal.beforeOrigin; row.cover_pinned = false; return { restored: 1 };
       },
     };
     return { row, deps, setCovers };
@@ -76,21 +77,31 @@ describe('pickCover ("Change cover…": his pick always wins)', () => {
   const coverRow = (r: { cover_image: string | null; cover_pinned: boolean; cover_origin: string | null }) =>
     ({ id: 1, title: 't', type: 'Manhwa', link_status: 'linked', source: 'anilist', source_id: '1', ...r }) as never;
 
-  it('a pick writes the cover and pins it', async () => {
+  it('a pick writes the cover pinned, in one journaled write (no separate pin call)', async () => {
     const { pickCover } = await import('../cover-row');
     const { row, deps } = make();
+    const pinSpy = vi.spyOn(deps, 'setCoverPinned');
     const r = await pickCover(coverRow(row), 'https://mine.jpg', 'search' as never, deps as never);
     expect(r).toMatchObject({ ok: true, pinned: true });
     expect(row).toMatchObject({ cover_image: 'https://mine.jpg', cover_pinned: true });
+    expect(pinSpy).not.toHaveBeenCalled();
   });
 
-  it('Undo restores the old cover AND unpins (pin first, so the cover guard lets it through)', async () => {
+  it('Undo restores the old cover AND unpins in one step', async () => {
     const { pickCover } = await import('../cover-row');
     const { row, deps } = make();
     const r = await pickCover(coverRow(row), 'https://mine.jpg', 'search' as never, deps as never);
     if (!r.ok) throw new Error('pick failed');
     expect(await r.undo()).toBe(true);
     expect(row).toMatchObject({ cover_image: 'https://old.jpg', cover_pinned: false, cover_origin: 'source' });
+  });
+
+  it('after the toast is gone, the batch Undo alone still puts it back (the pin is in the journal)', async () => {
+    const { pickCover } = await import('../cover-row');
+    const { row, deps } = make();
+    await pickCover(coverRow(row), 'https://mine.jpg', 'search' as never, deps as never);
+    expect(await deps.undoBatch()).toEqual({ restored: 1 });
+    expect(row).toMatchObject({ cover_image: 'https://old.jpg', cover_pinned: false });
   });
 
   it('a picked (pinned) cover is skipped by Fix all', async () => {

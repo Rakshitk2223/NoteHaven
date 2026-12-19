@@ -75,7 +75,7 @@ export async function fixInChunks(
 export interface PickDeps {
   /** E2: copy into NoteHaven storage first (absent = no copying, the pre-E2 behaviour). */
   copy?: Copier;
-  setCover: (id: number, url: string | null, origin: CoverOrigin, opts: { expect: string | null }) => Promise<CoverWriteResult>;
+  setCover: (id: number, url: string | null, origin: CoverOrigin, opts: { expect: string | null; pin?: boolean }) => Promise<CoverWriteResult>;
   setCoverPinned: (id: number, pinned: boolean) => Promise<{ ok: true; undo: () => Promise<boolean> } | { ok: false; reason: string; message?: string }>;
   undoBatch: (batchId: string) => Promise<{ restored: number }>;
 }
@@ -86,12 +86,13 @@ export type PickOutcome =
   | { ok: false; reason: string };
 
 /**
- * A "Change cover…" pick is HIS pick, and his pick always wins (PLAN §D): write
- * the cover through the one writer (compare-and-swap on the cover he saw), then
- * PIN it, so no later link or "Fix all" replaces it. Picking the current cover
- * just pins it, and so does a pick whose copy IS the current cover (E2 dedupes
- * to the same storage URL). Undo reverses both, pin first: the cover's own journal entry
- * only restores while the row is unpinned (the guard that protects a later pin).
+ * A "Change cover…" pick is HIS pick, and his pick always wins (PLAN §D): the
+ * cover goes in through the one writer (compare-and-swap on the cover he saw)
+ * already PINNED, in one write and one journal entry, so no later link or
+ * "Fix all" replaces it, and its Undo (the toast, or later "Undo last bulk
+ * change" / "Restore previous cover") puts the old cover back unpinned in one
+ * step. Picking the current cover just pins it, and so does a pick whose copy
+ * IS the current cover (E2 dedupes to the same storage URL).
  */
 export async function pickCover(
   row: CoverRow, url: string, origin: CoverOrigin, deps: PickDeps, opts: { copyOnly?: boolean } = {},
@@ -111,19 +112,17 @@ export async function pickCover(
     same = saved === row.cover_image;
   }
   if (!same) {
-    const res = await deps.setCover(row.id, saved, origin, { expect: row.cover_image });
+    const res = await deps.setCover(row.id, saved, origin, { expect: row.cover_image, pin: true });
     if (res.unchanged?.includes(row.id)) same = true;
     else if (!res.written.includes(row.id)) return { ok: false, reason: res.skipped[row.id] ?? 'changed' };
     else batchId = res.batchId;
   }
-  const undoCover = async () => (batchId ? (await deps.undoBatch(batchId)).restored > 0 : true);
+  if (batchId) {
+    const id = batchId;
+    return { ok: true, pinned: true, url: saved, same: false, undo: async () => (await deps.undoBatch(id)).restored > 0 };
+  }
+  // Already the cover: the pick only pins it.
   const pin = await deps.setCoverPinned(row.id, true);
-  if (pin.ok === false) return { ok: true, pinned: false, url: saved, same, undo: undoCover };
-  return {
-    ok: true,
-    pinned: true,
-    url: saved,
-    same,
-    undo: async () => (await pin.undo()) && undoCover(),
-  };
+  if (pin.ok === false) return { ok: true, pinned: false, url: saved, same, undo: async () => true };
+  return { ok: true, pinned: true, url: saved, same, undo: () => pin.undo() };
 }

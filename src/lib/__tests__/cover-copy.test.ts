@@ -31,7 +31,8 @@ describe('pickCover with E2', () => {
     const d = deps();
     const r = await pickCover(row, 'https://uploads.mangadex.org/c.jpg', 'source', { ...d, copy: async () => ({ url: STORE, deduped: false }) }, { copyOnly: true });
     expect(r).toMatchObject({ ok: true, pinned: true, url: STORE });
-    expect(d.setCover).toHaveBeenCalledWith(1, STORE, 'source', { expect: null });
+    expect(d.setCover).toHaveBeenCalledWith(1, STORE, 'source', { expect: null, pin: true });
+    expect(d.setCoverPinned).not.toHaveBeenCalled();
   });
   it('a copy-only pick with no copy possible fails with the reason (nothing written)', async () => {
     const d = deps();

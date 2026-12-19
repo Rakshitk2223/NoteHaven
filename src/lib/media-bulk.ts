@@ -88,12 +88,6 @@ export async function writeJournal(batchId: string, kind: BulkKind, entries: Jou
 }
 
 /**
- * The newest BULK change that hasn't been undone, or null. A one-row 'cover'
- * batch is a single pick or single fix ("Change cover…", "Use this"): it has its
- * own toast Undo and must not take over "Undo last bulk change" from the import
- * or link batch behind it (whose Undo would then skip the now-pinned cover).
- */
-/**
  * How many of a batch's entries Undo could still put back (pure): the title
  * still exists and still holds every guarded value the change wrote. Deleted
  * titles and rows he changed since don't count.
@@ -132,6 +126,12 @@ async function restorableIn(batchId: string): Promise<number> {
 /** Batches looked at before giving up (each costs a couple of reads). */
 const UNDO_LOOKBACK = 10;
 
+/**
+ * The newest change of ANY kind that hasn't been undone and still has something
+ * to put back, or null. A single cover pick counts (since a pick journals its pin,
+ * its Undo works after the toast is gone); an older pick that journaled no pin
+ * holds nothing restorable and is passed over.
+ */
 export async function latestUndoableBatch(): Promise<BulkBatch | null> {
   const { data, error } = await supabase
     .from('media_bulk_journal' as never)
@@ -150,7 +150,6 @@ export async function latestUndoableBatch(): Promise<BulkBatch | null> {
       .select('id', { count: 'exact', head: true })
       .eq('batch_id', r.batch_id)
       .is('undone_at', null);
-    if (isSingleCoverChange(r.kind, count ?? 0)) continue;
     // A batch with nothing Undo could still put back (its titles deleted, or all changed since)
     // isn't offered: the previous one is. Its journal rows stay as they are.
     let rows: number;
@@ -161,8 +160,66 @@ export async function latestUndoableBatch(): Promise<BulkBatch | null> {
   return null;
 }
 
-/** A one-title cover change (a pick or a single fix): not a "bulk change". */
-export const isSingleCoverChange = (kind: BulkKind, rows: number) => kind === 'cover' && rows <= 1;
+// ---------------------------------------------------------------------------
+// "Restore previous cover" (the title sheet): one title's last cover change
+// ---------------------------------------------------------------------------
+
+/** How long a title sheet offers "Restore previous cover" after a cover change. */
+export const COVER_RESTORE_WINDOW_MS = 7 * 24 * 3600_000;
+
+const COVER_COLS = new Set(['cover_image', 'cover_origin', 'cover_pinned']);
+
+/** An entry that changed this title's cover and nothing else (a pick, a fix, an import's cover). */
+export const isCoverOnly = (e: Pick<JournalEntry, 'op' | 'after'>) =>
+  e.op === 'update' && 'cover_image' in (e.after ?? {}) && Object.keys(e.after).every((k) => COVER_COLS.has(k));
+
+export interface CoverChangeEntry { id: number; kind: BulkKind; entry: JournalEntry; created_at: string }
+
+/**
+ * Pure: of a title's open journal entries (newest first), its last cover change,
+ * if the title still shows exactly what that change wrote. Never an older one:
+ * once he has changed the cover again, the change before isn't "previous".
+ */
+export function lastCoverChangeOf(
+  rows: ReadonlyArray<StoredEntry & { created_at: string }>,
+  current: Record<string, unknown>,
+): CoverChangeEntry | null {
+  const last = rows.find((r) => isCoverOnly(r));
+  if (!last || last.media_id == null) return null;
+  const ok = restorableCount([last], new Map([[last.media_id, current]])) === 1;
+  return ok ? { id: last.id, kind: last.kind, entry: last, created_at: last.created_at } : null;
+}
+
+/** This title's last cover change inside the window that Undo could still put back, or null. */
+export async function lastCoverChange(mediaId: number, current: Record<string, unknown>): Promise<CoverChangeEntry | null> {
+  const since = new Date(Date.now() - COVER_RESTORE_WINDOW_MS).toISOString();
+  const { data, error } = await supabase
+    .from('media_bulk_journal' as never)
+    .select('id, kind, op, media_id, before, after, created_at')
+    .eq('media_id', mediaId)
+    .is('undone_at', null)
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(5);
+  if (error) throw error;
+  return lastCoverChangeOf((data ?? []) as unknown as Array<StoredEntry & { created_at: string }>, { ...current, id: mediaId });
+}
+
+/**
+ * Put ONE title's cover change back (compare-and-swap, like any Undo) and close
+ * only that entry: the rest of its batch (a "Fix all", an import) stays undoable.
+ */
+export async function restoreCoverChange(c: CoverChangeEntry): Promise<boolean> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const userId = session?.user?.id;
+  if (!userId) throw new Error('Not signed in');
+  const r = await restoreEntry(c.entry, c.kind, userId);
+  if (r !== 'restored') return false;
+  const { error } = await supabase.from('media_bulk_journal' as never)
+    .update({ undone_at: new Date().toISOString() } as never).in('id', [c.id]);
+  if (error) console.error('Could not mark the cover change undone:', error);
+  return true;
+}
 
 // Structural type for a filter chain whose column names are runtime values.
 type Guarded = {

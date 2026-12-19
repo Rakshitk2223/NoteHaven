@@ -170,15 +170,25 @@ describe('bulk journal + undo', () => {
     expect(again).toEqual({ restored: 0, removed: 0, skipped: 0, deleted: 0, failed: 0 });
   });
 
-  it('a single cover pick after an import does not take over "Undo last bulk change"', async () => {
+  it('"Undo last bulk change" offers the newest change of any kind, a single cover pick included', async () => {
     tracker.set(1, { id: 1, user_id: 'u', current_chapter: 40 });
     tracker.set(2, { id: 2, user_id: 'u', current_chapter: 9 });
     await writeJournal('imp', 'import', [
       { media_id: 1, op: 'update', before: { current_chapter: 10 }, after: { current_chapter: 40 } },
       { media_id: 2, op: 'update', before: { current_chapter: 3 }, after: { current_chapter: 9 } },
     ]);
-    await writeJournal('pick', 'cover', [{ media_id: 1, op: 'update', before: { cover_image: null }, after: { cover_image: 'x', cover_pinned: false } }]);
+    // An OLD-style pick (pin written outside the journal): nothing restorable, so passed over.
+    await writeJournal('oldpick', 'cover', [{ media_id: 1, op: 'update', before: { cover_image: null }, after: { cover_image: 'w', cover_pinned: false } }]);
+    Object.assign(tracker.get(1)!, { cover_image: 'w', cover_pinned: true });
     expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'imp', kind: 'import', rows: 2 });
+    // A pick that journals its pin is the newest change, and is offered.
+    await writeJournal('pick', 'cover', [{ media_id: 1, op: 'update', before: { cover_image: 'w', cover_pinned: false }, after: { cover_image: 'x', cover_pinned: true } }]);
+    Object.assign(tracker.get(1)!, { cover_image: 'x', cover_pinned: true });
+    expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'pick', kind: 'cover', rows: 1 });
+    // ...and its Undo works long after the toast: the old cover back, unpinned.
+    expect(await undoBatch('pick')).toMatchObject({ restored: 1 });
+    expect(tracker.get(1)).toMatchObject({ cover_image: 'w', cover_pinned: false });
+    Object.assign(tracker.get(1)!, { cover_image: null, cover_pinned: false });
     // A real bulk cover fix (2+ rows) is a bulk change and does show.
     await writeJournal('fix', 'cover', [
       { media_id: 1, op: 'update', before: { cover_image: 'x' }, after: { cover_image: 'y' } },
@@ -230,5 +240,38 @@ describe('undoPrompt names the batch (G12: no silent fall-through)', () => {
     // nothing undone yet this session: the plain naming
     const imp = { batch_id: 'b-imp', kind: 'import' as const, created_at: '2026-12-01T21:40:00Z', rows: 1 };
     expect(undoPrompt(imp, null, fmt)).toEqual({ title: 'Undo the reader import from 21:40?', body: 'Reader import · 1 title · 21:40. Titles changed since are left alone.', older: false });
+  });
+});
+
+describe('"Restore previous cover" (one title, one entry)', () => {
+  const entry = (id: number, after: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ id, kind: 'cover', op: 'update', media_id: 7, before: { cover_image: 'old', cover_origin: null, cover_pinned: false }, after, created_at: `t${id}`, ...extra }) as never;
+
+  it('offers the newest cover-only change while the title still shows it; never an older one', async () => {
+    const { lastCoverChangeOf } = await import('../media-bulk');
+    const cur = { id: 7, cover_image: 'new', cover_origin: 'search', cover_pinned: true };
+    const pick = entry(2, { cover_image: 'new', cover_origin: 'search', cover_pinned: true });
+    expect(lastCoverChangeOf([pick, entry(1, { cover_image: 'old', cover_origin: null, cover_pinned: false })], cur)).toMatchObject({ id: 2 });
+    // Changed since (unpinned by hand): the newest isn't restorable, and the older one is NOT offered instead.
+    expect(lastCoverChangeOf([pick, entry(1, { cover_image: 'new', cover_origin: 'search', cover_pinned: false })], { ...cur, cover_pinned: false })).toBeNull();
+    // A link entry that also wrote a cover is not a cover-only change.
+    expect(lastCoverChangeOf([entry(3, { cover_image: 'new', link_status: 'linked' }, { kind: 'link' })], cur)).toBeNull();
+  });
+
+  it('puts one title back and closes only its entry (the rest of a Fix all stays undoable)', async () => {
+    const { restoreCoverChange } = await import('../media-bulk');
+    tracker.set(7, { id: 7, user_id: 'u', cover_image: 'new', cover_origin: 'search', cover_pinned: true });
+    tracker.set(8, { id: 8, user_id: 'u', cover_image: 'b2', cover_origin: 'source', cover_pinned: false });
+    await writeJournal('fix', 'cover', [
+      { media_id: 7, op: 'update', before: { cover_image: 'old', cover_origin: null, cover_pinned: false }, after: { cover_image: 'new', cover_origin: 'search', cover_pinned: true } },
+      { media_id: 8, op: 'update', before: { cover_image: 'b1', cover_origin: null, cover_pinned: false }, after: { cover_image: 'b2', cover_origin: 'source', cover_pinned: false } },
+    ]);
+    const e = journal.find((j) => j.media_id === 7)!;
+    expect(await restoreCoverChange({ id: e.id as number, kind: 'cover', entry: e as never, created_at: 'x' })).toBe(true);
+    expect(tracker.get(7)).toMatchObject({ cover_image: 'old', cover_pinned: false });
+    expect(journal.filter((j) => j.undone_at).map((j) => j.media_id)).toEqual([7]);
+    expect(await latestUndoableBatch()).toMatchObject({ batch_id: 'fix', rows: 1 });
+    // A second tap after it changed: nothing touched.
+    expect(await restoreCoverChange({ id: e.id as number, kind: 'cover', entry: e as never, created_at: 'x' })).toBe(false);
   });
 });

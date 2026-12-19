@@ -162,8 +162,7 @@ export function CoverRestoreSheet({ onClose }: { onClose: () => void }) {
             {result.unfetchable > 0 && <p className="text-muted-foreground">{plural(result.unfetchable, 'old cover')} could not be fetched (the site no longer serves it); left as {result.unfetchable === 1 ? 'it is' : 'they are'}.</p>}
             {result.changed > 0 && <p className="text-muted-foreground">{plural(result.changed, 'title')} changed while this ran; left alone.</p>}
             {result.stopped && <p className="text-muted-foreground">{STOPPED_TEXT[result.stopped]}{result.left ? ` ${plural(result.left, 'title')} not reached.` : ''}</p>}
-            {/* A one-title cover batch isn't a "bulk change" (isSingleCoverChange): unpin it from its sheet instead. */}
-            {result.restored > 1 && <p className="text-xs text-muted-foreground">Undo last bulk change (in the ⋯ menu) unpins them and puts the link’s art back.</p>}
+            {result.restored > 0 && <p className="text-xs text-muted-foreground">Undo last bulk change (in the ⋯ menu) unpins them and puts the link’s art back.</p>}
           </div>
         )}
 

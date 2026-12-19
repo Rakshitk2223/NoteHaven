@@ -304,9 +304,13 @@ export async function setCovers(changes: CoverChange[], journal: { batchId?: str
   return { batchId: written.length ? batchId : null, written, skipped, unchanged };
 }
 
-/** One cover (the "Change cover…" pick, "Remove cover", a single fix). */
-export async function setCover(id: number, url: string | null, origin: CoverOrigin, opts: { expect: string | null }): Promise<CoverWriteResult> {
-  return setCovers([{ id, url, origin, expect: opts.expect }]);
+/**
+ * One cover (the "Change cover…" pick, "Remove cover", a single fix). `pin`: his
+ * pick, pinned in the same guarded write and journal entry, so any later Undo
+ * (the toast, "Undo last bulk change", "Restore previous cover") unpins it too.
+ */
+export async function setCover(id: number, url: string | null, origin: CoverOrigin, opts: { expect: string | null; pin?: boolean }): Promise<CoverWriteResult> {
+  return setCovers([{ id, url, origin, expect: opts.expect }], { pin: !!opts.pin });
 }
 
 /** The reader app's thumbnails for a title (media_import_map), newest first. */
