@@ -23,6 +23,7 @@ import {
   type WishlistItem, type WishlistDraft, type WishlistStatus,
 } from '@/lib/wishlist';
 import { quoted } from '@/components/confirm-copy';
+import { withScheme } from '@/lib/url';
 
 // Currency is implicitly INR across the app's money features.
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -64,7 +65,7 @@ const parsePrice = (raw: string): number | null => {
 
 const formToDraft = (f: FormDraft): WishlistDraft => ({
   name: f.name,
-  url: f.url,
+  url: withScheme(f.url),
   current_price: parsePrice(f.current_price),
   target_price: parsePrice(f.target_price),
   notes: f.notes,
@@ -102,7 +103,9 @@ function WishlistCard({ item, onEdit, onUpdatePrice, onTogglePurchased, onDelete
 }) {
   const deal = isDeal(item);
   const purchased = item.status === 'purchased';
-  const host = item.url ? urlHost(item.url) : null;
+  // Older rows may lack https:// (typed bare): open them as https, not as a path.
+  const href = withScheme(item.url);
+  const host = href ? urlHost(href) : null;
   const history = priceHistory(item);
   const lastCheck = history.length > 0 ? history[history.length - 1].at : null;
   const bothPrices = item.current_price != null && item.target_price != null;
@@ -141,7 +144,7 @@ function WishlistCard({ item, onEdit, onUpdatePrice, onTogglePurchased, onDelete
       {/* Store link */}
       {host && item.url && (
         <a
-          href={item.url}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
@@ -309,7 +312,11 @@ const Wishlist = () => {
     try {
       const draft = formToDraft(form);
       if (editing) {
-        const updated = await updateWishlistItem(editing.id, draft);
+        // A new price typed in Edit is a price check too: it goes through
+        // updatePrice so it lands in the history (it used to skip it).
+        const priceChanged = draft.current_price != null && draft.current_price !== editing.current_price;
+        let updated = await updateWishlistItem(editing.id, priceChanged ? { ...draft, current_price: undefined } : draft);
+        if (priceChanged) updated = await updatePrice(editing.id, draft.current_price!);
         replaceItem(updated);
         toast({ title: 'Updated' });
       } else {

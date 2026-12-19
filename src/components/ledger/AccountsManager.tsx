@@ -23,7 +23,9 @@ function AccountRow({ account, onChanged }: { account: LedgerAccount; onChanged:
   // Removing an account unassigns its entries and visibly moves the
   // "Money in hand" tiles, so it needs a confirm step like every other delete.
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const dirty = name !== account.name || kind !== account.kind || String(account.opening_balance ?? 0) !== opening;
+  // Compare the opening balance as a number: "1000.50" against a stored 1000.5
+  // kept Save on screen after it had saved.
+  const dirty = name !== account.name || kind !== account.kind || (parseFloat(opening) || 0) !== Number(account.opening_balance ?? 0);
   const Icon = KIND_ICON[kind] || Landmark;
 
   const save = async () => {
@@ -46,20 +48,22 @@ function AccountRow({ account, onChanged }: { account: LedgerAccount; onChanged:
   };
 
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-border p-2">
+    // Phone: the name gets its own line (it was squeezed to ~20 px and Save pushed
+    // Remove out of the sheet); from sm up it's one row again.
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2 sm:flex-nowrap">
       <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground">
         <Icon className="h-4 w-4" />
       </span>
-      <Input value={name} onChange={(e) => setName(e.target.value)} className="h-8 flex-1 min-w-0" placeholder="Account name" />
+      <Input value={name} onChange={(e) => setName(e.target.value)} className="h-8 min-w-0 flex-1 basis-[calc(100%-2.5rem)] sm:basis-auto" placeholder="Account name" aria-label="Account name" />
       <Select value={kind} onValueChange={(v) => setKind(v as AccountKind)}>
-        <SelectTrigger className="h-8 w-[110px] flex-shrink-0"><SelectValue /></SelectTrigger>
+        <SelectTrigger className="h-8 w-[110px] flex-shrink-0" aria-label="Account type"><SelectValue /></SelectTrigger>
         <SelectContent>
           {ACCOUNT_KIND_ORDER.map((k) => <SelectItem key={k} value={k}>{ACCOUNT_KINDS[k].label}</SelectItem>)}
         </SelectContent>
       </Select>
       <Input
-        type="number" step="0.01" value={opening} onChange={(e) => setOpening(e.target.value)}
-        className="h-8 w-28 flex-shrink-0 text-right tabular-nums" placeholder="Opening" title="Opening balance"
+        type="number" inputMode="decimal" step="0.01" value={opening} onChange={(e) => setOpening(e.target.value)}
+        className="h-8 w-28 min-w-0 flex-1 text-right tabular-nums sm:flex-none" placeholder="Opening" aria-label="Opening balance"
       />
       {dirty && <Button size="sm" className="h-8 flex-shrink-0" disabled={busy} onClick={save}>Save</Button>}
       <Button size="icon-sm" variant="ghost" className="h-8 w-8 flex-shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy} onClick={() => setConfirmOpen(true)} aria-label="Remove account">
@@ -118,16 +122,16 @@ export function AccountsManager({ open, onOpenChange, accounts, onChanged }: Pro
           {accounts.map((a) => <AccountRow key={a.id} account={a} onChanged={onChanged} />)}
         </div>
 
-        <div className="mt-2 flex items-center gap-2 rounded-lg border border-dashed border-border p-2">
-          <Input value={newName} onChange={(e) => setNewName(e.target.value)} className="h-8 flex-1 min-w-0" placeholder="New account (e.g. HDFC, Cash)" onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-2 sm:flex-nowrap">
+          <Input value={newName} onChange={(e) => setNewName(e.target.value)} className="h-8 min-w-0 flex-1 basis-full sm:basis-auto" placeholder="New account (e.g. HDFC, Cash)" aria-label="New account name" onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
           <Select value={newKind} onValueChange={(v) => setNewKind(v as AccountKind)}>
-            <SelectTrigger className="h-8 w-[110px] flex-shrink-0"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-8 w-[110px] flex-shrink-0" aria-label="New account type"><SelectValue /></SelectTrigger>
             <SelectContent>
               {ACCOUNT_KIND_ORDER.map((k) => <SelectItem key={k} value={k}>{ACCOUNT_KINDS[k].label}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Input type="number" step="0.01" value={newOpening} onChange={(e) => setNewOpening(e.target.value)} className="h-8 w-28 flex-shrink-0 text-right tabular-nums" placeholder="Opening" />
-          <Button size="sm" className="h-8 flex-shrink-0" disabled={busy || !newName.trim()} onClick={add}>
+          <Input type="number" inputMode="decimal" step="0.01" value={newOpening} onChange={(e) => setNewOpening(e.target.value)} className="h-8 w-28 min-w-0 flex-1 text-right tabular-nums sm:flex-none" placeholder="Opening" aria-label="New account opening balance" />
+          <Button size="sm" className="h-8 flex-shrink-0" disabled={busy || !newName.trim()} onClick={add} aria-label="Add account">
             <Plus className="h-4 w-4" />
           </Button>
         </div>

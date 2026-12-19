@@ -34,6 +34,7 @@ import {
   fetchUserTags, fetchTagsForWorkProjects, setWorkProjectTags, createTag, type Tag,
 } from '@/lib/tags';
 import { quoted } from '@/components/confirm-copy';
+import { withScheme } from '@/lib/url';
 
 const VIEW_STORAGE_KEY = 'work-projects-view';
 
@@ -101,18 +102,19 @@ const formToDraft = (f: FormDraft): WorkDraft => {
     duration_unit: durationValue != null && durationValue > 0 ? f.duration_unit : null,
     hours: parseNum(f.hours),
     team: f.team,
-    link: f.link,
+    link: withScheme(f.link),
     status: f.status,
   };
 };
 
 /**
- * The Save button is gated on the name only. `helped` is required too, but it
+ * The Save button is gated on the name and the month. `helped` is required too, but it
  * commits token-by-token (Enter / comma / blur), so gating the button on it left
  * Save looking dead while a name sat uncommitted in the input. It is validated
- * on submit instead, with an inline message.
+ * on submit instead, with an inline message. A cleared month input is '' and was
+ * saved as "-01" ("invalid input syntax for type date").
  */
-const canSubmit = (f: FormDraft) => f.name.trim().length > 0;
+const canSubmit = (f: FormDraft) => f.name.trim().length > 0 && /^\d{4}-\d{2}$/.test(f.month);
 
 // --- Stat tile ------------------------------------------------------------------
 function StatTile({ icon: Icon, label, value, note, tint }: {
@@ -231,7 +233,9 @@ const Work = () => {
       case 'longest': sorted.sort((a, b) => durationInDays(b) - durationInDays(a)); break;
       case 'people':  sorted.sort((a, b) => b.helped.length - a.helped.length); break;
       case 'name':    sorted.sort((a, b) => a.name.localeCompare(b.name)); break;
-      // 'newest' — listWorkProjects already returns month DESC, created_at DESC.
+      // 'newest': month DESC, then newest created, as listWorkProjects returns it.
+      // Sorted here too, so a project just edited to another month moves there.
+      default: sorted.sort((a, b) => b.month.localeCompare(a.month) || (b.created_at ?? '').localeCompare(a.created_at ?? '')); break;
     }
     return sorted;
   }, [projects, search, status, month, sort]);

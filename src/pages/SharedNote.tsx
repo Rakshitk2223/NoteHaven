@@ -7,8 +7,13 @@ import { useToast } from '@/components/ui/use-toast';
 // The owner writes with Tiptap (StarterKit + Underline). Sanitising with the
 // list-preview allowlist stripped <s> and <hr>, so a recipient's first keystroke
 // permanently deleted the owner's strikethrough and rules (audit F-N06).
+// Enter in a contentEditable makes <div>s in Chrome and Safari; div isn't allowed
+// below, so its text was kept and the lines merged into the owner's paragraph.
+// Turn any div into a paragraph first (the separator is also set to <p> on mount).
+const divsToParagraphs = (html: string) => html.replace(/<div(\s[^>]*)?>/gi, '<p>').replace(/<\/div>/gi, '</p>');
+
 const sanitizeNoteHtml = (html: string) =>
-  DOMPurify.sanitize(html, {
+  DOMPurify.sanitize(divsToParagraphs(html), {
     ALLOWED_TAGS: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'hr', 'ul', 'ol', 'li',
       'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre', 'span'],
     ALLOWED_ATTR: ['class'],
@@ -168,6 +173,19 @@ const SharedNote = () => {
     };
   }, []);
 
+  // Make Enter in the body start a <p>, not a <div> (see divsToParagraphs).
+  useEffect(() => {
+    if (!allowEdit) return;
+    try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* unsupported */ }
+  }, [allowEdit]);
+
+  // The title is one line: Enter moves to the body instead of splitting it.
+  const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    contentRef.current?.focus();
+  };
+
   const handleTitleInput = () => {
     if (!note) return;
     const text = titleRef.current?.textContent || '';
@@ -198,6 +216,7 @@ const SharedNote = () => {
         contentEditable={allowEdit}
         suppressContentEditableWarning
         onInput={allowEdit ? handleTitleInput : undefined}
+        onKeyDown={allowEdit ? handleTitleKeyDown : undefined}
         className={`text-2xl sm:text-3xl font-bold mb-4 focus:outline-none ${allowEdit ? 'border-b border-transparent focus:border-border' : ''}`}
         aria-label="Note title"
       />

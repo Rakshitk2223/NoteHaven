@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
+import { withScheme } from '@/lib/url';
 
 export type Recipe = Database['public']['Tables']['recipes']['Row'];
 export type RecipeFolder = Database['public']['Tables']['recipe_folders']['Row'];
@@ -75,7 +76,7 @@ function draftToRow(draft: RecipeDraft) {
     cook_minutes: num(draft.cook_minutes),
     servings: num(draft.servings),
     difficulty: draft.difficulty,
-    source_url: draft.source_url.trim() || null,
+    source_url: withScheme(draft.source_url) || null,
     folder_id: draft.folder_id,
   };
 }
@@ -207,12 +208,23 @@ const mapMeals = (meals: MealDbMeal[] | null | undefined): MealHit[] =>
 /** TheMealDB is a free keyless API with no uptime guarantee — never wait forever. */
 const MEALDB_TIMEOUT_MS = 8000;
 
+/** TheMealDB couldn't be reached (offline, timeout, server error): not "nothing found". */
+export class MealDbUnreachable extends Error {
+  constructor() { super('Couldn’t reach TheMealDB'); this.name = 'MealDbUnreachable'; }
+}
+
 async function mealDbGet(path: string): Promise<MealDbMeal[]> {
+  let res: Response;
   try {
-    const res = await fetch(`https://www.themealdb.com/api/json/v1/1/${path}`, {
+    res = await fetch(`https://www.themealdb.com/api/json/v1/1/${path}`, {
       signal: AbortSignal.timeout(MEALDB_TIMEOUT_MS),
     });
-    if (!res.ok) return [];
+  } catch {
+    // Offline or timed out: used to come back empty, so the page said "Nothing found".
+    throw new MealDbUnreachable();
+  }
+  if (!res.ok) throw new MealDbUnreachable();
+  try {
     const json = await res.json();
     return json?.meals ?? [];
   } catch {

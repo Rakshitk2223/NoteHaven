@@ -35,6 +35,7 @@ import { DictateParse } from '@/components/recipes/DictateParse';
 import { filterPill } from '@/components/ui/filter-pill';
 import type { ParsedRecipe } from '@/lib/recipe-parse';
 import { quoted } from '@/components/confirm-copy';
+import { withScheme } from '@/lib/url';
 
 type FolderFilter = 'all' | 'favorites' | 'uncategorized' | number;
 
@@ -269,10 +270,15 @@ const Recipes = () => {
 
   const [browsed, setBrowsed] = useState(false);
 
+  // TheMealDB unreachable (offline, timeout): say so instead of "Nothing found".
+  const [importUnreachable, setImportUnreachable] = useState(false);
+
   const runImportSearch = async () => {
     setImporting(true);
     setBrowsed(true);
+    setImportUnreachable(false);
     try { setImportResults(await searchMeals(importQuery)); }
+    catch { setImportResults([]); setImportUnreachable(true); }
     finally { setImporting(false); }
   };
 
@@ -280,7 +286,9 @@ const Recipes = () => {
     setImporting(true);
     setImportQuery('');
     setBrowsed(true);
+    setImportUnreachable(false);
     try { setImportResults(await mealsByArea(area)); }
+    catch { setImportResults([]); setImportUnreachable(true); }
     finally { setImporting(false); }
   };
 
@@ -331,6 +339,13 @@ const Recipes = () => {
       setFolders((p) => [...p, f].sort((a, b) => a.name.localeCompare(b.name)));
       setNewFolder('');
     } catch { toast({ title: 'Could not add folder', variant: 'destructive' }); }
+  };
+
+  // A folder that holds recipes asks first; an empty one goes straight away.
+  const [folderToDelete, setFolderToDelete] = useState<number | null>(null);
+  const askRemoveFolder = (id: number) => {
+    if (folderCount(id) > 0) setFolderToDelete(id);
+    else void removeFolder(id);
   };
 
   const removeFolder = async (id: number) => {
@@ -551,7 +566,7 @@ const Recipes = () => {
                 )}
 
                 {detail.source_url && (
-                  <a href={detail.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
+                  <a href={withScheme(detail.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
                     <ExternalLink className="h-4 w-4" /> Source
                   </a>
                 )}
@@ -633,7 +648,12 @@ const Recipes = () => {
           </div>
           <div className="max-h-[50vh] space-y-2 overflow-y-auto">
             {importing && importResults.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Searching…</p>}
-            {!importing && browsed && importResults.length === 0 && (
+            {!importing && importUnreachable && (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Couldn’t reach TheMealDB. Check your connection and try again.
+              </p>
+            )}
+            {!importing && browsed && !importUnreachable && importResults.length === 0 && (
               <p className="py-6 text-center text-sm text-muted-foreground">
                 Nothing found — TheMealDB's free set is limited (no dosa/biryani, for example). Try a cuisine chip above, a single ingredient like "chicken", or just <span className="font-medium text-foreground">write your own</span>.
               </p>
@@ -756,7 +776,7 @@ const Recipes = () => {
                 <Folder className="h-4 w-4 text-muted-foreground" />
                 <span className="flex-1 text-sm">{f.name}</span>
                 <span className="text-xs text-muted-foreground">{folderCount(f.id)}</span>
-                <Button size="icon-sm" variant="ghost" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => removeFolder(f.id)}><X className="h-4 w-4" /></Button>
+                <Button size="icon-sm" variant="ghost" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => askRemoveFolder(f.id)} aria-label={`Delete folder ${f.name}`}><X className="h-4 w-4" /></Button>
               </div>
             ))}
           </div>
@@ -774,6 +794,15 @@ const Recipes = () => {
         description={`This permanently removes ${quoted(recipes.find((r) => r.id === deleteId)?.title, 'the recipe')}.`}
         confirmText="Delete"
         onConfirm={confirmDelete}
+      />
+
+      <ConfirmDialog
+        open={folderToDelete !== null}
+        onOpenChange={(o) => { if (!o) setFolderToDelete(null); }}
+        title={`Delete folder ${quoted(folders.find((f) => f.id === folderToDelete)?.name, 'this folder')}?`}
+        description={`Its ${folderToDelete !== null ? folderCount(folderToDelete) : 0} recipes are kept and become Uncategorized.`}
+        confirmText="Delete folder"
+        onConfirm={() => { if (folderToDelete !== null) void removeFolder(folderToDelete); setFolderToDelete(null); }}
       />
     </PageShell>
   );

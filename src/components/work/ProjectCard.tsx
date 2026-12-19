@@ -6,6 +6,7 @@ import {
   type WorkProject, type WorkStatus,
 } from '@/lib/work';
 import type { Tag } from '@/lib/tags';
+import { withScheme } from '@/lib/url';
 
 /** Status as colour AND shape, so state reads at a glance without relying on hue. */
 export function StatusPill({ status }: { status: WorkStatus }) {
@@ -108,7 +109,7 @@ export function ProjectCard({ project, tags, onEdit, onDelete }: {
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {project.link && (
             <a
-              href={project.link}
+              href={withScheme(project.link)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
