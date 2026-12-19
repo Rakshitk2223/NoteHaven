@@ -78,6 +78,8 @@ function BucketCard({
   const cat = categoryMeta(item.category);
   const st = STATUS_META[item.status as BucketStatus] ?? STATUS_META.dreaming;
   const achieved = item.status === 'achieved';
+  // Openverse images are hot-linked; a dead link (or the office proxy) falls back to the category tile.
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <div
@@ -89,9 +91,9 @@ function BucketCard({
     >
       {/* Hero */}
       <div className="relative h-40 overflow-hidden">
-        {item.image_url ? (
+        {item.image_url && !imgFailed ? (
           <img
-            src={item.image_url} alt="" loading="lazy"
+            src={item.image_url} alt="" loading="lazy" onError={() => setImgFailed(true)}
             className={cn('h-full w-full object-cover transition-transform duration-500 group-hover:scale-105', achieved && 'saturate-[1.1]')}
           />
         ) : (

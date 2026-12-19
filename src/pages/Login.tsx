@@ -216,23 +216,7 @@ const Login = () => {
               </div>
             </div>
 
-            {/* Sign Up Link */}
-            <motion.div 
-              className="text-center"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.5, delay: 0.6 }}
-            >
-              <Link 
-                to="/signup" 
-                className="inline-flex items-center gap-2 text-primary hover:text-primary/80 font-semibold transition-colors duration-200 hover:underline underline-offset-4"
-              >
-                Create an account
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
-                </svg>
-              </Link>
-            </motion.div>
+            {/* No sign-up link: new sign-ups are off (2026-12-01). */}
           </div>
         </div>
         

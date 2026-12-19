@@ -110,6 +110,8 @@ const Notes = () => {
   const [titleValue, setTitleValue] = useState("");
   const [contentValue, setContentValue] = useState(""); // HTML string persisted
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const creatingNoteRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const [wordCount, setWordCount] = useState(0);
   const [lineCount, setLineCount] = useState(0);
@@ -295,7 +297,9 @@ const Notes = () => {
       }
     };
     loadNoteTags();
-  }, [selectedNote]);
+    // Keyed on the id: every autosave replaces selectedNote, which refetched tags
+    // and could drop a tag added a moment before.
+  }, [selectedNote?.id]);
 
   // Initialize Tiptap editor (v2) once (HTML internal & persisted)
   const editor = useEditor({
@@ -604,6 +608,9 @@ const Notes = () => {
   }, []);
 
   const createNote = async () => {
+    // A double tap on + used to make two notes.
+    if (creatingNoteRef.current) return;
+    creatingNoteRef.current = true;
     try {
       // Get the current authenticated user
       const { data: { session } } = await supabase.auth.getSession();
@@ -637,10 +644,16 @@ const Notes = () => {
   setTitleValue(data.title || "");
   setContentValue(data.content || "");
   if (editor) loadIntoEditor(editor, data.content || '');
+      // On the phone + is tapped from the list: open the new note, and have the
+      // placeholder title selected so typing replaces it.
+      setShowNoteList(false);
+      setTimeout(() => { titleInputRef.current?.focus(); titleInputRef.current?.select(); }, 50);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to create note';
       setError(message);
       toast({ title: 'Error', description: 'Failed to create note.', variant: 'destructive' });
+    } finally {
+      creatingNoteRef.current = false;
     }
   };
 
@@ -1358,6 +1371,7 @@ const Notes = () => {
                   >
                     <div className="flex-1 min-w-0">
                       <Input
+                        ref={titleInputRef}
                         value={titleValue}
                         onChange={(e) => handleTitleChange(e.target.value)}
                         placeholder="Note title..."
@@ -1496,7 +1510,7 @@ const Notes = () => {
                         {editor && (
                           <EditorContent
                             editor={editor}
-                            className="prose max-w-none focus:outline-none flex-1 dark:prose-invert"
+                            className="prose max-w-none focus:outline-none flex-1 min-w-0 [overflow-wrap:anywhere] dark:prose-invert"
                           />
                         )}
                       </div>

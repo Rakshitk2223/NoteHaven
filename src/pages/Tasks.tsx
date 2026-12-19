@@ -260,7 +260,7 @@ const Tasks = () => {
       }
 
       // Update the task in the local state immediately for instant UI feedback
-      setTasks(tasks.map(task => 
+      setTasks(prev => prev.map(task => 
         task.id === taskId 
           ? { ...task, is_completed: !currentStatus }
           : task
@@ -279,7 +279,7 @@ const Tasks = () => {
 
       if (error) throw error;
 
-      setTasks(tasks.map(t => t.id === task.id ? { ...t, is_pinned: !task.is_pinned } : t));
+      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, is_pinned: !task.is_pinned } : t));
     } catch (err) {
       toast({ title: 'Error', description: 'Failed to update pin status.', variant: 'destructive' });
     }
@@ -300,7 +300,7 @@ const Tasks = () => {
       }
 
       // Remove the task from the local state immediately
-      setTasks(tasks.filter(task => task.id !== taskId));
+      setTasks(prev => prev.filter(task => task.id !== taskId));
       toast({ title: 'Deleted', description: 'Task deleted successfully' });
     } catch (err) {
       toast({ title: 'Error', description: 'Failed to delete task', variant: 'destructive' });

@@ -117,6 +117,15 @@ const Library = () => {
     return readStoredTab();
   });
 
+  // Same-path navigation (⌘K → Commands while already on /library) keeps this
+  // component mounted, so follow ?tab= when it changes after the first render.
+  useEffect(() => {
+    if (paramTab === 'snippets' || paramTab === 'prompts' || paramTab === 'commands') {
+      setActiveTab(paramTab);
+      try { localStorage.setItem(TAB_STORAGE_KEY, paramTab); } catch { /* ignore */ }
+    }
+  }, [paramTab]);
+
   const handleTabChange = (value: string) => {
     setActiveTab(value);
     try { localStorage.setItem(TAB_STORAGE_KEY, value); } catch { /* ignore */ }
@@ -1178,7 +1187,8 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
     setIsCreating(false);
     setIsEditing(false);
     resetForm();
-    if (snippets.length > 0 && !selectedSnippet) {
+    // Desktop only: on a phone, Back from the New File form goes to the file list.
+    if (isDesktopPane && snippets.length > 0 && !selectedSnippet) {
       setSelectedSnippet(snippets[0]);
     }
   };

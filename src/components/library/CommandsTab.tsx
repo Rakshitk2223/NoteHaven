@@ -61,14 +61,16 @@ export const CommandsTab = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const { data: commands = [], isLoading: loading } = useQuery({
+  const { data: commands = [], isLoading: commandsLoading } = useQuery({
     queryKey: ['commands'],
     queryFn: fetchCommands,
   });
-  const { data: folders = [] } = useQuery({
+  const { data: folders = [], isLoading: foldersLoading } = useQuery({
     queryKey: ['snippetFolders'],
     queryFn: fetchFolders,
   });
+  // Wait for both: commands alone painted everything under "Unfiled" for a beat.
+  const loading = commandsLoading || foldersLoading;
 
   const setCommandsCache = (fn: (old: Command[]) => Command[]) =>
     queryClient.setQueryData<Command[]>(['commands'], (old) => fn(old || []));
@@ -98,11 +100,14 @@ export const CommandsTab = () => {
     if (favOnly) list = list.filter(c => c.is_favorited);
     const q = searchQuery.trim().toLowerCase();
     if (q) {
+      // The project's name counts too: typing "indebot" should find its commands.
+      const projectName = new Map(folders.map(f => [f.id, f.name]));
       list = list.filter(c =>
-        [c.label, c.command, c.category || '', c.description || ''].join('\n').toLowerCase().includes(q));
+        [c.label, c.command, c.category || '', c.description || '', projectName.get(c.folder_id as number) || '']
+          .join('\n').toLowerCase().includes(q));
     }
     return list;
-  }, [commands, favOnly, searchQuery]);
+  }, [commands, folders, favOnly, searchQuery]);
 
   // Project groups (every folder shown, even empty, so a project is always a
   // drop target — hidden while filtering), each holding category sub-groups.

@@ -99,7 +99,9 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
   };
 
   const validateBirthdayYear = (year: string): number | null => {
-    if (!year.trim()) return new Date().getFullYear();
+    // Required, as on the Birthdays page: a blank year used to save this year,
+    // so the person "turned 0" forever.
+    if (!year.trim()) return null;
     
     const yearNum = parseInt(year, 10);
     const currentYear = new Date().getFullYear();
@@ -289,7 +291,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="birthday-year">Birth Year (Optional)</Label>
+              <Label htmlFor="birthday-year">Birth Year</Label>
               <Input
                 id="birthday-year"
                 type="number"

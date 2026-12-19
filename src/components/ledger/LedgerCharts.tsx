@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { parseYMD } from '@/lib/date-utils';
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend, ResponsiveContainer
@@ -32,7 +33,7 @@ export function LedgerCharts({ entries, year, month }: LedgerChartsProps) {
   // Expenses for the selected month, grouped by category (for the pie).
   const expenseByCategory = useMemo(() => {
     const monthExpenses = entries.filter((e) => {
-      const d = new Date(e.transaction_date);
+      const d = parseYMD(e.transaction_date);
       return d.getFullYear() === year && d.getMonth() + 1 === month && e.type === 'expense';
     });
     return groupEntriesByCategory(monthExpenses, 'expense');
@@ -46,12 +47,13 @@ export function LedgerCharts({ entries, year, month }: LedgerChartsProps) {
       expense: 0,
     }));
     entries.forEach((e) => {
-      const d = new Date(e.transaction_date);
+      const d = parseYMD(e.transaction_date);
       if (d.getFullYear() !== year) return;
       const bucket = buckets[d.getMonth()];
       if (!bucket) return;
+      // Transfers move money between his own accounts: neither earned nor spent.
       if (e.type === 'income') bucket.income += Number(e.amount) || 0;
-      else bucket.expense += Number(e.amount) || 0;
+      else if (e.type === 'expense') bucket.expense += Number(e.amount) || 0;
     });
     return buckets;
   }, [entries, year]);

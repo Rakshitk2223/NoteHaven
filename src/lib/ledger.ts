@@ -304,7 +304,8 @@ export interface SubscriptionCharge {
   ledger_category_id: number | null;
 }
 
-const INACTIVE_SUB_STATUSES = new Set(['cancelled', 'canceled', 'paused', 'inactive', 'ended']);
+// 'cancel' is what the Subscriptions form actually stores.
+const INACTIVE_SUB_STATUSES = new Set(['cancel', 'cancelled', 'canceled', 'paused', 'inactive', 'ended']);
 
 // The n-th charge date (n = 0 is the start date), computed from the START each
 // time. Stepping a carried cursor with setMonth() overflowed month ends: a sub

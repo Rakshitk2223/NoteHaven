@@ -440,7 +440,7 @@ const Wishlist = () => {
                 <span className="mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-gradient-brand-soft text-3xl">🎁</span>
                 <h3 className="text-lg font-semibold">Start your wishlist</h3>
                 <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                  That keyboard, those shoes, the fancy espresso machine… track what you want, set a target price, and get pinged when it drops.
+                  That keyboard, those shoes, the fancy espresso machine… track what you want, set a target price, and log prices as you check them.
                 </p>
                 <Button variant="gradient" className="mt-5" onClick={openAdd}><Sparkles className="mr-2 h-4 w-4" />Add your first item</Button>
               </div>
