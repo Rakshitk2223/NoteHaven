@@ -1082,27 +1082,49 @@ type LegResult = {
 };
 
 /** Every leg's candidates and per-source states, plus each source's own outcome (for the status code). */
-export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null = null) {
+/**
+ * What the other sources found while AniList (paced, the slow one) is still
+ * out: every leg, with AniList's lane left out of `sources` (not "nothing":
+ * not answered yet). A leg with no AniList lane is already its final answer.
+ */
+export type FindPartial = { legs: Partial<Record<Leg, LegResult>> };
+
+export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: number, country: string | null = null, onPartial?: (p: FindPartial) => void) {
   const need = new Set(legs.flatMap((l) => LEG_SOURCES[l]));
   return withBudget(d, d.budgets?.search ?? SEARCH_BUDGET_MS, async (dd, signal) => {
     const run = <T>(on: boolean, fn: () => Promise<T>): Promise<Settled<T> | null> =>
       on ? settle(deadline(fn(), signal)) : Promise.resolve(null);
-    const [al, tm, mu, md, tz] = await Promise.all([
-      run(need.has('anilist'), () => aniListFind(dd, q, legs, limit, country)),
+    let alDone = false;
+    const alP = run(need.has('anilist'), () => aniListFind(dd, q, legs, limit, country)).then((v) => { alDone = true; return v; });
+    const restP = Promise.all([
       run(need.has('tmdb'), () => tmdbMulti(dd, q)),
       run(need.has('mangaupdates'), () => searchMangaUpdates(dd, q, legs.includes('novel') ? MU_NOVEL_PAGE : limit, 0)),
       run(need.has('mangadex'), () => searchMangaDex(dd, q, limit)),
       run(need.has('tvmaze'), () => searchTVmaze(dd, q, limit)),
     ]);
-    const settled: Partial<Record<Source, Settled<unknown>>> = {};
-    if (al) settled.anilist = al;
-    if (tm) settled.tmdb = tm;
-    if (mu) settled.mangaupdates = mu;
-    if (md) settled.mangadex = md;
-    if (tz) settled.tvmaze = tz;
-
+    const settledOf = (al: Settled<unknown> | null, [tm, mu, md, tz]: Awaited<typeof restP>) => {
+      const settled: Partial<Record<Source, Settled<unknown>>> = {};
+      if (al) settled.anilist = al;
+      if (tm) settled.tmdb = tm;
+      if (mu) settled.mangaupdates = mu;
+      if (md) settled.mangadex = md;
+      if (tz) settled.tvmaze = tz;
+      return settled;
+    };
     const inScope = (c: Candidate) => !country || !c.country || c.country === country;
     const take = (cs: Candidate[] | undefined) => (cs ?? []).filter(inScope).slice(0, limit);
+
+    // The others first, when AniList is still waiting for its slot: registered
+    // before the final await below, so the partial always goes out first.
+    if (onPartial && need.has('anilist') && need.size > 1) {
+      void restP.then((rest) => {
+        if (alDone || signal.aborted) return;
+        try { onPartial({ legs: assemble(settledOf(null, rest), {}, new Set(), 'anilist') }); } catch { /* the final answer still comes */ }
+      });
+    }
+    const [al, rest] = await Promise.all([alP, restP]);
+    const [tm, mu, md, tz] = rest;
+    const settled = settledOf(al, rest);
     const alv: Awaited<ReturnType<typeof aniListFind>> = { ...(al?.ok ? al.value : {}) };
     const tmdbRows = tm?.ok ? tm.value : [];
 
@@ -1156,68 +1178,84 @@ export async function find(d: V2Deps, q: string, legs: readonly Leg[], limit: nu
         }
       }
     }
-    // An animated show from an anime country is the anime leg's when that leg was asked for.
-    const animeToAnimeLeg = legs.includes('anime');
-    const tvRows = tmdbRows.filter((r) => r.media_type === 'tv' && !(animeToAnimeLeg && isAnimeShow(r)));
-    const animeRows = tmdbRows.filter((r) => r.media_type === 'tv' && isAnimeShow(r));
-    const movieRows = tmdbRows.filter((r) => r.media_type === 'movie');
-
-    const muRows = mu?.ok ? mu.value : [];
-    const notNovel = (cs: Candidate[] | undefined) => (cs ?? []).filter((c) => !isNovel(c));
-    const fromSource: Record<Leg, Partial<Record<Source, Candidate[]>>> = {
-      comic: { anilist: take(notNovel(alv.comic)), mangaupdates: take(notNovel(muRows)), mangadex: take(notNovel(md?.ok ? md.value : [])) },
-      novel: { anilist: take((alv.novel ?? []).filter(isNovel)), mangaupdates: take(muRows.filter(isNovel)) },
-      anime: { anilist: take(alv.anime), tmdb: take(animeRows.map(tmdbAnimeCandidate)) },
-      tv: { tmdb: take(tvRows.map((r) => tmdbCandidate(r, 'tv'))), tvmaze: take(tz?.ok ? tz.value : []) },
-      film: { tmdb: take(movieRows.map((r) => tmdbCandidate(r, 'movie'))) },
-    };
-
-    const out: Partial<Record<Leg, LegResult>> = {};
-    for (const leg of legs) {
-      const per = fromSource[leg];
-      const sources = LEG_SOURCES[leg].map((s) => {
-        const r = settled[s];
-        if (r && !r.ok) return sourceResult(s, r);
-        return sourceResult(s, { ok: true, value: per[s] ?? [] });
-      });
-      const merged = leg === 'anime'
-        ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [], alv.rel)
-        : LEG_SOURCES[leg].flatMap((s) => per[s] ?? []);
-      // His exact title (punctuation ignored) first within the leg, marked
-      // exact; an exact row is never a "close match", even if the relaxed
-      // pass is what found it. Otherwise the source's own order stands.
-      const marked = merged.map((c): FindCandidate => {
-        const row: FindCandidate = { ...c, leg, kind: kindOf(leg, c) };
-        if (!isExactTitle(q, c)) return row;
-        const { match: _close, ...rest } = row;
-        return { ...rest, exact: true };
-      });
-      // Among exact rows, his text as the row's OWN title beats a match found
-      // only through an alias (a 2016 commercial listing the film's name as a
-      // synonym must not sit above the film itself).
-      const ownTitle = (c: FindCandidate) => relaxNorm(c.title) === relaxNorm(q);
-      // In a leg the relaxed pass answered, any other source's row that is close to
-      // his text joins the close matches (MangaUpdates forgives typos too).
-      const near = relaxed.has(leg)
-        ? marked.map((c) => (!c.exact && !c.match && isCloseMatch(q, c.title, c.alt_titles) ? { ...c, match: 'close' as const } : c))
-        : marked;
-      // A fan work ("X dj - …") never sits above the work itself.
-      const fan = (c: FindCandidate) => / dj - /i.test(c.title);
-      const tiers = [
-        near.filter((c) => c.exact && ownTitle(c)),
-        near.filter((c) => c.exact && !ownTitle(c)),
-        near.filter((c) => !c.exact && c.match === 'close'),
-        near.filter((c) => !c.exact && c.match !== 'close'),
-      ];
-      const ordered = tiers.flatMap((t) => [...t.filter((c) => !fan(c)), ...t.filter(fan)]);
-      out[leg] = { candidates: ordered, sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
-    }
+    const out = assemble(settled, alv, relaxed);
     // Each source once, for the status code: answered (even "nothing") or why not.
     const sources = [...need].map((s) => {
       const r = settled[s];
       return r && !r.ok ? sourceResult(s, r) : { source: s, state: 'ok' as SourceState, count: 0 };
     });
     return { legs: out, sources, relaxFailed };
+
+    /** Every leg from what has answered; `pending` = a source not in yet (left out of each leg's sources). */
+    function assemble(
+      settled: Partial<Record<Source, Settled<unknown>>>,
+      alv: Awaited<ReturnType<typeof aniListFind>>,
+      relaxed: Set<Leg>,
+      pending?: Source,
+    ): Partial<Record<Leg, LegResult>> {
+      const tm = settled.tmdb as Settled<Loose[]> | undefined;
+      const mu = settled.mangaupdates as Settled<Candidate[]> | undefined;
+      const md = settled.mangadex as Settled<Candidate[]> | undefined;
+      const tz = settled.tvmaze as Settled<Candidate[]> | undefined;
+      const tmdbRows = tm?.ok ? tm.value : [];
+      // An animated show from an anime country is the anime leg's when that leg was asked for.
+      const animeToAnimeLeg = legs.includes('anime');
+      const tvRows = tmdbRows.filter((r) => r.media_type === 'tv' && !(animeToAnimeLeg && isAnimeShow(r)));
+      const animeRows = tmdbRows.filter((r) => r.media_type === 'tv' && isAnimeShow(r));
+      const movieRows = tmdbRows.filter((r) => r.media_type === 'movie');
+
+      const muRows = mu?.ok ? mu.value : [];
+      const notNovel = (cs: Candidate[] | undefined) => (cs ?? []).filter((c) => !isNovel(c));
+      const fromSource: Record<Leg, Partial<Record<Source, Candidate[]>>> = {
+        comic: { anilist: take(notNovel(alv.comic)), mangaupdates: take(notNovel(muRows)), mangadex: take(notNovel(md?.ok ? md.value : [])) },
+        novel: { anilist: take((alv.novel ?? []).filter(isNovel)), mangaupdates: take(muRows.filter(isNovel)) },
+        anime: { anilist: take(alv.anime), tmdb: take(animeRows.map(tmdbAnimeCandidate)) },
+        tv: { tmdb: take(tvRows.map((r) => tmdbCandidate(r, 'tv'))), tvmaze: take(tz?.ok ? tz.value : []) },
+        film: { tmdb: take(movieRows.map((r) => tmdbCandidate(r, 'movie'))) },
+      };
+
+      const out: Partial<Record<Leg, LegResult>> = {};
+      for (const leg of legs) {
+        const per = fromSource[leg];
+        const sources = LEG_SOURCES[leg].filter((s) => s !== pending).map((s) => {
+          const r = settled[s];
+          if (r && !r.ok) return sourceResult(s, r);
+          return sourceResult(s, { ok: true, value: per[s] ?? [] });
+        });
+        const merged = leg === 'anime'
+          ? collapseFranchises(per.anilist ?? [], per.tmdb ?? [], alv.rel)
+          : LEG_SOURCES[leg].flatMap((s) => per[s] ?? []);
+        // His exact title (punctuation ignored) first within the leg, marked
+        // exact; an exact row is never a "close match", even if the relaxed
+        // pass is what found it. Otherwise the source's own order stands.
+        const marked = merged.map((c): FindCandidate => {
+          const row: FindCandidate = { ...c, leg, kind: kindOf(leg, c) };
+          if (!isExactTitle(q, c)) return row;
+          const { match: _close, ...rest } = row;
+          return { ...rest, exact: true };
+        });
+        // Among exact rows, his text as the row's OWN title beats a match found
+        // only through an alias (a 2016 commercial listing the film's name as a
+        // synonym must not sit above the film itself).
+        const ownTitle = (c: FindCandidate) => relaxNorm(c.title) === relaxNorm(q);
+        // In a leg the relaxed pass answered, any other source's row that is close to
+        // his text joins the close matches (MangaUpdates forgives typos too).
+        const near = relaxed.has(leg)
+          ? marked.map((c) => (!c.exact && !c.match && isCloseMatch(q, c.title, c.alt_titles) ? { ...c, match: 'close' as const } : c))
+          : marked;
+        // A fan work ("X dj - …") never sits above the work itself.
+        const fan = (c: FindCandidate) => / dj - /i.test(c.title);
+        const tiers = [
+          near.filter((c) => c.exact && ownTitle(c)),
+          near.filter((c) => c.exact && !ownTitle(c)),
+          near.filter((c) => !c.exact && c.match === 'close'),
+          near.filter((c) => !c.exact && c.match !== 'close'),
+        ];
+        const ordered = tiers.flatMap((t) => [...t.filter((c) => !fan(c)), ...t.filter(fan)]);
+        out[leg] = { candidates: ordered, sources, ...(relaxed.has(leg) ? { relaxed: true as const } : {}) };
+      }
+      return out;
+    }
   });
 }
 
@@ -2026,16 +2064,39 @@ export async function handleV2(
     const key = findKey(q, legs, country, limit);
     const hit = cacheGet(key, Date.now());
     if (hit) return json({ ...hit, cached: true }, cors);
-    const r = await find(d, q, legs, limit, country);
-    const { status, retryAfter } = searchStatus(r.sources);
-    const body: Json = { action, query: q, country, legs: r.legs };
-    // Only a complete answer is kept: a source that failed may have held the right title.
-    // A failed relaxed search is a gap too: a typo would otherwise get "nothing" for 10 minutes.
-    if (!r.relaxFailed && r.sources.every((s) => s.state === 'ok' || s.state === 'empty')) cacheSet(key, body, Date.now());
-    const extra: Record<string, string> = retryAfter
-      ? { 'Retry-After': String(retryAfter), 'Access-Control-Expose-Headers': 'Retry-After' }
+    const answer = async (onPartial?: (p: FindPartial) => void) => {
+      const r = await find(d, q, legs, limit, country, onPartial);
+      const { status, retryAfter } = searchStatus(r.sources);
+      const body: Json = { action, query: q, country, legs: r.legs };
+      // Only a complete answer is kept: a source that failed may have held the right title.
+      // A failed relaxed search is a gap too: a typo would otherwise get "nothing" for 10 minutes.
+      if (!r.relaxFailed && r.sources.every((s) => s.state === 'ok' || s.state === 'empty')) cacheSet(key, body, Date.now());
+      return { status, retryAfter, body: { ...body, cached: false, ...(retryAfter ? { retry_after: retryAfter } : {}) } as Json };
+    };
+    // stream=1: one NDJSON line with what the other sources found while AniList
+    // waits for its slot ({ partial: true }), then the complete answer as the last
+    // line (its HTTP status rides in it as `status`: the 200 has gone out already).
+    if (url.searchParams.get('stream') === '1') {
+      const enc = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async start(ctl) {
+          const line = (o: unknown) => { try { ctl.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* reader gone */ } };
+          try {
+            const a = await answer((p) => line({ action, query: q, country, legs: p.legs, partial: true }));
+            line({ ...(a.body as Record<string, unknown>), status: a.status });
+          } catch {
+            line({ action, query: q, error: 'find failed', status: 500 });
+          }
+          try { ctl.close(); } catch { /* cancelled */ }
+        },
+      });
+      return new Response(stream, { status: 200, headers: { ...cors, 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } });
+    }
+    const a = await answer();
+    const extra: Record<string, string> = a.retryAfter
+      ? { 'Retry-After': String(a.retryAfter), 'Access-Control-Expose-Headers': 'Retry-After' }
       : {};
-    return json({ ...body, cached: false, ...(retryAfter ? { retry_after: retryAfter } : {}) }, cors, status, extra);
+    return json(a.body, cors, a.status, extra);
   }
 
   if (action === 'detail') {

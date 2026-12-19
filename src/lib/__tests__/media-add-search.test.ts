@@ -24,7 +24,7 @@ function harness(opts: { library?: LibraryEntry[]; scope?: SearchScope; peek?: T
       searches += 1;
       let left = legs.length;
       for (const leg of legs) {
-        calls.push({ q, leg, signal, answer: (o) => { onLeg(leg, o); if (--left === 0) done(); } });
+        calls.push({ q, leg, signal, answer: (o) => { onLeg(leg, o); if (!(o.ok && o.partial) && --left === 0) done(); } });
       }
     }),
   };
@@ -151,6 +151,29 @@ describe('createAddSearch', () => {
       ['20', 'Donghua', 'exact'],
     ]);
     expect(st).toMatchObject({ phase: 'settled', canRetry: true });
+  });
+
+  it('an early (partial) answer paints the sources that are in; the rest keep searching until the complete one', () => {
+    const h = harness();
+    h.s.setQuery('solo'); h.flush();
+    const comic = h.leg('comic');
+    comic.answer({ ...(ok([cand({ source: 'mangaupdates', source_id: 'm1' })], [['mangaupdates', 'ok'], ['mangadex', 'empty']]) as Extract<LegOutcome, { ok: true }>), partial: true });
+    let st = h.s.getState();
+    const lane = (id: string) => h.s.getState().lanes.find((l) => l.id === id)!;
+    expect(lane('comic:anilist').status).toBe('searching');
+    expect(lane('comic:mangaupdates')).toMatchObject({ status: 'found', count: 1 });
+    expect(lane('comic:mangadex').status).toBe('nothing');
+    expect(st.results.map((r) => r.source_id)).toEqual(['m1']);
+    expect(st.phase).toBe('searching');
+    expect(h.holds()).toBe(1);
+    // The complete answer for the same call still lands (the partial didn't close the leg).
+    comic.answer(ok([cand({ source: 'anilist', source_id: 'a1', title: 'Other Work' }), cand({ source: 'mangaupdates', source_id: 'm1' })], [['anilist', 'ok'], ['mangaupdates', 'ok'], ['mangadex', 'empty']]));
+    st = h.s.getState();
+    expect(lane('comic:anilist')).toMatchObject({ status: 'found', count: 1 });
+    expect(st.results.map((r) => r.source_id).sort()).toEqual(['a1', 'm1']);
+    for (const leg of ['anime', 'tv', 'film'] as SearchLeg[]) h.leg(leg).answer(ok([], SOURCES[leg].map((src) => [src, 'empty'])));
+    expect(h.s.getState().phase).toBe('settled');
+    expect(h.holds()).toBe(0);
   });
 
   it('the edge\'s per-source reasons: error+timeout is a timeout lane, a breaker skip is down', () => {

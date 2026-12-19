@@ -3,8 +3,13 @@ import type { EdgeResult } from '@/lib/edge-function';
 
 const answers = new Map<string, EdgeResult>();
 const asked: Array<Record<string, unknown>> = [];
+let partialLine: unknown;
 vi.mock('@/lib/edge-function', () => ({
-  mediaSearchCall: async (params: Record<string, unknown>) => { asked.push(params); return answers.get(params.action === 'find' ? 'find' : String(params.type)) ?? { ok: false, reason: 'network', status: null }; },
+  mediaSearchCall: async (params: Record<string, unknown>, opts?: { onPartial?: (d: unknown) => void }) => {
+    asked.push(params);
+    if (params.action === 'find' && partialLine !== undefined) opts?.onPartial?.(partialLine);
+    return answers.get(params.action === 'find' ? 'find' : String(params.type)) ?? { ok: false, reason: 'network', status: null };
+  },
   mediaSearchGet: async () => null,
 }));
 const { fanOutSearch, findSearch, fromFind, typelessSearch, resetFindState } = await import('@/lib/media-sources');
@@ -149,6 +154,20 @@ describe('findSearch', () => {
     }, { retry_after: 9 }) });
     const out = await runFind(['comic']);
     expect(out.get('comic')).toMatchObject({ ok: true, sources: [{ state: 'rate_limited', retryAfterMs: 9000 }] });
+  });
+
+  it('asks for the stream; a partial line reaches each leg it holds as partial, first, and is never kept', async () => {
+    resetFindState(); answers.clear(); asked.length = 0;
+    partialLine = findBody({ comic: { candidates: [fc({ source: 'mangaupdates', source_id: 'm' })], sources: [{ source: 'mangaupdates', state: 'ok', count: 1 }, { source: 'mangadex', state: 'empty', count: 0 }] } }, { partial: true });
+    answers.set('find', { ok: true, data: findBody({ comic: { candidates: [], sources: [{ source: 'anilist', state: 'empty', count: 0 }, { source: 'mangaupdates', state: 'error', count: 0 }, { source: 'mangadex', state: 'empty', count: 0 }] } }) });
+    const seen: Array<[string, unknown]> = [];
+    await findSearch.search('solo', ['comic'], { onLeg: (leg, o) => seen.push([leg, o]) });
+    partialLine = undefined;
+    expect(asked[0]).toMatchObject({ action: 'find', stream: '1' });
+    expect(seen).toHaveLength(2);
+    expect(seen[0][1]).toMatchObject({ ok: true, partial: true, candidates: [{ source_id: 'm' }] });
+    expect(seen[1][1]).not.toHaveProperty('partial');
+    expect(findSearch.peek!('solo', ['comic'])).toBeNull();
   });
 
   it('a failure with no find body fails every asked leg with its reason', async () => {

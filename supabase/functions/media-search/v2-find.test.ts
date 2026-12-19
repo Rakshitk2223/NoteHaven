@@ -68,10 +68,11 @@ describe('collapseFranchises (one show, not one row per season)', () => {
 
 // A fake upstream for find: counts calls per source.
 const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-function upstream(opts: { tmdbDown?: boolean } = {}) {
+function upstream(opts: { tmdbDown?: boolean; hold?: Partial<Record<string, Promise<void>>> } = {}) {
   const calls: Array<{ source: string; url: string; body?: string }> = [];
   const pacedFetch = async (source: string, url: string, init?: RequestInit) => {
     calls.push({ source, url, body: init?.body ? String(init.body) : undefined });
+    await opts.hold?.[source];
     if (source === 'anilist') {
       const q = String(init?.body ?? '');
       const media = (type: 'ANIME' | 'MANGA') => type === 'ANIME'
@@ -174,6 +175,58 @@ describe('find (the add box, one call)', () => {
     await handleV2('find', url({ action: 'find', q: 'x', family: 'screen' }), {}, down.d as never);
     const r = await handleV2('find', url({ action: 'find', q: 'x', family: 'screen' }), {}, down.d as never);
     expect((await r.json()).cached).toBe(false);
+  });
+
+  it('onPartial: while AniList waits, the others\' answers go out first, AniList\'s lane left out', async () => {
+    let open!: () => void;
+    const u = upstream({ hold: { anilist: new Promise<void>((r) => { open = r; }) } });
+    const partials: Array<Parameters<NonNullable<Parameters<typeof find>[5]>>[0]> = [];
+    const done = find(u.d as never, 'Attack on Titan', ['comic', 'anime', 'tv', 'film'], 6, null, (p) => partials.push(p));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(partials).toHaveLength(1);
+    const p = partials[0].legs;
+    expect(p.comic!.sources.map((s) => s.source)).toEqual(['mangaupdates', 'mangadex']);
+    expect(p.comic!.candidates.every((c) => c.source !== 'anilist')).toBe(true);
+    expect(p.anime!.sources.map((s) => s.source)).toEqual(['tmdb']);
+    expect(p.tv!.sources.map((s) => s.source)).toEqual(['tmdb', 'tvmaze']); // no AniList lane: already final
+    open();
+    const r = await done;
+    expect(partials).toHaveLength(1);
+    expect(r.legs.comic!.sources.map((s) => s.source)).toContain('anilist');
+    expect(r.legs.anime!.candidates[0].parts!.map((x) => x.source_id)).toEqual(['16498', '20958']);
+  });
+
+  it('onPartial: none when AniList answers before the others, or when AniList isn\'t asked', async () => {
+    let open!: () => void;
+    const u = upstream({ hold: { tmdb: new Promise<void>((r) => { open = r; }) } });
+    const partials: unknown[] = [];
+    const done = find(u.d as never, 'Attack on Titan', ['comic', 'anime'], 6, null, (p) => partials.push(p));
+    await new Promise((r) => setTimeout(r, 20));
+    open();
+    await done;
+    expect(partials).toHaveLength(0);
+    const v = upstream();
+    await find(v.d as never, 'Attack on Titan', ['tv', 'film'], 6, null, (p) => partials.push(p));
+    expect(partials).toHaveLength(0);
+  });
+
+  it('handleV2 find stream=1: NDJSON, the partial line then the complete one (status inside); only the complete one is cached', async () => {
+    const url = (q: Record<string, string>) => new URL(`https://x/?${new URLSearchParams(q)}`);
+    let open!: () => void;
+    const u = upstream({ hold: { anilist: new Promise<void>((r) => { open = r; }) } });
+    const res1 = await handleV2('find', url({ action: 'find', q: 'Attack on Titan', family: 'all', stream: '1' }), {}, u.d as never);
+    expect(res1.headers.get('Content-Type')).toBe('application/x-ndjson');
+    setTimeout(() => open(), 20);
+    const lines = (await res1.text()).trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ action: 'find', partial: true });
+    expect(lines[0].legs.comic.sources.some((s: { source: string }) => s.source === 'anilist')).toBe(false);
+    expect(lines[1]).toMatchObject({ action: 'find', status: 200, cached: false });
+    expect(lines[1].partial).toBeUndefined();
+    // The repeat is a plain JSON cache hit, whatever was asked.
+    const again = await handleV2('find', url({ action: 'find', q: 'Attack on Titan', family: 'all', stream: '1' }), {}, u.d as never);
+    expect(again.headers.get('Content-Type')).toBe('application/json');
+    expect((await again.json()).cached).toBe(true);
   });
 
   it('novel leg: one AniList request (novel alias only), one MangaUpdates search, nothing else', async () => {

@@ -139,6 +139,39 @@ describe('mediaSearchCall', () => {
   });
 });
 
+/** An NDJSON body, delivered in the chunks given (a line may span chunks). */
+const ndjson = (...chunks: string[]) => () => new Response(new ReadableStream<Uint8Array>({
+  start(c) { const e = new TextEncoder(); for (const x of chunks) c.enqueue(e.encode(x)); c.close(); },
+}), { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
+
+describe('mediaSearchCall: NDJSON streams', () => {
+  it('partial lines go to onPartial as they land; the last line is the data', async () => {
+    respond(ndjson('{"action":"find","partial":true,"legs":{"tv":{}}}\n{"action":"fi', 'nd","legs":{"tv":{},"comic":{}},"status":200}\n'));
+    const seen: unknown[] = [];
+    const r = await mediaSearchCall({ action: 'find', stream: '1' }, { onPartial: (d) => seen.push(d) });
+    expect(seen).toEqual([{ action: 'find', partial: true, legs: { tv: {} } }]);
+    expect(r).toEqual({ ok: true, data: { action: 'find', legs: { tv: {}, comic: {} }, status: 200 } });
+  });
+
+  it('the last line\'s status reads like an HTTP one: 429 → rate_limited with its wait, 503 → server, with the body', async () => {
+    respond(ndjson('{"action":"find","legs":{},"status":429,"retry_after":7}\n'));
+    expect(await mediaSearchCall({}, { ...fast, retry: false })).toEqual({
+      ok: false, reason: 'rate_limited', status: 429, retryAfterMs: 7000, data: { action: 'find', legs: {}, status: 429, retry_after: 7 },
+    });
+    respond(ndjson('{"action":"find","legs":{},"status":503}'));
+    expect(await mediaSearchCall({}, { ...fast, retry: false })).toMatchObject({ ok: false, reason: 'server', status: 503 });
+  });
+
+  it('a stream cut off after the partial is a network failure (retried once)', async () => {
+    respond(ndjson('{"action":"find","partial":true,"legs":{}}\n'), json({ action: 'find', legs: {} }));
+    const seen: unknown[] = [];
+    const r = await mediaSearchCall({}, { ...fast, onPartial: (d) => seen.push(d) });
+    expect(seen).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    expect(r).toEqual({ ok: true, data: { action: 'find', legs: {} } });
+  });
+});
+
 describe('mediaSearchGet (legacy shape)', () => {
   it('data on success, null on any failure, no retry', async () => {
     respond(json({ a: 1 }));

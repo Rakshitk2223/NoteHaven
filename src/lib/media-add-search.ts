@@ -379,6 +379,8 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
         };
       } else {
         const s = outcome.sources.find((x) => x.source === lane.source);
+        // An early answer without this source: it's still searching (rows and lane kept).
+        if (!s && outcome.partial) return lane;
         const count = fresh.filter((c) => c.source === lane.source).length;
         const status: LaneStatus = s ? edgeLane(s.state, count, s.reason) : count > 0 ? 'found' : 'nothing';
         const wait = (s as { retryAfterMs?: number } | undefined)?.retryAfterMs;
@@ -409,7 +411,8 @@ export function createAddSearch<T extends LibraryEntry = LibraryEntry>(deps: Add
         // A late answer for an older query, a leg it wasn't asked, or one re-asked since: dropped.
         if (myGen !== gen || ctrl.signal.aborted || !legs.includes(leg) || inflight.get(leg) !== ctrl) return;
         if (outcome.ok === false && outcome.reason === 'aborted') return;
-        inflight.delete(leg);
+        // An early answer paints what's in; the leg is still out until its complete answer.
+        if (!(outcome.ok && outcome.partial)) inflight.delete(leg);
         apply(leg, outcome, keepOk);
       },
     }).catch(() => {

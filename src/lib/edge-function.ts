@@ -89,6 +89,12 @@ export interface EdgeCallOptions {
   retryDelayMs?: number;
   /** Send `params` as a POST JSON body instead of the query string (nothing private in a URL). */
   post?: boolean;
+  /**
+   * An NDJSON answer (find with stream=1): each `{ partial: true }` line, as it
+   * lands. The last line is the result's `data`, its `status` read as the HTTP
+   * status would be (a stream's own status is 200 from the start).
+   */
+  onPartial?: (data: unknown) => void;
 }
 
 export const EDGE_TIMEOUT_MS = 8000;
@@ -126,7 +132,45 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) 
   signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
 });
 
-async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | undefined, timeoutMs: number, body?: string): Promise<EdgeResult> {
+/** Reads an NDJSON body: partial lines go to `onPartial`; the last complete line is returned (undefined if none). */
+async function readLines(res: Response, onPartial: ((data: unknown) => void) | undefined): Promise<unknown> {
+  const reader = res.body?.getReader();
+  if (!reader) return undefined;
+  const dec = new TextDecoder();
+  let buf = '';
+  let last: unknown;
+  const take = (line: string) => {
+    if (!line.trim()) return;
+    let o: unknown;
+    try { o = JSON.parse(line); } catch { return; }
+    if ((o as { partial?: unknown } | null)?.partial === true) { try { onPartial?.(o); } catch { /* the caller's problem */ } } else last = o;
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buf.indexOf('\n')) >= 0) { take(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
+  }
+  take(buf + dec.decode());
+  return last;
+}
+
+/** The last line of a stream, judged as its HTTP status would have been. */
+function streamResult(data: unknown): EdgeResult {
+  if (data === undefined) return { ok: false, reason: 'network', status: null }; // cut off before the answer
+  const st = (data as { status?: unknown }).status;
+  const status = typeof st === 'number' ? st : 200;
+  if (status === 429) {
+    const ra = (data as { retry_after?: unknown }).retry_after;
+    const retryAfterMs = typeof ra === 'number' && Number.isFinite(ra) ? Math.round(ra * 1000) : undefined;
+    return { ok: false, reason: 'rate_limited', status, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}), data };
+  }
+  if (status >= 400) return { ok: false, reason: 'server', status, data };
+  return { ok: true, data };
+}
+
+async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | undefined, timeoutMs: number, body?: string, onPartial?: (data: unknown) => void): Promise<EdgeResult> {
   const t = withTimeout(caller, timeoutMs);
   try {
     const res = await fetch(url, body === undefined
@@ -145,6 +189,7 @@ async function attempt(url: string, headers: HeadersInit, caller: AbortSignal | 
       return { ok: false, reason: 'server', status: res.status, ...(data !== undefined ? { data } : {}) };
     }
     try {
+      if ((res.headers.get('Content-Type') ?? '').includes('ndjson')) return streamResult(await readLines(res, onPartial));
       return { ok: true, data: await res.json() };
     } catch {
       if (caller?.aborted) return { ok: false, reason: 'aborted', status: null };
@@ -174,7 +219,7 @@ export async function mediaSearchCall(
   params: Record<string, string | number | undefined>,
   opts: EdgeCallOptions = {},
 ): Promise<EdgeResult> {
-  const { signal, timeoutMs = EDGE_TIMEOUT_MS, retry = true, retryDelayMs = RETRY_DELAY_MS, post = false } = opts;
+  const { signal, timeoutMs = EDGE_TIMEOUT_MS, retry = true, retryDelayMs = RETRY_DELAY_MS, post = false, onPartial } = opts;
   if (signal?.aborted) return { ok: false, reason: 'aborted', status: null };
   let headers: HeadersInit | null;
   let url: string;
@@ -187,11 +232,11 @@ export async function mediaSearchCall(
   }
   if (!headers) return { ok: false, reason: 'unauthenticated', status: null };
 
-  const first = await attempt(url, headers, signal, timeoutMs, body);
+  const first = await attempt(url, headers, signal, timeoutMs, body, onPartial);
   if (!retry || !retryable(first)) return first;
   await sleep(retryDelayMs, signal);
   if (signal?.aborted) return { ok: false, reason: 'aborted', status: null };
-  return attempt(url, headers, signal, timeoutMs, body);
+  return attempt(url, headers, signal, timeoutMs, body, onPartial);
 }
 
 // ---------------------------------------------------------------------------

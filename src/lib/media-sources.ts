@@ -306,7 +306,11 @@ export const SEARCH_LEGS: ReadonlyArray<{ leg: SearchLeg; via: TrackerType }> = 
 ];
 
 export type LegOutcome =
-  | { ok: true; candidates: Array<Omit<Candidate, 'fit'> & ShowExtras>; sources: SearchResult['sources'] }
+  /**
+   * `partial`: an early answer from the sources that are in; a source missing
+   * from `sources` hasn't answered yet (the complete answer follows).
+   */
+  | { ok: true; candidates: Array<Omit<Candidate, 'fit'> & ShowExtras>; sources: SearchResult['sources']; partial?: true }
   | { ok: false; reason: EdgeFailure; retryAfterMs?: number };
 
 /** The show a title takes its seasons and airing from (migration 31). */
@@ -336,7 +340,8 @@ export interface TypelessSearchAdapter {
   peek?(q: string, legs: readonly SearchLeg[]): Map<SearchLeg, LegOutcome> | null;
   /**
    * Search `legs` for `q`; `onLeg` fires once per leg as each answers (in any
-   * order). Resolves when every leg has answered. Never throws.
+   * order), after zero or more `partial` outcomes for it. Resolves when every
+   * leg has answered. Never throws.
    */
   search(q: string, legs: readonly SearchLeg[], opts: {
     signal?: AbortSignal;
@@ -498,7 +503,18 @@ export const findSearch: TypelessSearchAdapter = {
     if (findMissing) return fanOutSearch.search(q, legs, opts);
     const { signal, limit = 6, onLeg } = opts;
     const ordered = LEG_ORDER.filter((l) => legs.includes(l));
-    const r = await mediaSearchCall({ action: 'find', q: q.trim(), legs: ordered.join(','), limit }, { signal });
+    // stream=1: what TMDB / MangaUpdates / MangaDex / TVmaze found paints while
+    // AniList waits for its slot. An edge without streaming answers plain JSON.
+    const onPartial = (data: unknown) => {
+      const b = data as FindBody | null;
+      if (!b || b.action !== 'find' || !b.legs || typeof b.legs !== 'object' || signal?.aborted) return;
+      for (const leg of ordered) {
+        if (!b.legs[leg]) continue;
+        const o = legOutcome(b, leg);
+        if (o.ok) onLeg(leg, { ...o, partial: true });
+      }
+    };
+    const r = await mediaSearchCall({ action: 'find', q: q.trim(), legs: ordered.join(','), limit, stream: '1' }, { signal, onPartial });
     const body = r.data as FindBody | null | undefined;
     const isFind = !!body && body.action === 'find' && !!body.legs && typeof body.legs === 'object';
     if (!isFind) {
@@ -536,7 +552,7 @@ export type ShowCandidate = Candidate & ShowExtras & { part_key?: string; part_t
  */
 export async function searchAnimeShows(q: string, opts: { limit?: number; signal?: AbortSignal } = {}): Promise<SearchResult | null> {
   let out: LegOutcome | null = null;
-  await findSearch.search(q, ['anime'], { limit: opts.limit ?? 5, signal: opts.signal, onLeg: (_leg, o) => { out = o; } });
+  await findSearch.search(q, ['anime'], { limit: opts.limit ?? 5, signal: opts.signal, onLeg: (_leg, o) => { if (!(o.ok && o.partial)) out = o; } });
   const o = out as LegOutcome | null;
   if (!o || o.ok === false || findMissing) return null;
   return { candidates: o.candidates.map((c) => ({ ...c, fit: typeFit(c, 'Anime') })), sources: o.sources };
