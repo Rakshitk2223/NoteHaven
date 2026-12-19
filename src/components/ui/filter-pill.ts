@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 export const filterPill = (active: boolean) =>
   cn(
     // px, not rem (his Text size setting moves rem); 44 on any touch screen.
-    'inline-flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-3 text-[14px] font-medium transition-colors md:h-[32px] touch:min-h-[44px]',
+    'inline-flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-3 text-[14px] font-medium transition-colors md:h-[32px] touch:min-h-[44px] touch:min-w-[44px] justify-center',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     active
       ? 'border-primary bg-primary/15 text-foreground'

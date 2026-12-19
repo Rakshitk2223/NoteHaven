@@ -142,6 +142,7 @@ const Library = () => {
 
   return (
     <PageShell
+      hideSearch
       title="Library"
       subtitle={
         activeTab === 'snippets' ? 'Code and env files, in project folders'
@@ -1244,7 +1245,7 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                 placeholder="Search..."
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                className="h-9 md:h-8 pl-7 text-base md:text-sm"
+                className="h-9 md:h-8 pl-7 text-[16px] md:text-[14px]"
                 aria-label="Search snippets"
               />
               {searchInput && (
@@ -1300,11 +1301,6 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                 <p className="text-xs text-muted-foreground mb-2">
                   {searchQuery ? 'No matches found.' : folders.length === 0 ? 'No folders or files yet.' : 'No files yet.'}
                 </p>
-                {!searchQuery && folders.length === 0 && (
-                  <Button size="sm" variant="outline" onClick={openCreateFolder}>
-                    <FolderPlus className="h-4 w-4 mr-1" /> Create a folder
-                  </Button>
-                )}
               </div>
             ) : (
               groups.map(group => {
@@ -1389,9 +1385,10 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                               </button>
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
+                                  {/* Phone only: from md up the detail pane's ⋯ moves the file (one menu per action). */}
                                   <button
-                                    className="p-1.5 mr-0.5 text-muted-foreground hover:text-foreground opacity-0 group-hover/file:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
-                                    title="Move to folder"
+                                    className="mr-0.5 flex items-center justify-center p-1.5 text-muted-foreground hover:text-foreground touch:min-h-[44px] touch:min-w-[44px] md:hidden"
+                                    aria-label={`Move ${fileLabel(snippet)} to a folder`}
                                   >
                                     <MoreVertical className="h-3.5 w-3.5" />
                                   </button>
@@ -1459,9 +1456,13 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                   </Select>
                 </div>
                 <div className="flex items-center gap-3">
+                  {/* "New folder…" lives in the select (the sidebar keeps the one New folder button). */}
                   <Select
                     value={formData.folder_id == null ? 'none' : String(formData.folder_id)}
-                    onValueChange={(val) => setFormData(prev => ({ ...prev, folder_id: val === 'none' ? null : Number(val) }))}
+                    onValueChange={(val) => {
+                      if (val === 'new') { openCreateFolder(); return; }
+                      setFormData(prev => ({ ...prev, folder_id: val === 'none' ? null : Number(val) }));
+                    }}
                   >
                     <SelectTrigger className="w-48">
                       <SelectValue placeholder="Folder" />
@@ -1471,16 +1472,14 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                       {folders.map(f => (
                         <SelectItem key={f.id} value={String(f.id)}>{f.name}</SelectItem>
                       ))}
+                      <SelectItem value="new">New folder…</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button type="button" variant="outline" size="icon" onClick={openCreateFolder} title="New folder" className="flex-shrink-0">
-                    <FolderPlus className="h-4 w-4" />
-                  </Button>
                   <Input
                     value={formData.filename}
                     onChange={(e) => setFormData(prev => ({ ...prev, filename: e.target.value }))}
                     placeholder={`Filename (e.g. config${LANGUAGE_EXTENSIONS[formData.language] || ''})`}
-                    className="flex-1 font-mono text-base md:text-sm"
+                    className="flex-1 font-mono text-[16px] md:text-[14px]"
                   />
                 </div>
                 <Input
@@ -1671,12 +1670,6 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                     ? "No files yet. Create a folder for a project, then add files to it."
                     : "Select a file from the sidebar to view it."}
                 </p>
-                {snippets.length === 0 && (
-                  <Button onClick={() => startCreating()}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Create First File
-                  </Button>
-                )}
               </div>
             </div>
           )}

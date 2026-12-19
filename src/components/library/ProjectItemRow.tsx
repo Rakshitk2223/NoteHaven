@@ -40,9 +40,10 @@ export function ProjectItemRow({
       <button
         type="button"
         onClick={onCopy}
-        className="min-w-0 flex-1 rounded-sm py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-start gap-2 rounded-sm py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Copy ${title}`}
       >
+        <span className="block min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium text-foreground">{title}</span>
           {pinned && <Pin className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Pinned" />}
@@ -57,13 +58,18 @@ export function ProjectItemRow({
           {revealed ? text : masked}
         </code>
         {description && <span className="mt-1 block text-caption text-muted-foreground">{description}</span>}
+        </span>
+        {/* The copy cue: part of the row's one tap target, not a second button. */}
+        <span className="flex h-[40px] w-[40px] shrink-0 items-center justify-center text-muted-foreground" aria-hidden>
+          {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+        </span>
       </button>
       <div className="flex shrink-0 items-center">
         {hasSecret && (
           <Button
             variant="ghost"
             size="icon"
-            className="h-11 w-11 text-muted-foreground md:h-10 md:w-10"
+            className="text-muted-foreground"
             onClick={onToggleReveal}
             aria-pressed={revealed}
             aria-label={revealed ? `Hide ${title}` : `Show ${title} for 30 seconds`}
@@ -71,21 +77,12 @@ export function ProjectItemRow({
             {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-11 w-11 text-muted-foreground md:h-10 md:w-10"
-          onClick={onCopy}
-          aria-label={`Copy ${title}`}
-        >
-          {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
-        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              className="h-11 w-11 text-muted-foreground md:h-10 md:w-10"
+              className="text-muted-foreground"
               aria-label={`More actions for ${title}`}
             >
               <MoreHorizontal className="h-4 w-4" />

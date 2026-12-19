@@ -50,16 +50,6 @@ export function NotesList<N extends ListNote>(p: Props<N>) {
             <Menu className="h-5 w-5" />
           </Button>
           <h1 className="min-w-0 flex-1 truncate text-h1 font-heading">Notes</h1>
-          {/* One tap to search everything on the phone, as on every PageShell page. */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-[44px] w-[44px] lg:hidden"
-            onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
-            aria-label="Search"
-          >
-            <Search className="h-5 w-5" />
-          </Button>
           <Button size="icon" className="h-[44px] w-[44px] md:h-[40px] md:w-[40px]" onClick={p.onCreate} disabled={p.loading || p.creating} aria-label="New note">
             {p.creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
           </Button>
@@ -72,7 +62,7 @@ export function NotesList<N extends ListNote>(p: Props<N>) {
             onChange={(e) => p.onSearch(e.target.value)}
             placeholder={p.totalNotes ? `Search ${p.totalNotes} notes` : 'Search notes'}
             aria-label="Search notes"
-            className="h-10 pl-9 pr-10 text-base md:text-sm"
+            className="h-[40px] pl-9 pr-10 text-[16px] md:text-[14px]"
           />
           {p.searchQuery && (
             <button
@@ -126,8 +116,7 @@ export function NotesList<N extends ListNote>(p: Props<N>) {
           <EmptyState
             icon={FileText}
             title="No notes yet"
-            description="Jot down anything you want to find again."
-            action={<Button onClick={p.onCreate}><Plus className="h-4 w-4" /> New note</Button>}
+            description="Tap + to write your first one."
           />
         ) : p.noMatches ? (
           <EmptyState
@@ -194,7 +183,7 @@ function NoteRow<N extends ListNote>({ note, selected, onOpen, formatDate }: { n
         onClick={onOpen}
         aria-current={selected ? 'true' : undefined}
         className={cn(
-          'block w-full px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+          'block min-h-[48px] w-full px-[16px] py-[12px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           selected ? 'bg-primary/10' : 'hover:bg-secondary',
         )}
       >

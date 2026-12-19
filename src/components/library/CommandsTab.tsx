@@ -494,7 +494,7 @@ export const CommandsTab = () => {
             placeholder="Search all projects"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-10 pl-9 pr-10 text-base md:text-sm"
+            className="h-[40px] pl-9 pr-10 text-[16px] md:text-[14px]"
             aria-label="Search commands, saved text and projects"
           />
           {searchQuery && (
@@ -550,7 +550,7 @@ export const CommandsTab = () => {
                 <button
                   type="button"
                   onClick={() => setSwitcherOpen(true)}
-                  className="flex h-11 min-w-0 items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex h-[44px] min-w-0 items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={`Project: ${current?.name}. Switch project`}
                 >
                   <span className="truncate text-h2 font-heading text-foreground">{current?.name}</span>
@@ -698,7 +698,7 @@ export const CommandsTab = () => {
               placeholder="Find a project"
               value={projectQuery}
               onChange={(e) => setProjectQuery(e.target.value)}
-              className="h-10 pl-9 text-base"
+              className="h-[40px] pl-9 text-base"
               aria-label="Find a project"
             />
           </div>
@@ -738,7 +738,7 @@ export const CommandsTab = () => {
                 placeholder="e.g. uvicorn app.main:app --reload --port 8000"
                 rows={3}
                 required
-                className="font-mono text-base md:text-sm"
+                className="font-mono text-[16px] md:text-[14px]"
               />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -950,7 +950,7 @@ export const MoveToCommandsDialog = ({
               value={form.command}
               onChange={(e) => setForm(prev => ({ ...prev, command: e.target.value }))}
               rows={3}
-              className="font-mono text-base md:text-sm"
+              className="font-mono text-[16px] md:text-[14px]"
             />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -6,7 +6,6 @@ import {
   CheckSquare,
   FileText,
   LogOut,
-  X,
   Search,
   Settings as SettingsIcon,
   Cake,
@@ -293,15 +292,6 @@ const AppSidebar = () => {
               {isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             </TooltipContent>
           </Tooltip>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={toggle}
-            className="lg:hidden"
-            aria-label="Close menu"
-          >
-            <X className="h-4 w-4" />
-          </Button>
         </div>
 
         {/* Search / command trigger */}
@@ -310,7 +300,7 @@ const AppSidebar = () => {
             onClick={openPalette}
             title="Search (⌘K)"
             className={cn(
-              "group flex items-center rounded-lg border border-sidebar-border bg-secondary/40 text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground hover:bg-secondary/70 w-full",
+              "group flex items-center rounded-lg border border-sidebar-border bg-secondary/40 text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground hover:bg-secondary/70 w-full touch:min-h-[44px]",
               isCollapsed ? "lg:justify-center lg:h-[40px] lg:w-[40px] lg:mx-auto lg:p-0" : "gap-2 px-3 py-2"
             )}
           >
@@ -368,7 +358,7 @@ const AppSidebar = () => {
           <button
             onClick={handleLogout}
             className={cn(
-              "flex items-center rounded-lg font-body font-medium transition-all duration-fast w-full relative group",
+              "flex items-center rounded-lg font-body font-medium transition-all duration-fast w-full relative group touch:min-h-[44px]",
               "text-muted-foreground hover:text-destructive hover:bg-destructive/10",
               isCollapsed
                 ? "lg:justify-center lg:w-10 lg:h-10 lg:p-0 lg:mx-auto"

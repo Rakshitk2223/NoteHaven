@@ -1219,8 +1219,7 @@ const Notes = () => {
         <EmptyState
           icon={FileText}
           title={notes.length === 0 ? 'No notes yet' : 'Pick a note'}
-          description={notes.length === 0 ? 'Jot down anything you want to find again.' : 'Or start a new one.'}
-          action={<Button onClick={createNote} disabled={creating}><Plus className="h-4 w-4" /> New note</Button>}
+          description={notes.length === 0 ? 'Use + above the list to write your first one.' : 'Or use + above the list to start a new one.'}
         />
       )}
     </div>
@@ -1289,7 +1288,7 @@ const Notes = () => {
             </div>
             {shareLink && (
               <div className="flex gap-2">
-                <Input readOnly value={shareLink} aria-label="Share link" className="text-base md:text-sm" />
+                <Input readOnly value={shareLink} aria-label="Share link" className="text-[16px] md:text-[14px]" />
                 <Button
                   type="button"
                   variant="outline"

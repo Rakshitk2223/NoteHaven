@@ -515,7 +515,6 @@ const Vault = () => {
         <FolderPlus className="h-4 w-4 mr-2" /> New folder
       </Button>
       <Button
-        variant="gradient"
         size="sm"
         onClick={() => fileInputRef.current?.click()}
         disabled={uploading}
@@ -528,6 +527,7 @@ const Vault = () => {
 
   return (
     <PageShell
+      hideSearch
       title="Vault"
       subtitle="Your private files — encrypted at rest, never shared"
       icon={FolderLock}
@@ -538,7 +538,7 @@ const Vault = () => {
           <Button variant="outline" size="icon-sm" onClick={openCreateFolder} aria-label="New folder">
             <FolderPlus className="h-4 w-4" />
           </Button>
-          <Button variant="gradient" size="icon-sm" onClick={() => fileInputRef.current?.click()} disabled={uploading} aria-label="Upload files">
+          <Button size="icon-sm" onClick={() => fileInputRef.current?.click()} disabled={uploading} aria-label="Upload files">
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           </Button>
         </div>
@@ -725,17 +725,7 @@ const Vault = () => {
             <EmptyState
               icon={FolderLock}
               title={currentFolderId === null ? "Your vault is empty" : "This folder is empty"}
-              description="Create a folder to organise your documents, or upload files straight here. Drag & drop works too."
-              action={
-                <div className="flex gap-2">
-                  <Button variant="secondary" onClick={openCreateFolder}>
-                    <FolderPlus className="h-4 w-4 mr-2" /> New folder
-                  </Button>
-                  <Button variant="gradient" onClick={() => fileInputRef.current?.click()}>
-                    <Upload className="h-4 w-4 mr-2" /> Upload files
-                  </Button>
-                </div>
-              }
+              description="Drop files here, or use Upload and New folder above."
             />
           )
         ) : (
