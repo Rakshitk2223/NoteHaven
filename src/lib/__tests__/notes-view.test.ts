@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { htmlToPlain, wordCountOf, notebooksOf, groupNotes, bodyLines, rowText, isPlaceholderTitle } from '../notes-view';
+import { htmlToPlain, wordCountOf, notebooksOf, groupNotes, bodyLines, rowText, isPlaceholderTitle, daysAgoLocal, noteDateLabel } from '../notes-view';
 
 const NOW = new Date('2026-12-19T12:00:00Z').getTime();
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -54,10 +54,29 @@ describe('groupNotes', () => {
     ]);
     expect(groupNotes([note(9, { updated_at: daysAgo(1) })], undefined, NOW).map((g) => g.key)).toEqual(['week']);
   });
+  it('puts today in Today and yesterday in This week, by calendar day', () => {
+    const groups = groupNotes([note(1, { updated_at: daysAgo(0) }), note(2, { updated_at: daysAgo(1) })], undefined, NOW);
+    expect(groups.map((g) => [g.key, g.notes.map((n) => n.id)])).toEqual([['today', [1]], ['week', [2]]]);
+  });
   it('groups by the stamp it is given, not the live updated_at', () => {
     const n = note(7, { updated_at: daysAgo(0) });
     const groups = groupNotes([n], () => daysAgo(20), NOW);
     expect(groups[0].key).toBe('earlier');
+  });
+});
+
+describe('noteDateLabel', () => {
+  it('counts calendar days in local time, not 24-hour blocks', () => {
+    const late = new Date(NOW); late.setHours(23, 30, 0, 0);
+    const nextMorning = new Date(late); nextMorning.setDate(late.getDate() + 1); nextMorning.setHours(8, 0, 0, 0);
+    expect(daysAgoLocal(late.toISOString(), nextMorning.getTime())).toBe(1);
+    expect(daysAgoLocal(nextMorning.toISOString(), nextMorning.getTime())).toBe(0);
+  });
+  it('shows the time today, the weekday this week, and the year only when it is not this year', () => {
+    expect(noteDateLabel(daysAgo(0), NOW, 'en-GB')).toMatch(/^\d{2}:\d{2}$/);
+    expect(noteDateLabel(daysAgo(3), NOW, 'en-GB')).toMatch(/^[A-Z][a-z]{2}$/);
+    expect(noteDateLabel(daysAgo(30), NOW, 'en-GB')).not.toMatch(/20\d\d/);
+    expect(noteDateLabel(daysAgo(400), NOW, 'en-GB')).toMatch(/2025/);
   });
 });
 

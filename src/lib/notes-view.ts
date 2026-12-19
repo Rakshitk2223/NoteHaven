@@ -1,7 +1,9 @@
 /**
  * Pure helpers for the Notes list (no Supabase import: tests load this directly).
- * Notebooks are the tags on his notes; the list groups into Pinned, This week, Earlier.
+ * Notebooks are the tags on his notes; the list groups into Pinned, Today, This week, Earlier.
  */
+
+import { dateToYMD, parseYMD } from './date-utils';
 
 export interface NoteLike {
   id: number;
@@ -13,7 +15,7 @@ export interface NoteLike {
 }
 
 export interface NoteGroup<N> {
-  key: 'pinned' | 'week' | 'earlier';
+  key: 'pinned' | 'today' | 'week' | 'earlier';
   label: string;
   notes: N[];
 }
@@ -79,10 +81,28 @@ export function notebooksOf(notes: NoteLike[]): { name: string; count: number }[
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+/** Whole calendar days (his local time) from `iso` to `now`: 0 = today, 1 = yesterday. */
+export function daysAgoLocal(iso: string, now: number = Date.now()): number {
+  const day = (t: number) => parseYMD(dateToYMD(new Date(t))).getTime();
+  return Math.round((day(now) - day(new Date(iso).getTime())) / 86_400_000);
+}
 
 /**
- * Split notes into Pinned / This week / Earlier, keeping the order they arrive in.
+ * The date on a list row, matching its group: today → the time, this week → the
+ * weekday, earlier → the day and month, plus the year when it isn't this year.
+ */
+export function noteDateLabel(iso: string, now: number = Date.now(), locale?: string): string {
+  const d = new Date(iso);
+  const ago = daysAgoLocal(iso, now);
+  if (ago <= 0) return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  if (ago < 7) return d.toLocaleDateString(locale, { weekday: 'short' });
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleDateString(locale, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * Split notes into Pinned / Today / This week / Earlier (calendar days, his local time),
+ * keeping the order they arrive in.
  * `stamp` gives the time a note is grouped by (the caller passes the time as loaded,
  * so a note being typed in doesn't hop between groups mid-sentence). Inbox counts as pinned.
  * Empty groups are dropped.
@@ -93,15 +113,19 @@ export function groupNotes<N extends NoteLike>(
   now: number = Date.now(),
 ): NoteGroup<N>[] {
   const pinned: N[] = [];
+  const today: N[] = [];
   const week: N[] = [];
   const earlier: N[] = [];
   for (const n of notes) {
-    if (n.is_pinned || n.title === 'Inbox') pinned.push(n);
-    else if (now - new Date(stamp(n)).getTime() < WEEK_MS) week.push(n);
+    if (n.is_pinned || n.title === 'Inbox') { pinned.push(n); continue; }
+    const ago = daysAgoLocal(stamp(n), now);
+    if (ago <= 0) today.push(n);
+    else if (ago < 7) week.push(n);
     else earlier.push(n);
   }
   const groups: NoteGroup<N>[] = [
     { key: 'pinned', label: 'Pinned', notes: pinned },
+    { key: 'today', label: 'Today', notes: today },
     { key: 'week', label: 'This week', notes: week },
     { key: 'earlier', label: 'Earlier', notes: earlier },
   ];

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -13,21 +13,23 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub,
   DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 // Removed Textarea split-view in favor of Tiptap WYSIWYG
 import AppSidebar from "@/components/AppSidebar";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
-import { useToast } from "@/components/ui/use-toast";
+import { useToast, toast as showToast } from "@/components/ui/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { UNDO_TOAST_MS } from "@/components/ui/toast-duration";
+import { holdReload } from "@/lib/app-update";
 import { CompactTagSelector } from "@/components/CompactTagSelector";
 import { NotesList } from "@/components/notes/NotesList";
 import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
 import { useListQuery } from "@/hooks/use-list-query";
 import { fetchUserTags, fetchNoteTags, setNoteTags, createTag, type Tag } from "@/lib/tags";
 import {
-  groupNotes, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
+  groupNotes, noteDateLabel, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
   NOTE_COLOURS,
 } from "@/lib/notes-view";
 // Removed markdown rendering libraries; now storing & rendering raw HTML
@@ -109,6 +111,31 @@ function loadIntoEditor(editor: Editor, html: string, keepCaret = false) {
 /** The Notes list in the query cache (one key; nothing persisted to disk). */
 const NOTES_KEY = ['notes', 'list'] as const;
 
+// ── Deleting with Undo ───────────────────────────────────────────────────────
+// A deleted note leaves the list at once; its row (with its tags and share link) is
+// removed only when the Undo toast runs out, or the page is hidden or closed, so Undo
+// has nothing to rebuild. Module scope, like Vault: a delete started here still
+// completes after he leaves Notes. `committing` keeps a note hidden while its DELETE runs.
+type PendingNoteDelete = { timer: ReturnType<typeof setTimeout>; commit: () => void };
+const pendingNoteDeletes = new Map<number, PendingNoteDelete>();
+const committingNoteIds = new Set<number>();
+const pendingNoteListeners = new Set<() => void>();
+let hiddenNoteIds: ReadonlySet<number> = new Set();
+function emitPendingNotes() {
+  hiddenNoteIds = new Set([...pendingNoteDeletes.keys(), ...committingNoteIds]);
+  holdReload('notes-delete', hiddenNoteIds.size > 0); // an app update must not reload them away
+  pendingNoteListeners.forEach((l) => l());
+}
+const subscribePendingNotes = (l: () => void) => { pendingNoteListeners.add(l); return () => { pendingNoteListeners.delete(l); }; };
+const hiddenNotesSnapshot = () => hiddenNoteIds;
+function flushPendingNoteDeletes() {
+  for (const p of [...pendingNoteDeletes.values()]) { clearTimeout(p.timer); p.commit(); }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingNoteDeletes);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPendingNoteDeletes(); });
+}
+
 const Notes = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -147,7 +174,12 @@ const Notes = () => {
   // Phone: focused inside the + tap so iOS raises the keyboard; focus then moves to the
   // title when it mounts, and the keyboard stays up.
   const keyboardKeeperRef = useRef<HTMLInputElement>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  // Saves in flight, counted: with a title and a body save running together, the first to
+  // finish used to clear one shared flag and show "Saved" while the other was still going.
+  const [savingCount, setSavingCount] = useState(0);
+  // An edit waiting out the debounce: it isn't saved yet, so the status mustn't say "Saved".
+  const [editQueued, setEditQueued] = useState(false);
+  const isSaving = savingCount > 0 || editQueued;
   const [searchQuery, setSearchQuery] = useState('');
   const [availableTags, setAvailableTags] = useState<Tag[]>([]);
   const [currentNoteTags, setCurrentNoteTags] = useState<Tag[]>([]);
@@ -184,8 +216,6 @@ const Notes = () => {
   const [allowEditShare, setAllowEditShare] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [generatingShare, setGeneratingShare] = useState(false);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
   // Auto-save debounce window (ms). Short enough to feel instant, long enough to batch keystrokes.
   const AUTOSAVE_DELAY_MS = 800;
   // Debouncing for auto-save - using refs to avoid re-renders and memory leaks
@@ -199,7 +229,11 @@ const Notes = () => {
   // the cached copy at once and refreshes behind it; only a first visit shows the
   // skeleton. `setNotes` writes the cache, so every existing call site is unchanged.
   const notesQuery = useListQuery<Note>(NOTES_KEY, () => loadNotes());
-  const notes = notesQuery.data;
+  const hiddenIds = useSyncExternalStore(subscribePendingNotes, hiddenNotesSnapshot);
+  const allNotes = notesQuery.data;
+  const notes = useMemo(() => (hiddenIds.size ? allNotes.filter(n => !hiddenIds.has(n.id)) : allNotes), [allNotes, hiddenIds]);
+  const allNotesRef = useRef<Note[]>(allNotes);
+  allNotesRef.current = allNotes;
   const setNotes = notesQuery.setData;
   const loading = notesQuery.isPending;
   notesRef.current = notes;
@@ -648,42 +682,45 @@ const Notes = () => {
     }
   };
 
-  const deleteNote = async (noteId: number) => {
-    try {
-      const { error } = await supabase
-        .from('notes')
-        .delete()
-        .eq('id', noteId);
+  /** Delete with Undo, no confirm (UI-RULES §6): the row goes when the toast runs out. */
+  const deleteNote = (note: Note) => {
+    const id = note.id;
+    // A brand-new note being deleted is ours to remove now, not the quiet discard's.
+    if (freshNoteRef.current?.id === id) freshNoteRef.current = null;
+    const commit = () => {
+      if (!pendingNoteDeletes.delete(id)) return;
+      committingNoteIds.add(id);
+      void supabase.from('notes').delete().eq('id', id).then(({ error }) => {
+        committingNoteIds.delete(id);
+        if (error) {
+          showToast({ title: 'Couldn’t delete the note', description: 'It’s back in your list. Check your connection and try again.', variant: 'destructive' });
+        } else {
+          setNotes(prev => prev.filter(n => n.id !== id));
+        }
+        emitPendingNotes();
+      });
+    };
+    pendingNoteDeletes.set(id, { timer: setTimeout(commit, UNDO_TOAST_MS), commit });
+    emitPendingNotes();
 
-      if (error) {
-        throw error;
-      }
-
-      // Remove the note from the list
-      const updatedNotes = notes.filter(note => note.id !== noteId);
-      setNotes(updatedNotes);
-
-      // If the deleted note was selected, select the next available note
-      if (selectedNote && selectedNote.id === noteId) {
-        const nextNote = updatedNotes[0] || null;
-        setSelectedNote(nextNote);
-        if (readLastNote() === noteId) writeLastNote(nextNote?.id ?? null);
-        if (isMobileView) backToList();
-      }
-
-      toast({ title: 'Note deleted' });
-      setDeleteConfirmOpen(false);
-      setNoteToDelete(null);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to delete note';
-      setError(message);
-      toast({ title: 'Couldn’t delete the note', variant: 'destructive' });
+    if (selectedNote && selectedNote.id === id) {
+      const nextNote = notes.find(n => n.id !== id) ?? null;
+      setSelectedNote(nextNote);
+      if (readLastNote() === id) writeLastNote(nextNote?.id ?? null);
+      if (isMobileView) backToList();
     }
-  };
-
-  const confirmDeleteNote = (note: Note) => {
-    setNoteToDelete(note);
-    setDeleteConfirmOpen(true);
+    const undo = () => {
+      const p = pendingNoteDeletes.get(id);
+      if (!p) { showToast({ title: 'Already deleted', description: 'Undo ran out before this tap.' }); return; }
+      clearTimeout(p.timer);
+      pendingNoteDeletes.delete(id);
+      emitPendingNotes();
+      reopenAfterUndoRef.current?.(id);
+    };
+    toast({
+      title: 'Note deleted',
+      action: <ToastAction altText="Undo delete" onClick={undo}>Undo</ToastAction>,
+    });
   };
 
   // Debounced auto-save functions
@@ -698,7 +735,7 @@ const Notes = () => {
     latestSeqRef.current.set(key, seq);
     inFlightSavesRef.current.set(noteId, (inFlightSavesRef.current.get(noteId) ?? 0) + 1);
     try {
-      setIsSaving(true);
+      setSavingCount(c => c + 1);
 
       // Single round-trip: write the field and read back the server-generated updated_at.
       // We trust the DB's updated_at (not a client clock) so realtime echo-matching is exact.
@@ -753,7 +790,7 @@ const Notes = () => {
       const left = (inFlightSavesRef.current.get(noteId) ?? 1) - 1;
       if (left > 0) inFlightSavesRef.current.set(noteId, left);
       else inFlightSavesRef.current.delete(noteId);
-      setIsSaving(false);
+      setSavingCount(c => Math.max(0, c - 1));
     }
   }, [toast, syncUnsaved, setNotes]);
 
@@ -769,22 +806,26 @@ const Notes = () => {
 
   const scheduleTitleSave = useCallback((noteId: number, newValue: string, previous: string) => {
     pendingTitleRef.current = { noteId, value: newValue, previous };
+    setEditQueued(true);
     if (titleTimeoutRef.current) clearTimeout(titleTimeoutRef.current);
     titleTimeoutRef.current = setTimeout(() => {
       titleTimeoutRef.current = null;
       const p = pendingTitleRef.current;
       pendingTitleRef.current = null;
+      if (!pendingContentRef.current) setEditQueued(false);
       if (p) saveField(p.noteId, 'title', p.value, p.previous);
     }, AUTOSAVE_DELAY_MS);
   }, [saveField]);
 
   const scheduleContentSave = useCallback((noteId: number, newValue: string, previous: string) => {
     pendingContentRef.current = { noteId, value: newValue, previous };
+    setEditQueued(true);
     if (contentTimeoutRef.current) clearTimeout(contentTimeoutRef.current);
     contentTimeoutRef.current = setTimeout(() => {
       contentTimeoutRef.current = null;
       const p = pendingContentRef.current;
       pendingContentRef.current = null;
+      if (!pendingTitleRef.current) setEditQueued(false);
       if (p) saveField(p.noteId, 'content', p.value, p.previous);
     }, AUTOSAVE_DELAY_MS);
   }, [saveField]);
@@ -797,6 +838,7 @@ const Notes = () => {
     if (contentTimeoutRef.current) { clearTimeout(contentTimeoutRef.current); contentTimeoutRef.current = null; }
     const pt = pendingTitleRef.current; pendingTitleRef.current = null;
     const pc = pendingContentRef.current; pendingContentRef.current = null;
+    setEditQueued(false);
     if (pt) saveField(pt.noteId, 'title', pt.value, pt.previous);
     if (pc) saveField(pc.noteId, 'content', pc.value, pc.previous);
     retryFailedSaves();
@@ -1014,19 +1056,7 @@ const Notes = () => {
     };
   }, [flushPendingSaves]);
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffInHours = (now.getTime() - date.getTime()) / (1000 * 60 * 60);
-
-    if (diffInHours < 24) {
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    } else if (diffInHours < 168) { // 7 days
-      return date.toLocaleDateString([], { weekday: 'short' });
-    } else {
-      return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
-    }
-  };
+  const formatDate = (dateString: string) => noteDateLabel(dateString);
 
   // ── Navigation ─────────────────────────────────────────────────────────────
   // Phone: opening a note pushes ?note=<id>, so Back returns to the list. iPad /
@@ -1037,6 +1067,17 @@ const Notes = () => {
     if (isMobileView) navigate(target, { state: { fromList: true } });
     else navigate(target, { replace: true });
   };
+  // Undo of a delete reopens the note on iPad / laptop, where deleting had moved off it.
+  // A ref, so an Undo tapped after leaving Notes does nothing here.
+  const reopenAfterUndoRef = useRef<((id: number) => void) | null>(null);
+  useEffect(() => {
+    reopenAfterUndoRef.current = (id: number) => {
+      if (isMobileView) return;
+      const back = allNotesRef.current.find(n => n.id === id);
+      if (back) showNote(back);
+    };
+    return () => { reopenAfterUndoRef.current = null; };
+  });
   const backToList = () => {
     flushPendingSaves();
     if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1);
@@ -1204,7 +1245,7 @@ const Notes = () => {
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => confirmDeleteNote(openNote)}>
+            <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => deleteNote(openNote)}>
               <Trash2 className="mr-2 h-4 w-4" /> Delete note
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -1385,25 +1426,6 @@ const Notes = () => {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete note</AlertDialogTitle>
-            <AlertDialogDescription>
-              Delete “{noteToDelete?.title || 'Untitled'}”? This can’t be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => noteToDelete && deleteNote(noteToDelete.id)}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 };
