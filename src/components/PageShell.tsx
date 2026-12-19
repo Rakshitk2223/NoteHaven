@@ -28,6 +28,9 @@ interface PageShellProps {
   /** Browser-tab title, when the visible heading isn't a good tab name (the
    *  Dashboard's heading is a greeting, which made a useless history entry). */
   documentTitle?: string;
+  /** Hide the phone header's Search icon, for a page that has its own search in
+   *  the content (the Dashboard's "Go to a page" bar): one control per action. */
+  hideSearch?: boolean;
   /** Controls that live in `actions` on desktop but must stay reachable below
    *  lg — e.g. a search box. `actions` render only in the lg+ header, so pages
    *  used to lose their search on a phone (audit F-X08). Shown as a row at the
@@ -58,6 +61,7 @@ export function PageShell({
   fullHeight,
   noPadding,
   maxWidth = "none",
+  hideSearch,
   documentTitle,
 }: PageShellProps) {
   const { toggle } = useSidebar();
@@ -75,14 +79,16 @@ export function PageShell({
           <h1 className="font-heading font-bold text-base truncate">{title}</h1>
           <div className="flex min-w-9 items-center justify-end gap-1">
             {/* One tap to search on the phone (the sidebar's Search… needs two). */}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
-              aria-label="Search"
-            >
-              <Search className="h-5 w-5" />
-            </Button>
+            {!hideSearch && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
+                aria-label="Search"
+              >
+                <Search className="h-5 w-5" />
+              </Button>
+            )}
             {mobileActions}
           </div>
         </header>

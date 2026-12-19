@@ -1100,7 +1100,7 @@ const Dashboard = () => {
 
   return (
     <PageShell
-      documentTitle="Dashboard" title="Dashboard" icon={LayoutDashboard} actions={optionsMenu} mobileActions={optionsMenu}>
+      documentTitle="Dashboard" title="Dashboard" icon={LayoutDashboard} actions={optionsMenu} mobileActions={optionsMenu} hideSearch>
       <div className="space-y-4 lg:space-y-6">
         <JumpBar />
         <MediaDoor />
