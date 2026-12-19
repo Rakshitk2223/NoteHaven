@@ -76,7 +76,7 @@ export function PageShell({
           <Button variant="ghost" size="icon" onClick={toggle} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </Button>
-          <h1 className="font-heading font-bold text-base truncate">{title}</h1>
+          <h1 className="text-h2 font-heading text-foreground truncate">{title}</h1>
           <div className="flex min-w-9 items-center justify-end gap-1">
             {/* One tap to search on the phone (the sidebar's Search… needs two). */}
             {!hideSearch && (
@@ -95,13 +95,16 @@ export function PageShell({
 
         {/* Desktop header */}
         {(title || actions) && (
-          <header className="hidden lg:flex items-center justify-between gap-4 px-6 xl:px-8 h-20 border-b border-border/60 shrink-0">
-            {/* Title + one-line subtitle, plain text: the sidebar already shows the page's icon (UI-RULES §5). */}
-            <div className="min-w-0">
-              <h1 className="text-h1 font-heading text-foreground truncate">{title}</h1>
-              {subtitle && <p className="text-sm text-muted-foreground truncate">{subtitle}</p>}
+          <header className="hidden lg:flex items-center px-6 xl:px-8 h-20 border-b border-border/60 shrink-0">
+            {/* The same column as the content below, so a narrow page's title and actions line up with it. */}
+            <div className={cn("flex min-w-0 flex-1 items-center justify-between gap-4", maxWidthMap[maxWidth])}>
+              {/* Title + one-line subtitle, plain text: the sidebar already shows the page's icon (UI-RULES §5). */}
+              <div className="min-w-0">
+                <h1 className="text-h1 font-heading text-foreground truncate">{title}</h1>
+                {subtitle && <p className="text-sm text-muted-foreground truncate">{subtitle}</p>}
+              </div>
+              {actions && <div className="flex items-center gap-2 flex-shrink-0">{actions}</div>}
             </div>
-            {actions && <div className="flex items-center gap-2 flex-shrink-0">{actions}</div>}
           </header>
         )}
 

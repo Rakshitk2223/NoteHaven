@@ -94,7 +94,9 @@ items appended automatically.
   never flashes.
 - **Notes:** a master/detail layout (single pane with a toggle on mobile) with a Tiptap editor. Autosave
   debounces title and content separately (800 ms) and flushes on note switch, `visibilitychange` and
-  `beforeunload`. A realtime channel (`notes-changes`, filtered by `user_id`) syncs other tabs; echoes of
+  `beforeunload`; the status reads "Saving…" from the first keystroke until the write lands. The list
+  groups Pinned / Today / This week / Earlier by his local calendar day (`lib/notes-view.ts`). Delete
+  has no confirm: the row goes when the 8 s Undo runs out. A realtime channel (`notes-changes`, filtered by `user_id`) syncs other tabs; echoes of
   your own saves are skipped by comparing the server `updated_at` (`lastSavedUpdatedAtRef`). An "Inbox"
   note is auto-created and pinned to the top. `background_color` holds a sticky-note category key.
   Sharing creates or reuses a `shared_notes` row (`/notes/share/:id`, optional `allow_edit`). The list

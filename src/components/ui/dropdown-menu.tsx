@@ -6,6 +6,23 @@ import { cn } from "@/lib/utils"
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
+
+/** A dialog's first text field (text selected, as Radix's own autofocus does), else its
+ * first button (Cancel, in a confirm), else the dialog. */
+function focusFirstIn(dialog: Element) {
+  const field = dialog.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:not([type="hidden"]):not([disabled]), textarea:not([disabled])')
+  if (field) {
+    field.focus()
+    field.select?.()
+    return
+  }
+  const target =
+    dialog.querySelector<HTMLElement>('[contenteditable="true"], button:not([disabled])') ??
+    (dialog as HTMLElement)
+  target.focus?.()
+}
+
 /** What an `opensDialog` item does once its menu has closed (see DropdownMenuItem). */
 const AfterCloseContext = React.createContext<React.MutableRefObject<(() => void) | null> | null>(null)
 
@@ -66,6 +83,11 @@ const DropdownMenuContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
 >(({ className, sideOffset = 4, onCloseAutoFocus, ...props }, ref) => {
   const afterClose = React.useRef<(() => void) | null>(null)
+  // Dialogs already open when the menu opened (a menu inside a dialog keeps its normal focus).
+  const dialogsBefore = React.useRef<Set<Element>>(new Set())
+  React.useLayoutEffect(() => {
+    dialogsBefore.current = new Set(document.querySelectorAll(DIALOG_SELECTOR))
+  }, [])
   return (
     <DropdownMenuPrimitive.Portal>
       <AfterCloseContext.Provider value={afterClose}>
@@ -74,6 +96,15 @@ const DropdownMenuContent = React.forwardRef<
           sideOffset={sideOffset}
           onCloseAutoFocus={(e) => {
             onCloseAutoFocus?.(e)
+            // An item opened a dialog without `opensDialog`: the closing menu has pulled focus
+            // out of it. Don't send it on to the trigger; put it back in the new dialog.
+            const opened = [...document.querySelectorAll(DIALOG_SELECTOR)].filter((d) => !dialogsBefore.current.has(d)).pop()
+            if (opened && !e.defaultPrevented) {
+              e.preventDefault()
+              // Outside it, or parked on its container (tabIndex -1) after the tug of war.
+              const active = document.activeElement as HTMLElement | null
+              if (!active || !opened.contains(active) || active.tabIndex < 0) focusFirstIn(opened)
+            }
             const run = afterClose.current
             afterClose.current = null
             // After Radix has put focus back on the trigger, so the dialog returns it there on close.

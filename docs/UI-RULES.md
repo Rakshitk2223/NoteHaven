@@ -123,6 +123,8 @@ and nothing uses `text-[10px]` / `text-[11px]`.
   - On a touch screen every size is at least 44 × 44 (`touch:min-h-[44px]`), except `link`.
 - **Busy state:** while saving, the button is `disabled`, its label becomes "Saving…" and a second
   press does nothing.
+- **Disabled:** a filled button (`default`, `destructive`) turns to the muted fill and muted label,
+  never a see-through accent. Outline and ghost buttons fade.
 - **Icon with a label:** the icon goes first, at 16 px. A label never ends in "→".
 - **Every icon-only button has an `aria-label`** naming the action and its object ("More actions for
   Tax filing"). A `title` tooltip is not a name: it never shows on a phone.
@@ -153,8 +155,10 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
     stacks full width with the primary on top (`DialogFooter` already does this).
   - Never use a full-width lone submit button with no Cancel.
   - Enter submits and Esc cancels. Autofocus the first field.
-  - Opened from a ⋯ menu item, the item gets `opensDialog` (`ui/dropdown-menu`): the dialog then
-    opens once the menu has closed. Without it the closing menu takes focus back and typing goes nowhere.
+  - Opened from a ⋯ menu item: `ui/dropdown-menu` hands focus to the new dialog's first field
+    when the menu closes (the closing menu used to keep it, and typing went nowhere). Give the item
+    `opensDialog` to open the dialog only after the menu has closed, which also returns focus to ⋯
+    when the dialog closes; Vault does this.
 - **Sheet** (`ui/sheet`): used for reading or inspecting a record beside the list (a detail or
   inspector panel). Right side on `lg+`, bottom sheet on a phone.
 - **Confirm** (`ConfirmDialog`): used for anything destructive or hard to undo.
@@ -165,6 +169,8 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
     always says "Cancel", never "Keep it".
   - **Prefer Undo over confirm** for single, reversible actions: delete with an Undo toast, untick,
     archive.
+  - Confirms that stay: deleting a Vault folder (everything inside goes), and removing a Ledger
+    account (its entries are moved to another account).
 - `window.confirm` and `alert` are never used.
 
 ## 7. Forms

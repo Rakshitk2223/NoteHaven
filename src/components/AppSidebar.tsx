@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
   Monitor,
@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { useSidebar } from "@/contexts/SidebarContext";
 import { prefetchRoute } from "@/lib/route-prefetch";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 interface NavItem {
   name: string;
@@ -75,8 +76,8 @@ const SidebarItem = ({ href, icon: Icon, name, isActive, isCollapsed, isExternal
       ? "bg-primary/15 text-foreground font-semibold"
       : "text-muted-foreground hover:text-foreground hover:bg-secondary/70",
     isCollapsed
-      ? "lg:justify-center lg:w-10 lg:h-10 lg:p-0 lg:mx-auto"
-      : "px-3 py-2.5"
+      ? "lg:justify-center lg:w-10 lg:h-10 lg:p-0 lg:mx-auto touch:min-h-[44px] touch:min-w-[44px]"
+      : "px-3 py-2.5 touch:min-h-[44px]"
   );
 
   const content = (
@@ -241,6 +242,14 @@ const AppSidebar = () => {
     }
   };
 
+  // The closed phone drawer sits off screen: `inert` keeps Tab and screen readers out of it.
+  // (On lg+ the collapsed rail is live.) Set by hand: React 18 has no `inert` prop.
+  const isDrawerMode = useMediaQuery('(max-width: 1023px)');
+  const railRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    railRef.current?.toggleAttribute('inert', isCollapsed && isDrawerMode);
+  }, [isCollapsed, isDrawerMode]);
+
   // On the phone the drawer closes as the palette opens, so it isn't left open behind it.
   const openPalette = () => {
     if (!isCollapsed && window.matchMedia('(max-width: 1023px)').matches) toggle();
@@ -258,7 +267,7 @@ const AppSidebar = () => {
       )}
 
       {/* Sidebar — Aurora glass rail */}
-      <div className={cn(
+      <div ref={railRef} className={cn(
         "fixed lg:sticky lg:top-0 lg:self-start lg:h-screen inset-y-0 left-0 z-50",
         "bg-sidebar/85 backdrop-blur-xl border-r border-sidebar-border",
         "flex flex-col h-full lg:h-screen transition-[width] duration-base ease-out-soft",

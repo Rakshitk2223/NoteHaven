@@ -13,14 +13,15 @@ const buttonVariants = cva(
     variants: {
       variant: {
         // primary — exactly ONE per screen (docs/UI-RULES.md §4). Solid accent, no glow.
+        // Disabled, a filled button turns muted (fill and label) instead of a see-through accent.
         default:
-          "bg-primary text-primary-foreground hover:bg-[hsl(var(--accent-hover))]",
+          "bg-primary text-primary-foreground hover:bg-[hsl(var(--accent-hover))] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
         // gradient — retired (UI-RULES §4); kept as an alias of primary so old call sites read right.
         gradient:
-          "bg-primary text-primary-foreground hover:bg-[hsl(var(--accent-hover))]",
+          "bg-primary text-primary-foreground hover:bg-[hsl(var(--accent-hover))] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
         // destructive — the primary of a confirm dialog only.
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
         // secondary — folded into outline (UI-RULES §4).
         secondary:
           "border border-border bg-transparent text-foreground hover:bg-secondary hover:border-border-strong",

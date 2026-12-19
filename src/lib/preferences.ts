@@ -50,7 +50,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   fontSize: 'md',
   radius: 'default',
   reducedMotion: false,
-  backgroundEffects: true,
+  // Off for a new device or account; his saved choice (on or off) is kept as it is.
+  backgroundEffects: false,
   highContrast: false,
   underlineLinks: false,
   focusRings: false,
@@ -88,6 +89,15 @@ function writeLocal(prefs: AppPreferences) {
 
 const FAMILIES = new Set(['aurora', 'netflix', 'prime']);
 const MODES = new Set<Mode>(['light', 'dark', 'system']);
+
+/** A date in his Region format, e.g. "20 Dec 2026" for en-IN (Settings → Region). */
+export function formatDateInRegion(date: Date): string {
+  try {
+    return date.toLocaleDateString(getCachedPrefs().locale, { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch {
+    return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+}
 
 /** Every save carries this machine's family and mode (pure). */
 export function withAppearance(prefs: AppPreferences, family: string, mode: Mode): AppPreferences {

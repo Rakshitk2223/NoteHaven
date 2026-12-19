@@ -51,7 +51,7 @@ export const themes: Record<string, Theme> = {
   'aurora': {
     name: 'aurora',
     label: 'Aurora',
-    description: 'Deep charcoal canvas with an electric indigo→cyan gradient — premium and modern',
+    description: 'Charcoal background, indigo accent',
     colors: {
       // AURORA LIGHT
       light: {
@@ -119,7 +119,7 @@ export const themes: Record<string, Theme> = {
   'netflix': {
     name: 'netflix',
     label: 'Netflix',
-    description: 'Near-black cinematic canvas, signature red as a rare accent',
+    description: 'Near-black background, red accent',
     colors: {
       // NETFLIX LIGHT — secondary mode: clean, uncramped.
       light: {
@@ -187,7 +187,7 @@ export const themes: Record<string, Theme> = {
   'prime': {
     name: 'prime',
     label: 'Prime',
-    description: 'Slate-navy canvas with cyan-blue accent — a different premium product',
+    description: 'Slate-navy background, blue accent',
     colors: {
       // PRIME LIGHT
       light: {

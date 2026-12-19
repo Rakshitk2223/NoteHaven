@@ -1,8 +1,9 @@
 import * as React from "react";
-import { format, addDays, addWeeks, startOfWeek, addMonths } from "date-fns";
+import { addDays, addWeeks, addMonths } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { formatDateInRegion } from "@/lib/preferences";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -92,7 +93,7 @@ export function DatePicker({
           >
             <CalendarIcon className="mr-2 h-4 w-4 flex-shrink-0" />
             <span className="truncate">
-              {date ? format(date, "MMM d, yyyy") : placeholder}
+              {date ? formatDateInRegion(date) : placeholder}
             </span>
           </Button>
         </PopoverTrigger>
