@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { parseYMD, formatDateForDisplay } from '@/lib/date-utils';
+import { hasBirthYear } from '@/lib/birthday-year';
 import { quoted } from '@/components/confirm-copy';
 
 interface Birthday { id: number; name: string; date_of_birth: string; }
@@ -166,6 +167,12 @@ const Birthdays = () => {
     return nextYear - base.getFullYear();
   };
 
+  // "12/03/1990 · turns 37", or just "12 Mar" for a birthday saved without a year.
+  const birthLine = (dob: string, age: number) =>
+    hasBirthYear(dob)
+      ? `${formatDateForDisplay(dob)} · turns ${age}`
+      : parseYMD(dob).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
   // Birthdays grouped for the redesigned layout: the nearest one (hero), this
   // calendar month, and the full list sorted by who's up soonest.
   const groups = useMemo(() => {
@@ -254,7 +261,7 @@ const Birthdays = () => {
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold leading-tight">{birthday.name}</p>
           <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-            <span title={z.sign}>{z.emoji}</span>{formatDateForDisplay(birthday.date_of_birth)} · turns {age}
+            <span title={z.sign}>{z.emoji}</span>{birthLine(birthday.date_of_birth, age)}
           </p>
           <span className={cn(
             'mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
@@ -292,7 +299,7 @@ const Birthdays = () => {
             <PartyPopper className="h-3.5 w-3.5" /> Next birthday
           </p>
           <h2 className="truncate text-xl font-bold sm:text-2xl">{birthday.name}</h2>
-          <p className="truncate text-sm text-muted-foreground">{z.emoji} {z.sign} · {formatDateForDisplay(birthday.date_of_birth)} · turns {age}</p>
+          <p className="truncate text-sm text-muted-foreground">{z.emoji} {z.sign} · {birthLine(birthday.date_of_birth, age)}</p>
         </div>
         <div className="flex-shrink-0 text-right">
           {isToday ? (

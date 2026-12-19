@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { dateToYMD } from "@/lib/date-utils";
 import { CheckSquare, Cake, Clock, Loader2 } from "lucide-react";
+import { birthdayYMD } from '@/lib/birthday-year';
 
 interface QuickAddDialogProps {
   date: Date | null;
@@ -98,16 +99,16 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
     }
   };
 
-  const validateBirthdayYear = (year: string): number | null => {
-    // Required, as on the Birthdays page: a blank year used to save this year,
-    // so the person "turned 0" forever.
+  // undefined = invalid; null = left blank ("year unknown", stored as NO_BIRTH_YEAR).
+  // A blank year used to save THIS year, so the person "turned 0" forever.
+  const validateBirthdayYear = (year: string): number | null | undefined => {
     if (!year.trim()) return null;
-    
+
     const yearNum = parseInt(year, 10);
     const currentYear = new Date().getFullYear();
     
     if (isNaN(yearNum) || yearNum < 1900 || yearNum > currentYear) {
-      return null;
+      return undefined;
     }
     
     return yearNum;
@@ -118,7 +119,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
 
     // Validate year before proceeding
     const validatedYear = validateBirthdayYear(birthdayYear);
-    if (validatedYear === null) {
+    if (validatedYear === undefined) {
       toast({
         title: 'Invalid year',
         description: `Please enter a valid year between 1900 and ${new Date().getFullYear()}`,
@@ -135,7 +136,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
 
       const month = date.getMonth() + 1;
       const day = date.getDate();
-      const dateString = `${validatedYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const dateString = birthdayYMD(validatedYear, month, day);
 
       const { error } = await supabase.from('birthdays').insert([{
         user_id: user.id,
@@ -291,7 +292,7 @@ export const QuickAddDialog = ({ date, open, onOpenChange, onSuccess }: QuickAdd
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="birthday-year">Birth Year</Label>
+              <Label htmlFor="birthday-year">Birth year (optional)</Label>
               <Input
                 id="birthday-year"
                 type="number"

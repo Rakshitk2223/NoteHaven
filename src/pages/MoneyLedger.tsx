@@ -129,6 +129,8 @@ const MoneyLedger = () => {
         end_date: (s.end_date as string) ?? null,
         status: (s.status as string) ?? null,
         ledger_category_id: (s.ledger_category_id as number) ?? null,
+        updated_at: (s.updated_at as string) ?? null,
+        created_at: (s.created_at as string) ?? null,
       })));
     } catch (error) {
       console.error('Error loading ledger data:', error);

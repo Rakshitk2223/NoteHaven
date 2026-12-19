@@ -4,6 +4,7 @@ import type { CalendarEvent } from '@/types/calendar';
 import { EVENT_LABELS } from '@/lib/calendar';
 import { formatCurrency } from '@/lib/ledger';
 import { useNavigate } from 'react-router-dom';
+import { plausibleAge } from '@/lib/birthday-year';
 
 interface DayDetailProps {
   date: Date;
@@ -158,7 +159,8 @@ export const DayDetail = ({ events, onAddEvent }: DayDetailProps) => {
                 </div>
               )}
 
-              {event.type === 'birthday' && Number(event.data.age) > 0 && (
+              {/* No age for a birthday saved without a year (sentinel year → ~420). */}
+              {event.type === 'birthday' && plausibleAge(Number(event.data.age)) && (
                 <div className="mt-2 text-sm text-muted-foreground">
                   Turning {Number(event.data.age)}
                 </div>

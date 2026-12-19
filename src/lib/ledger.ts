@@ -103,7 +103,7 @@ async function monthlySubscriptionExpense(userId: string, year: number, month: n
   try {
     const { data, error } = await supabase
       .from('subscriptions')
-      .select('id, name, amount, billing_cycle, start_date, end_date, status, ledger_category_id')
+      .select('id, name, amount, billing_cycle, start_date, end_date, status, ledger_category_id, updated_at, created_at')
       .eq('user_id', userId);
     if (error || !data) return 0;
     const charges = deriveSubscriptionCharges(data as unknown as SubscriptionLike[]);
@@ -292,8 +292,10 @@ export interface SubscriptionLike {
   billing_cycle: string;          // 'monthly' | 'yearly' | 'weekly' | 'quarterly' | 'daily'
   start_date: string;             // YYYY-MM-DD (first charge)
   end_date: string | null;        // YYYY-MM-DD or null (open-ended)
-  status?: string | null;         // skip cancelled / paused
+  status?: string | null;         // cancelled / paused: charges stop at the cancel date
   ledger_category_id?: number | null;
+  updated_at?: string | null;     // ISO; when a cancelled/paused sub was last saved
+  created_at?: string | null;     // ISO; fallback when updated_at is missing
 }
 
 export interface SubscriptionCharge {
@@ -304,7 +306,7 @@ export interface SubscriptionCharge {
   ledger_category_id: number | null;
 }
 
-// 'cancel' is what the Subscriptions form actually stores.
+// 'cancel' ("Will cancel") is what the Subscriptions form actually stores.
 const INACTIVE_SUB_STATUSES = new Set(['cancel', 'cancelled', 'canceled', 'paused', 'inactive', 'ended']);
 
 // The n-th charge date (n = 0 is the start date), computed from the START each
@@ -334,8 +336,17 @@ export function deriveSubscriptionCharges(
   const out: SubscriptionCharge[] = [];
   for (const s of subs) {
     if (!s.start_date) continue;
-    if (s.status && INACTIVE_SUB_STATUSES.has(s.status.toLowerCase())) continue;
-    const end = s.end_date && s.end_date < asOfYMD ? s.end_date : asOfYMD;
+    let last = s.end_date && s.end_date < asOfYMD ? s.end_date : asOfYMD;
+    // A cancelled or paused sub keeps every charge he already paid and stops
+    // after it was cancelled. Skipping it outright made Money in hand jump up on
+    // the day he cancelled. The row has no cancel date of its own: the end date
+    // if he set one, else the day it was last saved (when the status changed).
+    if (s.status && INACTIVE_SUB_STATUSES.has(s.status.toLowerCase())) {
+      const savedAt = s.updated_at || s.created_at;
+      const cancelYMD = s.end_date || (savedAt ? dateToYMD(new Date(savedAt)) : null);
+      if (cancelYMD && cancelYMD < last) last = cancelYMD;
+    }
+    const end = last;
     let n = 0;
     let cursor = s.start_date;
     while (cursor <= end && n < 1000) {
