@@ -330,7 +330,6 @@ before an automatic update reload so the toast shows once).
 | `recipesPantry` | `Recipes` |
 | `notesLast:v1` / `notesNotebook:v1` | `Notes` (the last opened note id and the chosen notebook chip; this device only) |
 | `vault-view` | `Vault`, `settings/BehaviorSection` |
-| `work-projects-view` | `Work` |
 | `sb-<project-ref>-auth-token` | the Supabase client (session) |
 
 ## Window events

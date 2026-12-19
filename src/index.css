@@ -350,6 +350,31 @@
 .ProseMirror ul { list-style-type: disc; padding-left: 1.5rem; }
 .ProseMirror ol { list-style-type: decimal; padding-left: 1.5rem; }
 .ProseMirror li { margin-bottom: 0.25rem; }
+/* What the editor can make besides lists (StarterKit's typed shortcuts: "> ", `code`, "---", ~~strike~~).
+   The Notes editor carries no `prose`: the typography plugin was never loaded, so these rules are the formatting. */
+.ProseMirror ul ul { list-style-type: circle; }
+.ProseMirror ol ol { list-style-type: lower-alpha; }
+.ProseMirror li > p { margin: 0; }
+.ProseMirror blockquote {
+  margin: 0.5rem 0;
+  padding-left: 1rem;
+  border-left: 2px solid hsl(var(--border-strong));
+  color: hsl(var(--muted-foreground));
+}
+.ProseMirror code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: hsl(var(--secondary));
+  font-family: theme('fontFamily.mono');
+  font-size: 0.9em;
+}
+.ProseMirror hr {
+  margin: 1.25rem 0;
+  border: 0;
+  border-top: 1px solid hsl(var(--border));
+}
+.ProseMirror hr.ProseMirror-selectednode { border-top-color: hsl(var(--primary)); }
+.ProseMirror a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---- Animations (spring/out eased, fast + intentional) ---- */
 @keyframes fadeIn {

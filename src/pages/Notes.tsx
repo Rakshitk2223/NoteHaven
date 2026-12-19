@@ -1179,7 +1179,7 @@ const Notes = () => {
           {editor && (
             <EditorContent
               editor={editor}
-              className="prose mt-5 min-h-[40vh] max-w-none min-w-0 [overflow-wrap:anywhere] dark:prose-invert focus:outline-none [&_.ProseMirror]:min-h-[40vh] [&_.ProseMirror]:p-0 [&_.ProseMirror]:outline-none"
+              className="mt-5 min-h-[40vh] min-w-0 [overflow-wrap:anywhere] focus:outline-none [&_.ProseMirror]:min-h-[40vh] [&_.ProseMirror]:p-0 [&_.ProseMirror]:outline-none"
             />
           )}
         </div>
