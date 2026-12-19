@@ -49,3 +49,23 @@ export function parsePosition(f: PositionForm): PositionParse {
 export function samePosition(at: Pos, patch: Partial<ProgressPosition>): boolean {
   return (Object.keys(patch) as Array<keyof ProgressPosition>).every((k) => (at[k] ?? 0) === (patch[k] ?? 0));
 }
+
+/**
+ * A typed number that's very likely a slip: ten times or more past where he is, and
+ * past what the source lists (when known). The classic: the field held "60", he
+ * typed 65 after it, and got 6065. Returns the likely meant number (what he typed
+ * after the old one), or null for "just ask". Null result = nothing odd (pure).
+ */
+export function jumpCheck(at: Pos, patch: Partial<ProgressPosition>, latest: number | null | undefined): { suggest: number | null } | null {
+  const field = patch.current_chapter !== undefined ? 'current_chapter' : 'current_episode';
+  const typed = patch[field];
+  if (typed == null) return null;
+  // An episode in another season isn't a jump along this one.
+  if (field === 'current_episode' && (patch.current_season ?? at.current_season ?? 1) !== (at.current_season ?? 1)) return null;
+  const cur = at[field] ?? 0;
+  if (cur < 5 || typed < cur * 10) return null;
+  if (latest != null && latest > 0 && typed <= latest * 1.2) return null;
+  const s = String(typed), c = String(cur);
+  const rest = s.startsWith(c) && s.length > c.length ? Number(s.slice(c.length)) : NaN;
+  return { suggest: Number.isFinite(rest) && rest > 0 ? rest : null };
+}

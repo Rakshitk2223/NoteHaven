@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePosition, positionFormOf, samePosition } from '@/components/media/wall/position-edit';
+import { jumpCheck, parsePosition, positionFormOf, samePosition } from '@/components/media/wall/position-edit';
 
 describe('typing where he is', () => {
   it('prefills where he is; nothing logged is blank (he types, never deletes a 0)', () => {
@@ -41,5 +41,22 @@ describe('typing where he is', () => {
     expect(samePosition({ current_season: 2, current_episode: 5 }, { current_season: 2, current_episode: 5 })).toBe(true);
     expect(samePosition({ current_season: null, current_episode: null }, { current_season: 0, current_episode: 0 })).toBe(true);
     expect(samePosition({ current_chapter: 10 }, { current_chapter: 11 })).toBe(false);
+  });
+});
+
+describe('a typed slip (60 then "65" → 6065)', () => {
+  it('asks, and offers what he typed after the old number', () => {
+    expect(jumpCheck({ current_chapter: 60 }, { current_chapter: 6065 }, 70)).toEqual({ suggest: 65 });
+    expect(jumpCheck({ current_season: 2, current_episode: 12 }, { current_season: 2, current_episode: 1214 }, null)).toEqual({ suggest: 14 });
+  });
+  it('a real jump is left alone: starting midway, within the source, or another season', () => {
+    expect(jumpCheck({ current_chapter: 0 }, { current_chapter: 1500 }, null)).toBeNull();
+    expect(jumpCheck({ current_chapter: 3 }, { current_chapter: 300 }, null)).toBeNull();
+    expect(jumpCheck({ current_chapter: 60 }, { current_chapter: 650 }, 700)).toBeNull();
+    expect(jumpCheck({ current_chapter: 60 }, { current_chapter: 75 }, null)).toBeNull();
+    expect(jumpCheck({ current_season: 1, current_episode: 12 }, { current_season: 3, current_episode: 200 }, null)).toBeNull();
+  });
+  it('a big jump with no obvious slip still asks, with no suggestion', () => {
+    expect(jumpCheck({ current_chapter: 60 }, { current_chapter: 900 }, 70)).toEqual({ suggest: null });
   });
 });

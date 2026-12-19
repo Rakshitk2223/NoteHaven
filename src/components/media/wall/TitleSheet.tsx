@@ -171,7 +171,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
 
   const linked = item.link_status === 'linked' && !!item.source && !!item.source_id;
   const linkedName = about.data?.title?.trim() || null;
-  const refreshLists = () => { for (const k of [WALL_KEY[0], 'mediaItems', 'dashboardMediaDoor', 'showParts', 'sourceMetaOne']) void qc.invalidateQueries({ queryKey: [k] }); };
+  const refreshLists = () => { for (const k of [WALL_KEY[0], 'dashboardMediaDoor', 'showParts', 'sourceMetaOne']) void qc.invalidateQueries({ queryKey: [k] }); };
 
   /** Remove link: the title stays as he named it, with his progress and cover; the wrong work's latest goes. Undo. */
   const removeLink = async () => {
@@ -497,7 +497,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
         </Dialog>
 
         {editing && (reading || watching) && (
-          <PositionEditor title={item.title} mode={reading ? 'chapter' : 'episode'} at={item}
+          <PositionEditor title={item.title} mode={reading ? 'chapter' : 'episode'} at={item} latest={latest}
             onSave={(patch) => onSet(item, patch)} onClose={() => setEditing(false)} />
         )}
 

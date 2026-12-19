@@ -125,14 +125,15 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
             <div className="h-full bg-gradient-brand" style={{ width: `${bar}%` }} />
           </div>
         )}
-        {/* Desktop: the controls float over the poster on hover / focus. */}
+        {/* Desktop with a mouse: the controls float over the poster on hover / focus. A touch screen
+            this wide (an iPad in landscape) has no hover, so it keeps them under the poster. */}
         {controls && (
-          <div className="absolute inset-x-2 top-1/2 hidden -translate-y-1/2 gap-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 lg:flex">
+          <div className="absolute inset-x-2 top-1/2 hidden -translate-y-1/2 gap-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 lg:[@media(hover:hover)]:flex">
             {controls}
           </div>
         )}
       </div>
-      {controls && <div className="flex gap-1.5 lg:hidden">{controls}</div>}
+      {controls && <div className="flex gap-1.5 lg:[@media(hover:hover)]:hidden">{controls}</div>}
       <p className="truncate text-xs font-semibold text-foreground" title={item.title}>{item.title}</p>
     </div>
   );
