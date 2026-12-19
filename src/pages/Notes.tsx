@@ -91,6 +91,10 @@ function writeUnsaved(entries: FailedSave[]) {
 }
 
 function loadIntoEditor(editor: Editor, html: string, keepCaret = false) {
+  // A torn-down editor has no view to update, and updating it threw and blanked the
+  // page (seen at 428 with touch emulation). Skipping is safe: the live editor loads
+  // the note through the same effect.
+  if (editor.isDestroyed) return;
   const caret = editor.state.selection.from;
   editor.commands.setContent(html);
   const { doc, plugins } = editor.state;
