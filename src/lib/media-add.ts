@@ -151,21 +151,18 @@ const failureText = (reason: MediaLinkFailure, message?: string): string =>
  */
 /** Undo for the last link of each title made here (a single link has its own Undo). */
 const linkUndos = new Map<number, () => Promise<boolean>>();
-let structureUndo: (() => Promise<boolean>) | null = null;
 
-async function linkStructure(id: number, s: StructureLink | null | undefined): Promise<string | null> {
-  structureUndo = null;
-  if (!s) return null;
+/** Set the show a title belongs to and fetch its seasons. A message when that failed; its undo when it saved. */
+async function linkStructure(id: number, s: StructureLink | null | undefined): Promise<{ message: string | null; undo: (() => Promise<boolean>) | null }> {
+  if (!s) return { message: null, undo: null };
   const r = await setStructure(id, s);
-  if (r.ok === false) return r.reason === 'needs-migration' || r.reason === 'not-found' ? null : 'Couldn’t save the season list.';
-  structureUndo = r.undo;
+  if (r.ok === false) return { message: r.reason === 'needs-migration' || r.reason === 'not-found' ? null : 'Couldn’t save the season list.', undo: null };
   const d = await fetchSourceDetail(s.source, s.source_id, 'Series').catch(() => null);
-  return d ? null : 'Couldn’t fetch the season list.';
+  return { message: d ? null : 'Couldn’t fetch the season list.', undo: r.undo };
 }
 
 /** Remember how to take this link off again: the structure first, then the link fields (cover included). */
-function keepUndo(id: number, linkUndo: () => Promise<boolean>) {
-  const st = structureUndo;
+function keepUndo(id: number, linkUndo: () => Promise<boolean>, st: (() => Promise<boolean>) | null = null) {
   linkUndos.set(id, async () => {
     if (st) await st().catch(() => false);
     return linkUndo();
@@ -231,22 +228,33 @@ async function runLinkNow(id: number, title: string, candidate: AddableCandidate
         return;
       }
       const shape = await linkStructure(id, candidate.structure);
-      if (shape) { setJob(id, { ...base, state: 'no-details', message: shape, at: Date.now() }); return; }
+      if (shape.message) { setJob(id, { ...base, state: 'no-details', message: shape.message, at: Date.now() }); return; }
     } else {
-      const r = await linkEntry(id, candidate, { isNew: !existing });
+      // Linked from the result he tapped, with no source call first (the fromProposal path): the poster
+      // flips in one write instead of waiting 2–4 s for the source's details. Counts and seasons follow.
+      const r = await linkEntry(id, candidate, { isNew: !existing, fromProposal: true });
       if (r.ok === false) {
         if (r.reason === 'not-found') { setJob(id, null); return; } // the row is gone (Undo): nothing to show
         setJob(id, { ...base, state: 'failed', message: failureText(r.reason, r.message), at: Date.now() });
         return;
       }
-      const shape = await linkStructure(id, candidate.structure);
       keepUndo(id, r.undo);
-      if (!r.detail || shape) {
+      setJob(id, null);
+      for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
+      // Behind it: the source's details by id (latest chapter, the shared meta) and a show's season list.
+      const [detail, shape] = await Promise.all([refreshLinked(id).catch(() => null), linkStructure(id, candidate.structure)]);
+      if (!linkUndos.has(id)) { await shape.undo?.().catch(() => false); return; } // he took the link off meanwhile
+      keepUndo(id, r.undo, shape.undo);
+      const missed = !detail || (detail.ok === false && detail.reason !== 'not-found');
+      if (missed || shape.message) {
         // Linked (id, cover from the search result) but a source didn't answer.
-        setJob(id, { ...base, state: 'no-details', message: shape ?? 'Couldn’t fetch details.', at: Date.now() });
+        setJob(id, { ...base, state: 'no-details', message: shape.message ?? 'Couldn’t fetch details.', at: Date.now() });
         for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
         return;
       }
+      if (detail && detail.ok === false) return; // the row is gone
+      for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } } // counts and seasons landed
+      return;
     }
     setJob(id, null);
     for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }

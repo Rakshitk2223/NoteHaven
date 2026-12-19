@@ -71,6 +71,8 @@ beforeEach(() => {
   db.rows = []; db.nextId = 100; db.insertError = null;
   store.clear(); reloadHolds.clear();
   linkEntry.mockReset(); refreshLinked.mockReset(); setStructure.mockReset(); fetchSourceDetail.mockReset();
+  // The details read behind a link answers by default (a test that wants it to fail says so).
+  refreshLinked.mockResolvedValue({ ok: true, detail: {}, latestGrew: false, latestChanged: false, undo: async () => true });
   m.resetLinkJobs();
 });
 
@@ -97,7 +99,7 @@ describe('addEntry', () => {
     expect(r).toEqual({ kind: 'added', id: 100, title: 'Solo Leveling', linking: true });
     expect(db.rows).toHaveLength(1);
     expect(m.getLinkJob(100)).toMatchObject({ state: 'linking', title: 'Solo Leveling' });
-    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true });
     expect(reloadHolds.has('media-add-link-100')).toBe(true);
 
     const linked = vi.fn();
@@ -121,8 +123,9 @@ describe('addEntry', () => {
     expect(m.getLinkJob(100)).toBeUndefined();
   });
 
-  it('linked without details → "no-details"; retry fetches details by id', async () => {
+  it('linked at once from the result; a details read that fails → "no-details"; retry fetches details by id', async () => {
     linkEntry.mockResolvedValueOnce({ ok: true, detail: null, undo: async () => true });
+    refreshLinked.mockResolvedValueOnce({ ok: false, reason: 'source-unavailable' });
     await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
     await settle();
     expect(m.getLinkJob(100)).toMatchObject({ state: 'no-details', message: 'Couldn’t fetch details.' });
@@ -132,9 +135,27 @@ describe('addEntry', () => {
     expect(m.getLinkJob(100)?.state).toBe('no-details');
     refreshLinked.mockResolvedValueOnce({ ok: true, detail: {}, latestGrew: false, latestChanged: true, undo: async () => true });
     await m.retryLink(100);
-    expect(refreshLinked).toHaveBeenCalledTimes(2);
+    expect(refreshLinked).toHaveBeenCalledTimes(3); // behind the link, then each retry
     expect(linkEntry).toHaveBeenCalledTimes(1);
     expect(m.getLinkJob(100)).toBeUndefined();
+  });
+
+  it('links in one write, without waiting for the source: the job clears before the details read lands', async () => {
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: null, undo: async () => true });
+    const details = deferred<unknown>();
+    refreshLinked.mockReturnValueOnce(details.p);
+    const linked = vi.fn();
+    m.onLinked(linked);
+    await m.addEntry({ title: 'Solo Leveling', type: 'Manhwa', candidate: cand() });
+    await settle();
+    expect(m.getLinkJob(100)).toBeUndefined(); // the poster shows it linked now
+    expect(linked).toHaveBeenCalledTimes(1);
+    expect(reloadHolds.has('media-add-link-100')).toBe(true); // still finishing behind it
+    details.resolve({ ok: true, detail: {}, latestGrew: false, latestChanged: true, undo: async () => true });
+    await settle();
+    expect(linked).toHaveBeenCalledTimes(2); // and again once the counts are in
+    expect(reloadHolds.size).toBe(0);
+    expect(m.canUndoLink(100)).toBe(true);
   });
 
   it('a thrown link is a failed job, not an unhandled rejection', async () => {
@@ -194,7 +215,7 @@ describe('jobs across a reload', () => {
     linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
     const later = Date.now() + m.LINK_STALE_MS + 1;
     expect(await m.resumeLinkJobs(later, () => {})).toBe(1);
-    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true });
     expect(m.getLinkJob(100)).toBeUndefined();
   });
 
@@ -253,7 +274,7 @@ describe('a collapsed show: art link and season structure in one add', () => {
     fetchSourceDetail.mockResolvedValue({ seasons: [] });
     await m.addEntry({ title: 'Show', type: 'Anime', candidate: show() });
     await settle();
-    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true });
     expect(setStructure).toHaveBeenCalledWith(100, { source: 'tmdb', source_id: '900' });
     expect(fetchSourceDetail).toHaveBeenCalledWith('tmdb', '900', 'Series');
     expect(m.getLinkJob(100)).toBeUndefined();
@@ -297,11 +318,11 @@ describe('linkExisting ("Can’t update · tap to link")', () => {
   it('links a title he already has, not as new; a failure retries the same way', async () => {
     linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
     await m.linkExisting(55, '[audit] Old Title', cand());
-    expect(linkEntry).toHaveBeenCalledWith(55, expect.objectContaining({ source_id: '42' }), { isNew: false });
+    expect(linkEntry).toHaveBeenCalledWith(55, expect.objectContaining({ source_id: '42' }), { isNew: false, fromProposal: true });
     expect(m.getLinkJob(55)).toMatchObject({ state: 'failed', existing: true, title: '[audit] Old Title' });
     linkEntry.mockResolvedValueOnce({ ok: true, detail: { description: 'd' }, undo: async () => true });
     await m.retryLink(55);
-    expect(linkEntry).toHaveBeenLastCalledWith(55, expect.anything(), { isNew: false });
+    expect(linkEntry).toHaveBeenLastCalledWith(55, expect.anything(), { isNew: false, fromProposal: true });
     expect(m.getLinkJob(55)).toBeUndefined();
     expect(db.rows).toHaveLength(0); // no row inserted: it's his existing title
   });
