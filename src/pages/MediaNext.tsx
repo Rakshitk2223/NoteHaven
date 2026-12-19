@@ -10,13 +10,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Clock, ImageDown, ImageOff, ImagePlus, Link2, MoreHorizontal, MoveRight, Pencil, Plus, Search, Undo2, Upload, Wrench, X, Loader2 } from 'lucide-react';
+import { Clock, MoreHorizontal, Plus, Search, Tags, Undo2, Upload, Wrench, X, Loader2 } from 'lucide-react';
 import PageShell from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
@@ -39,6 +39,8 @@ import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { useStatusSetter } from '@/hooks/media/useStatusSetter';
 import { AddSheet } from '@/components/media/wall/AddSheet';
 import { CategorySheet } from '@/components/media/wall/CategorySheet';
+import { CategoriesList } from '@/components/media/wall/CategoriesList';
+import { LibraryTools } from '@/components/media/wall/LibraryTools';
 import { ImportSheet } from '@/components/media/wall/ImportSheet';
 import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
@@ -125,7 +127,10 @@ export default function MediaNext() {
   // The ⋯ menu renders in two places (desktop header, phone header): each has its own open
   // state, or opening one opens both (the hidden one pinned top-left over the page).
   const [menuAt, setMenuAt] = useState<'desk' | 'phone' | null>(null);
-  const menuOpen = menuAt !== null;
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [catsOpen, setCatsOpen] = useState(false);
+  // The menu or Library tools is open: load what their rows count (link queue, undo, wrong covers).
+  const menuOpen = menuAt !== null || toolsOpen;
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -272,7 +277,6 @@ export default function MediaNext() {
     const nextId = k >= 0 ? order[k + 1] : order[0];
     return { pos: k >= 0 ? k + 1 : null, total: order.length, next: nextId == null ? null : items.find((i) => i.id === nextId) ?? null };
   }, [sheetOrder, upNextList, openId, items]);
-  const ownSelected = categories.find((c) => c.name.toLowerCase() === filter.category.toLowerCase()) ?? null;
   const unlinked = linkRun.unlinked;
   useEffect(() => { setShown(PAGE); setHeld(null); }, [filter]);
 
@@ -459,18 +463,9 @@ export default function MediaNext() {
     toast({ title: `Linking ${unlinked.toLocaleString()} title${unlinked === 1 ? '' : 's'}`, description: 'You can keep using Media; it runs in the background.' });
   };
   // A side menu needs room beside the ⋯ menu; below that it's a plain group at the bottom.
-  const toolsInline = !tabletUp;
-  const tools = (
-    <>
-      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setStatsOpen(true)}><BarChart3 className="h-4 w-4" /> Library stats</DropdownMenuItem>
-      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setMoveOpen(true)}><MoveRight className="h-4 w-4" /> Suggested category moves</DropdownMenuItem>
-      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setWrongOpen(true)}>
-        <ImageOff className="h-4 w-4" /> Wrong covers{wrongCount.data != null ? ` · ${wrongCount.data.toLocaleString()}` : ''}
-      </DropdownMenuItem>
-      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCoversOpen(true)}><ImageDown className="h-4 w-4" /> Move covers to my storage</DropdownMenuItem>
-      <DropdownMenuItem className="min-h-[44px]" onSelect={() => setRestoreOpen(true)}><ImagePlus className="h-4 w-4" /> Restore my old covers</DropdownMenuItem>
-    </>
-  );
+  // Media ⋯ (pick A, rules #10): four rows at most, nothing disabled. The once-in-a-while jobs live in
+  // Library tools; Reader import and New category stay on the page (the toolbar button, "+ Category").
+  const undoLabel = bulk.data ? `Undo last ${bulk.data.kind === 'import' ? 'import' : bulk.data.kind === 'link' ? 'linking' : bulk.data.kind === 'cover' ? 'cover change' : 'category move'} · ${bulk.data.rows.toLocaleString()} title${bulk.data.rows === 1 ? '' : 's'}` : null;
   const menu = (where: 'desk' | 'phone') => (
     <DropdownMenu open={menuAt === where} onOpenChange={(o) => setMenuAt(o ? where : null)}>
       <DropdownMenuTrigger asChild>
@@ -479,44 +474,13 @@ export default function MediaNext() {
         </Button>
       </DropdownMenuTrigger>
       {/* Solid, not glass: over the posters, see-through text was hard to read. */}
-      <DropdownMenuContent align="end" className="max-h-[80dvh] w-72 overflow-y-auto bg-popover">
-        {/* Daily first; linking as one group; the once-in-a-while tools behind "Library tools". Reader import
-            and New category live on the page (the toolbar button, the "+ Category" chip). */}
+      <DropdownMenuContent align="end" className="w-64 bg-popover">
         <DropdownMenuItem className="min-h-[44px]" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-[44px]" disabled={!bulk.data} onSelect={() => setConfirmUndo(true)}>
-          {/* While it's being read: a neutral row, never the dead-end "nothing to undo". */}
-          <Undo2 className="h-4 w-4" /> {bulk.data ? `Undo last bulk change (${bulk.data.rows})…` : bulk.isFetching ? 'Checking for a change to undo…' : 'No bulk change to undo'}
-        </DropdownMenuItem>
-        {ownSelected && (
-          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCategoryEdit(ownSelected.id)}><Pencil className="h-4 w-4" /> Edit {ownSelected.name}</DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Linking</DropdownMenuLabel>
-        {linkRun.queue.length > 0 && (
-          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setQueueOpen(true)}><Link2 className="h-4 w-4" /> Needs a pick · {linkRun.queue.length.toLocaleString()}</DropdownMenuItem>
-        )}
-        {linkRun.autoMatched.length > 0 && (
-          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setAutoOpen(true)}><Link2 className="h-4 w-4" /> Matched for you · {linkRun.autoMatched.length.toLocaleString()}</DropdownMenuItem>
-        )}
-        {linking && (
-          <DropdownMenuItem className="min-h-[44px]" onSelect={() => linkRun.pause()}><Link2 className="h-4 w-4" /> Linking{linkRun.counts ? ` ${linkRun.counts.done.toLocaleString()}/${linkRun.counts.total.toLocaleString()}` : ''} · Pause</DropdownMenuItem>
-        )}
-        <DropdownMenuItem className="min-h-[44px]" disabled={!unlinked || linking} onSelect={startLinking}>
-          <Link2 className="h-4 w-4" /> {unlinked ? `Link ${unlinked.toLocaleString()} unlinked title${unlinked === 1 ? '' : 's'}` : 'Every title is linked'}
-        </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCheckOpen(true)}><Link2 className="h-4 w-4" /> Check my links{linkCheck.ready && !linkCheck.failed && linkCheck.suspects.size ? ` (${linkCheck.suspects.size.toLocaleString()})` : ''}</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {toolsInline ? (
-          // Too narrow for a side menu (a phone): the same five tools as a group at the bottom.
-          <>
-            <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Library tools</DropdownMenuLabel>
-            {tools}
-          </>
-        ) : (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="min-h-[44px]"><Wrench className="h-4 w-4" /> Library tools</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-64 bg-popover">{tools}</DropdownMenuSubContent>
-          </DropdownMenuSub>
+        <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCatsOpen(true)}><Tags className="h-4 w-4" /> Categories</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-[44px]" onSelect={() => setToolsOpen(true)}><Wrench className="h-4 w-4" /> Library tools</DropdownMenuItem>
+        {/* Only when there is one: the weekly import is the bulk change he undoes most. */}
+        {bulk.data?.kind === 'import' && (
+          <DropdownMenuItem className="min-h-[44px]" onSelect={() => setConfirmUndo(true)}><Undo2 className="h-4 w-4" /> {undoLabel}</DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -748,6 +712,17 @@ export default function MediaNext() {
           <LibraryStatsDialog open={statsOpen} onOpenChange={setStatsOpen} metaMap={NO_META} onOpenItem={(id) => { setStatsOpen(false); setOpenId(id); }} />
         </Suspense>
       )}
+      <LibraryTools open={toolsOpen} onOpenChange={setToolsOpen}
+        unlinked={unlinked} linking={linking ? (linkRun.counts ? { done: linkRun.counts.done, total: linkRun.counts.total } : true) : null}
+        queue={linkRun.queue.length} autoMatched={linkRun.autoMatched.length}
+        suspects={linkCheck.ready && !linkCheck.failed ? linkCheck.suspects.size : null} wrongCovers={wrongCount.data ?? null}
+        undo={undoLabel ? { label: `${undoLabel}…` } : null}
+        onStartLinking={startLinking} onPauseLinking={() => linkRun.pause()} onQueue={() => setQueueOpen(true)} onAutoMatched={() => setAutoOpen(true)}
+        onCheckLinks={() => setCheckOpen(true)} onWrongCovers={() => setWrongOpen(true)} onMoveCovers={() => setCoversOpen(true)}
+        onRestoreCovers={() => setRestoreOpen(true)} onCategoryMoves={() => setMoveOpen(true)} onStats={() => setStatsOpen(true)}
+        onUndo={() => setConfirmUndo(true)} />
+      <CategoriesList open={catsOpen} onOpenChange={setCatsOpen} chips={chips} own={categories.map((c) => ({ id: c.id, name: c.name }))}
+        onEdit={(id) => setCategoryEdit(id)} onNew={() => setCategoryEdit('new')} />
       {categoryEdit != null && (
         <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
           ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}
