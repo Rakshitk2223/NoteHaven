@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 import animate from "tailwindcss-animate";
+import plugin from "tailwindcss/plugin";
 
 export default {
 	darkMode: ["class"],
@@ -178,9 +179,15 @@ export default {
 			// 150 ms, ease-out (UI-RULES §12).
 			animationDuration: { DEFAULT: 'var(--dur-base)' },
 			animationTimingFunction: { DEFAULT: 'var(--ease-out)' },
+			// text-xs never computes under 12 px, even at his "Small" Text size (root 14 px).
+			fontSize: { xs: ['max(0.75rem, 12px)', { lineHeight: '1rem' }] },
 		}
 	},
 	// A static import: `import("…")` handed Tailwind a Promise, so the plugin never
 	// loaded and every animate-in / animate-out class did nothing.
-	plugins: [animate],
+	plugins: [
+		animate,
+		// touch: any coarse pointer (phone, iPad). Touch targets grow to 44 px there.
+		plugin(({ addVariant }) => { addVariant('touch', '@media (pointer: coarse)'); }),
+	],
 } satisfies Config;

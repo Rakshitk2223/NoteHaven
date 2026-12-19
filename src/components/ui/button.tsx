@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 // Shared anatomy: radius-sm, h-padding space-4, 14px/600, icon+label gap space-2,
 // 100 ms ease-out for hover; the press (scale 0.97 + tint) lands at once (active:duration-0), visible focus ring.
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm text-sm font-semibold transition-[color,background-color,border-color,opacity,transform] duration-fast ease-out-soft active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.97]",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm text-[14px] font-semibold transition-[color,background-color,border-color,opacity,transform] duration-fast ease-out-soft active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.97]",
   {
     variants: {
       variant: {
@@ -34,13 +34,18 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4 py-2",       // md — 40px
-        sm: "h-10 px-3 md:h-8",           // 32px dense desktop; 40px touch below md
-        lg: "h-12 px-6",                  // 48px
-        icon: "h-10 w-10",               // icon-only, 40×40
-        "icon-sm": "h-10 w-10 md:h-8 md:w-8", // icon-only, 32×32 desktop; 40×40 touch
+        // Sizes are px, not rem: his Text size setting changes the root font size, and a
+        // rem height shrank with it (h-10 was 35 px at "Small"). On a touch screen every
+        // button is at least 44 × 44 (UI-RULES §1).
+        default: "h-[40px] px-4 py-2 touch:min-h-[44px]",
+        sm: "h-[40px] px-3 md:h-[32px] touch:min-h-[44px]",   // 32 dense desktop, 40 narrow
+        lg: "h-[48px] px-6",
+        icon: "h-[40px] w-[40px] touch:min-h-[44px] touch:min-w-[44px]",
+        "icon-sm": "h-[40px] w-[40px] md:h-[32px] md:w-[32px] touch:min-h-[44px] touch:min-w-[44px]",
       },
     },
+    // An inline text link keeps its line height on touch screens.
+    compoundVariants: [{ variant: "link", className: "touch:min-h-0 touch:min-w-0" }],
     defaultVariants: {
       variant: "default",
       size: "default",

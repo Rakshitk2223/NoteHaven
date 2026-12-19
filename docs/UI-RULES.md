@@ -24,9 +24,14 @@ before calling it done. Check 1180 and 1920 when the layout changes.
 | ≥ 1280 | `xl:` | Page padding grows to `space-6` (32 px). Card grids can add a column. |
 | ≥ 1536 | `2xl:` | **1920 laptop.** Text columns stay at most 72 ch wide (`max-w-prose`-like). Grids may widen, but a form or a reading pane never runs across the whole screen. |
 
-Touch targets are at least 40 × 40 px everywhere, and 44 × 44 px for the controls he taps most on
-a phone (Copy, +1, a task's check box, row menus). Inputs use a 16 px font below `sm` so iOS doesn't
-zoom in.
+Touch targets are at least 40 × 40 px with a mouse and **44 × 44 px on any touch screen** (phone and
+iPad: the `touch:` variant, `@media (pointer: coarse)`). The primitives (Button sizes, tabs, filter
+pills) already do this. Inputs use a 16 px font below `sm` so iOS doesn't zoom in.
+
+**Sizes in px, not rem.** His Text size setting changes the root font size (Small = 14 px), and a rem
+height shrinks with it: `h-10` became 35 px. Control heights and widths use px (`h-[40px]`,
+`touch:min-h-[44px]`). Small text never computes under 12 px real: `text-xs` is `max(0.75rem, 12px)`,
+and nothing uses `text-[10px]` / `text-[11px]`.
 
 ## 2. Spacing, type, radius and elevation (existing tokens; never use other values)
 
@@ -114,8 +119,8 @@ zoom in.
 - **Sizes:**
   - `default` (40) for page and dialog actions.
   - `sm` (32) only in dense desktop toolbars and table rows. It grows to 40 below `md`.
-  - Icon-only buttons are `icon` (40), always with an `aria-label`. Below `md`, the most-tapped
-    icon buttons are 44.
+  - Icon-only buttons are `icon` (40), always with an `aria-label`.
+  - On a touch screen every size is at least 44 × 44 (`touch:min-h-[44px]`), except `link`.
 - **Busy state:** while saving, the button is `disabled`, its label becomes "Saving…" and a second
   press does nothing.
 - **Icon with a label:** the icon goes first, at 16 px. A label never ends in "→".

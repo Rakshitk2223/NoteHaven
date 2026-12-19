@@ -154,21 +154,21 @@ const Library = () => {
         <TabsList className="mb-6 grid h-auto w-full grid-cols-3 gap-1 rounded-md bg-secondary p-1 sm:inline-grid sm:w-auto">
           <TabsTrigger
             value="commands"
-            className="h-10 gap-2 rounded-sm text-muted-foreground sm:h-9 data-[state=active]:bg-background data-[state=active]:text-foreground"
+            className="h-[40px] gap-2 rounded-sm text-muted-foreground sm:h-[36px] data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
             <Terminal className="hidden h-4 w-4 sm:block" aria-hidden />
             Commands
           </TabsTrigger>
           <TabsTrigger
             value="snippets"
-            className="h-10 gap-2 rounded-sm text-muted-foreground sm:h-9 data-[state=active]:bg-background data-[state=active]:text-foreground"
+            className="h-[40px] gap-2 rounded-sm text-muted-foreground sm:h-[36px] data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
             <Code className="hidden h-4 w-4 sm:block" aria-hidden />
             Snippets
           </TabsTrigger>
           <TabsTrigger
             value="prompts"
-            className="h-10 gap-2 rounded-sm text-muted-foreground sm:h-9 data-[state=active]:bg-background data-[state=active]:text-foreground"
+            className="h-[40px] gap-2 rounded-sm text-muted-foreground sm:h-[36px] data-[state=active]:bg-background data-[state=active]:text-foreground"
           >
             <MessageSquare className="hidden h-4 w-4 sm:block" aria-hidden />
             Saved text
@@ -709,7 +709,7 @@ const PromptsTab = ({ focusId }: { focusId: number | null }) => {
                     <h3 className="truncate text-base font-semibold text-foreground">{prompt.title}</h3>
                   </div>
                   {prompt.category && (
-                    <Badge variant="secondary" className="flex-shrink-0 whitespace-nowrap text-[11px]">
+                    <Badge variant="secondary" className="flex-shrink-0 whitespace-nowrap text-[12px]">
                       {prompt.category}
                     </Badge>
                   )}
@@ -1266,7 +1266,7 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                 onClick={() => setFavOnly(v => !v)}
                 aria-pressed={favOnly}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-medium transition-colors',
                   favOnly
                     ? 'border-warning/40 bg-warning/15 text-warning'
                     : 'border-transparent bg-foreground/[0.05] text-muted-foreground hover:text-foreground',
@@ -1279,7 +1279,7 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                 <button
                   type="button"
                   onClick={() => setSelectedTags([])}
-                  className="inline-flex items-center gap-1 rounded-full border border-transparent bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
+                  className="inline-flex items-center gap-1 rounded-full border border-transparent bg-primary/15 px-2 py-0.5 text-[12px] font-medium text-primary"
                 >
                   <X className="h-3 w-3" /> {selectedTags.length} tag{selectedTags.length > 1 ? 's' : ''}
                 </button>
@@ -1364,7 +1364,7 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                     {!collapsed && (
                       <div className="ml-2 border-l border-border/60 pl-1">
                         {group.items.length === 0 ? (
-                          <p className="text-[11px] text-muted-foreground italic px-2 py-1">Empty — add a file</p>
+                          <p className="text-[12px] text-muted-foreground italic px-2 py-1">Empty — add a file</p>
                         ) : group.items.map(snippet => {
                           const active = selectedSnippet?.id === snippet.id && !isCreating && !isEditing;
                           return (
@@ -1384,7 +1384,7 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   {snippet.is_pinned && <Pin className="h-3 w-3 flex-shrink-0 text-foreground" />}
                                   <span className="truncate flex-1">{fileLabel(snippet)}</span>
-                                  <span className="text-[10px] font-mono text-muted-foreground flex-shrink-0">{langShort(snippet.language)}</span>
+                                  <span className="text-[12px] font-mono text-muted-foreground flex-shrink-0">{langShort(snippet.language)}</span>
                                 </div>
                               </button>
                               <DropdownMenu>

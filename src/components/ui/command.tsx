@@ -132,7 +132,7 @@ const CommandShortcut = ({
   return (
     <span
       className={cn(
-        "ml-auto rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-muted-foreground",
+        "ml-auto rounded border border-border bg-muted px-1.5 py-0.5 text-[12px] font-medium tracking-wider text-muted-foreground",
         className
       )}
       {...props}
