@@ -24,6 +24,7 @@ export function TasksWidget({
   widget,
   tasks,
   isLoading,
+  loadError,
   onTaskComplete,
   onViewAll,
   onTaskClick,
@@ -41,6 +42,7 @@ export function TasksWidget({
       widget={widget}
       isLoading={isLoading}
       isEmpty={tasks.length === 0}
+      loadError={loadError}
       emptyState={emptyState}
     >
       <div className="flex items-center justify-between mb-5">

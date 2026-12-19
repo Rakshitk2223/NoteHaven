@@ -76,14 +76,17 @@ export function PinnedCommands() {
           {data.map((c) => (
             <li key={c.id} className="flex min-h-16 items-center gap-3 rounded-xl bg-background/35 py-2 pl-4 pr-2 lg:min-h-14">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 lg:flex-row lg:items-center lg:gap-4">
-                <span className="text-xs font-semibold text-muted-foreground lg:w-[120px] lg:shrink-0 lg:text-[13px]">{c.label}</span>
+                <span className="truncate text-xs font-semibold text-muted-foreground lg:w-[160px] lg:shrink-0 lg:text-[13px]" title={c.project ? `${c.project} · ${c.label}` : c.label}>
+                  {c.project && <span className="text-foreground/80">{c.project} · </span>}
+                  {c.label}
+                </span>
                 <code className="truncate font-mono text-[13px] font-medium text-foreground lg:text-sm">{c.command}</code>
               </div>
               <Button
                 variant="outline"
                 onClick={() => void copy(c.id, c.label, c.command)}
                 className="h-[44px] shrink-0 gap-1.5 rounded-xl px-3 text-[13px] font-semibold"
-                aria-label={`Copy ${c.label}`}
+                aria-label={`Copy ${c.project ? `${c.project} ${c.label}` : c.label}`}
               >
                 {copiedId === c.id ? <Check className="h-4 w-4 text-success" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
                 Copy

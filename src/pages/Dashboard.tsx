@@ -6,7 +6,8 @@ import { PageShell } from '@/components/PageShell';
 import { Stagger } from '@/components/ui/motion';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/components/ui/use-toast';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ToastAction } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchUserTags, type Tag } from '@/lib/tags';
 import { getUpcomingRenewals, calculateNextRenewalDate, type UpcomingRenewal } from '@/lib/subscriptions';
@@ -91,6 +92,8 @@ interface CalendarEvent {
   date: string;
   type: 'task' | 'birthday' | 'subscription' | 'countdown';
   label: string;
+  /** Tasks only: lets a tick take the task's dot off the calendar. */
+  taskId?: number;
 }
 
 interface LedgerSummaryData {
@@ -131,11 +134,17 @@ const rollRenewalsForward = (
     .sort((a, b) => a.days_until - b.days_until);
 };
 
+/** A note still called "New Note" (or untitled) is usually an empty one: don't feature it. */
+const isPlaceholderTitle = (title: string | null) => !title?.trim() || /^new note$/i.test(title.trim());
+
 /** Union of two task lists by id, first list wins (keeps due-date order first). */
 const mergeTasks = (first: Task[], second: Task[]): Task[] => {
   const seen = new Set(first.map((t) => t.id));
   return [...first, ...second.filter((t) => !seen.has(t.id))];
 };
+
+/** The folded widgets whose data loads only when "More" opens (fetchWidgetExtras). */
+const EXTRA_WIDGETS = new Set<DashboardWidget['type']>(['stats', 'media', 'prompts', 'pinned', 'tags']);
 
 const Dashboard = () => {
   const [loading, setLoading] = useState(true);
@@ -184,6 +193,8 @@ const Dashboard = () => {
     notes: 0
   });
   const [ledgerData, setLedgerData] = useState<LedgerSummaryData | null>(null);
+  // Both task reads failed: say so instead of "Nothing due today".
+  const [tasksFailed, setTasksFailed] = useState(false);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
 
   const { toast } = useToast();
@@ -243,6 +254,7 @@ const Dashboard = () => {
 
       setTasks(tasksData);
       setDueTasks(dueTasksData);
+      setTasksFailed(tasksResult.status === 'rejected' && dueTasksResult.status === 'rejected');
       setNotes(value(notesResult, 'notes', [] as Note[]));
       setCountdowns(countdownsData);
       setBirthdays(birthdaysData);
@@ -279,6 +291,9 @@ const Dashboard = () => {
 
   // The folded widgets' data: fetched once, the first time "More" opens.
   const [extrasLoading, setExtrasLoading] = useState(false);
+  // Until the first extras read settles, the folded widgets that need it show
+  // skeletons; the Launcher's own widgets keep showing their data meanwhile.
+  const [extrasReady, setExtrasReady] = useState(false);
   const extrasLoadedRef = useRef(false);
   const fetchWidgetExtras = useCallback(async () => {
     if (extrasLoadedRef.current) return;
@@ -310,6 +325,7 @@ const Dashboard = () => {
       console.error('Dashboard: failed to load widget extras', error);
     } finally {
       setExtrasLoading(false);
+      setExtrasReady(true);
     }
   }, []);
 
@@ -561,7 +577,8 @@ const Dashboard = () => {
       events.push({
         date: task.due_date.slice(0, 10),
         type: 'task',
-        label: task.task_text || 'Task'
+        label: task.task_text || 'Task',
+        taskId: task.id
       });
     });
 
@@ -600,6 +617,35 @@ const Dashboard = () => {
     return events;
   };
 
+  const setTaskDone = async (taskId: number, done: boolean) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const userId = session?.user?.id;
+    if (!userId) throw new Error('User not authenticated');
+    const { error } = await supabase
+      .from('tasks')
+      .update({ is_completed: done })
+      .eq('id', taskId)
+      .eq('user_id', userId);
+    if (error) throw error;
+  };
+
+  // Put a ticked task back in the lists (and its calendar dot), in their orders.
+  const restoreTask = (taskToComplete?: Task, dueToComplete?: Task) => {
+    if (taskToComplete) setTasks((prev) => (prev.some((t) => t.id === taskToComplete.id) ? prev : [taskToComplete, ...prev]));
+    if (dueToComplete) {
+      setDueTasks((prev) => (prev.some((t) => t.id === dueToComplete.id)
+        ? prev
+        : [...prev, dueToComplete].sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''))));
+    }
+    const withDate = dueToComplete ?? taskToComplete;
+    if (withDate?.due_date) {
+      setCalendarEvents((prev) => [
+        ...prev,
+        { date: withDate.due_date!.slice(0, 10), type: 'task', label: withDate.task_text || 'Task', taskId: withDate.id }
+      ]);
+    }
+  };
+
   const handleTaskComplete = async (taskId: number) => {
     if (completingTasksRef.current.has(taskId)) return;
     completingTasksRef.current.add(taskId);
@@ -607,36 +653,34 @@ const Dashboard = () => {
     const taskToComplete = tasks.find((t) => t.id === taskId);
     const dueToComplete = dueTasks.find((t) => t.id === taskId);
 
+    // Off the lists and the calendar at once; the write follows.
+    setTasks((prev) => prev.filter((task) => task.id !== taskId));
+    setDueTasks((prev) => prev.filter((task) => task.id !== taskId));
+    setCalendarEvents((prev) => prev.filter((e) => !(e.type === 'task' && e.taskId === taskId)));
+
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const userId = session?.user?.id;
-      if (!userId) throw new Error('User not authenticated');
+      await setTaskDone(taskId, true);
 
-      setTasks((prev) => prev.filter((task) => task.id !== taskId));
-      setDueTasks((prev) => prev.filter((task) => task.id !== taskId));
-
-      const { error } = await supabase
-        .from('tasks')
-        .update({ is_completed: true })
-        .eq('id', taskId)
-        .eq('user_id', userId);
-
-      if (error) throw error;
-
+      // A mis-tap on the phone costs one more tap, not a trip to /tasks.
+      const undo = async () => {
+        try {
+          await setTaskDone(taskId, false);
+          restoreTask(taskToComplete, dueToComplete);
+          setStats((prev) => ({ ...prev, completedTasks: Math.max(0, prev.completedTasks - 1) }));
+        } catch {
+          toast({ title: 'Couldn’t undo', description: 'The task is still marked done.', variant: 'destructive' });
+        }
+      };
       toast({
-        title: 'Task completed!',
-        description: 'Great job on completing that task!'
+        title: 'Task done',
+        description: taskToComplete?.task_text ?? dueToComplete?.task_text,
+        action: <ToastAction altText="Undo" onClick={() => void undo()}>Undo</ToastAction>
       });
 
       // The counts are derivable — no need to re-query for one checkbox.
       setStats((prev) => ({ ...prev, completedTasks: prev.completedTasks + 1 }));
     } catch (error) {
-      if (taskToComplete) {
-        setTasks((prev) => [taskToComplete, ...prev]);
-      }
-      if (dueToComplete) {
-        setDueTasks((prev) => [...prev, dueToComplete].sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? '')));
-      }
+      restoreTask(taskToComplete, dueToComplete);
       toast({
         title: 'Error',
         description: 'Failed to complete task',
@@ -736,9 +780,12 @@ const Dashboard = () => {
   };
 
   const renderWidget = (widget: DashboardWidget) => {
+    const needsExtras = EXTRA_WIDGETS.has(widget.type);
     const commonProps = {
       widget,
-      isLoading: loading || extrasLoading
+      // Opening "More" used to flip the already-loaded Today/Calendar widgets
+      // back to skeletons while the extras loaded.
+      isLoading: loading || (needsExtras && (extrasLoading || !extrasReady))
     };
 
     switch (widget.type) {
@@ -748,6 +795,7 @@ const Dashboard = () => {
             {...commonProps}
             events={calendarEvents}
             tasks={mergeTasks(dueTasks, tasks)}
+            loadError={tasksFailed}
             onTaskComplete={handleTaskComplete}
             onNavigate={(path) => navigate(path)}
           />
@@ -774,6 +822,7 @@ const Dashboard = () => {
             tasks={tasks}
             // Head-only counts from fetchStats, never below what's listed (count query failed → 0).
             pendingCount={Math.max(stats.tasks - stats.completedTasks, tasks.length)}
+            loadError={tasksFailed}
             onTaskComplete={handleTaskComplete}
             onViewAll={() => navigate('/tasks')}
             onTaskClick={(id) => navigate(`/tasks?task=${id}`)}
@@ -918,6 +967,28 @@ const Dashboard = () => {
       return next;
     });
 
+  // ?show=countdowns (from the Calendar and the Today widget): Countdowns have no
+  // page, so open "More", show the widget if his layout hides it, and scroll to it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showCountdowns = searchParams.get('show') === 'countdowns';
+  useEffect(() => {
+    if (!showCountdowns || !widgetsLoaded) return;
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete('show'); return next; }, { replace: true });
+    setMoreOpen(true);
+    try { localStorage.setItem('dashboard_more_open', '1'); } catch { /* ignore */ }
+    const cd = widgets.find((w) => w.type === 'countdowns');
+    if (cd && !cd.visible) {
+      const nextPos = widgets.filter((w) => w.visible).length;
+      void handleWidgetsChange(widgets.map((w) => (w.id === cd.id ? { ...w, visible: true, position: nextPos } : w)));
+    }
+    // After "More" and the widget have painted.
+    window.setTimeout(() => {
+      document.getElementById('widget-countdowns')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 350);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per deep link
+  }, [showCountdowns, widgetsLoaded]);
+  const countdownsShown = widgets.some((w) => w.type === 'countdowns' && w.visible);
+
   const vaultCount = useVaultCount();
 
   // The Launcher's quiet third tier: one line each, with the number that matters.
@@ -935,7 +1006,9 @@ const Dashboard = () => {
     const open = mergeTasks(dueTasks, tasks).filter((t) => t.due_date);
     const dueToday = open.filter((t) => t.due_date!.slice(0, 10) === today).length;
     const late = open.filter((t) => t.due_date!.slice(0, 10) < today).length;
-    const taskText = dueToday || late
+    const taskText = tasksFailed
+      ? 'Couldn’t load tasks'
+      : dueToday || late
       ? [dueToday ? `${dueToday} due today` : '', late ? `${late} late` : ''].filter(Boolean).join(', ')
       : 'Nothing due today';
 
@@ -966,7 +1039,7 @@ const Dashboard = () => {
         to: '/ledger'
       }
     ];
-  }, [loading, dueTasks, tasks, calendarEvents, ledgerData, vaultCount.data]);
+  }, [loading, tasksFailed, dueTasks, tasks, calendarEvents, ledgerData, vaultCount.data]);
 
   const displayName = (user?.user_metadata as Record<string, unknown>)?.display_name as
     | string
@@ -999,7 +1072,7 @@ const Dashboard = () => {
         {/* minmax(0,…) tracks: a long command must truncate, never widen the page. */}
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-5">
           <PinnedCommands />
-          <NotesDoor note={notes[0]} loading={loading} />
+          <NotesDoor note={notes.find((n) => !isPlaceholderTitle(n.title)) ?? notes[0]} loading={loading} />
         </div>
         <QuietLinks links={quietLinks} />
       </div>
@@ -1012,7 +1085,7 @@ const Dashboard = () => {
           className="h-[44px] gap-2 px-2 text-sm font-semibold"
         >
           <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden />
-          {moreOpen ? 'Hide your widgets' : 'More: your widgets, countdowns and stats'}
+          {moreOpen ? 'Hide your widgets' : countdownsShown ? 'More: your widgets, countdowns and stats' : 'More: your widgets and stats'}
         </Button>
       </div>
 
@@ -1036,7 +1109,7 @@ const Dashboard = () => {
           )}
         >
           {visibleWidgets.map((widget) => (
-            <MasonryItem key={widget.id} fill={fillSpace} className={sizeClasses[widget.size]}>
+            <MasonryItem key={widget.id} id={`widget-${widget.type}`} fill={fillSpace} className={sizeClasses[widget.size]}>
               {renderWidget(widget)}
             </MasonryItem>
           ))}

@@ -16,11 +16,12 @@ const ROW_GAP = 20;
 
 interface MasonryItemProps {
   fill: boolean;
+  id?: string;
   className?: string;
   children: React.ReactNode;
 }
 
-export function MasonryItem({ fill, className, children }: MasonryItemProps) {
+export function MasonryItem({ fill, id, className, children }: MasonryItemProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [span, setSpan] = useState<number | undefined>(undefined);
 
@@ -44,6 +45,7 @@ export function MasonryItem({ fill, className, children }: MasonryItemProps) {
 
   return (
     <motion.div
+      id={id}
       variants={staggerItem}
       className={className}
       style={fill && span ? { gridRowEnd: `span ${span}` } : undefined}

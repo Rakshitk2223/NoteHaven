@@ -8,6 +8,8 @@ interface WidgetWrapperProps {
   children: React.ReactNode;
   emptyState?: React.ReactNode;
   isEmpty?: boolean;
+  /** Shown in place of the empty state when the data didn't load. */
+  loadError?: boolean;
   className?: string;
 }
 
@@ -17,6 +19,7 @@ export function WidgetWrapper({
   children,
   emptyState,
   isEmpty,
+  loadError,
   className
 }: WidgetWrapperProps) {
   if (isLoading) {
@@ -43,7 +46,9 @@ export function WidgetWrapper({
       </div>
 
       <div className="p-5 overflow-auto">
-        {isEmpty && emptyState ? emptyState : children}
+        {isEmpty && loadError ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">Didn’t load. Reload the page to try again.</p>
+        ) : isEmpty && emptyState ? emptyState : children}
       </div>
     </div>
   );

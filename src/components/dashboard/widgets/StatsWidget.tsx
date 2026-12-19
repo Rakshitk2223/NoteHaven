@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Sparkles, Play, Check, FileText, ExternalLink } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -49,9 +50,10 @@ export function StatsWidget({ data, isLoading }: StatsWidgetProps) {
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       {statItems.map((item) => (
-        <a
+        // Link, not <a href>: a plain anchor reloaded the whole app.
+        <Link
           key={item.title}
-          href={item.link}
+          to={item.link}
           className="zen-card p-4 block cursor-pointer group"
         >
           <div className="flex items-center justify-between mb-3">
@@ -69,7 +71,7 @@ export function StatsWidget({ data, isLoading }: StatsWidgetProps) {
           <p className="text-xs text-muted-foreground mt-0.5">
             {item.description}
           </p>
-        </a>
+        </Link>
       ))}
     </div>
   );

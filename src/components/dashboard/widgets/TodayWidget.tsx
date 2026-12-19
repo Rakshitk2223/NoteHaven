@@ -37,14 +37,15 @@ const TYPE_ROUTE: Record<DashboardCalendarEvent['type'], string> = {
   task: '/tasks',
   birthday: '/birthdays',
   subscription: '/subscriptions',
-  countdown: '/dashboard',
+  // Countdowns have no page: this opens the Countdowns widget (Dashboard ?show=).
+  countdown: '/dashboard?show=countdowns',
 };
 
 /**
  * Today — one glance at everything that needs attention right now:
  * overdue tasks, plus today's due tasks, birthdays, renewals and countdowns.
  */
-export function TodayWidget({ widget, isLoading, events, tasks, onTaskComplete, onNavigate }: TodayWidgetProps) {
+export function TodayWidget({ widget, isLoading, loadError, events, tasks, onTaskComplete, onNavigate }: TodayWidgetProps) {
   const todayYMD = dateToYMD(new Date());
 
   const overdueTasks = tasks.filter(
@@ -90,7 +91,7 @@ export function TodayWidget({ widget, isLoading, events, tasks, onTaskComplete, 
   );
 
   return (
-    <WidgetWrapper widget={widget} isLoading={isLoading} isEmpty={isEmpty} emptyState={emptyState}>
+    <WidgetWrapper widget={widget} isLoading={isLoading} isEmpty={isEmpty} loadError={loadError} emptyState={emptyState}>
       <div className="flex items-center justify-between mb-4">
         <span className="text-sm font-medium text-muted-foreground">
           {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}

@@ -16,7 +16,7 @@ export const DayDetail = ({ events, onAddEvent }: DayDetailProps) => {
 
   // Tasks/notes/media accept an id param, so land on the actual row rather
   // than the top of the list. Countdowns have no page of their own — they
-  // live on the dashboard widget, which used to make them silently unclickable.
+  // live on the dashboard widget (?show=countdowns reveals it).
   const handleEventClick = (event: CalendarEvent) => {
     const id = event.data?.id;
     switch (event.type) {
@@ -36,7 +36,8 @@ export const DayDetail = ({ events, onAddEvent }: DayDetailProps) => {
         navigate(id ? `/media?media=${id}` : '/media');
         break;
       case 'countdown':
-        navigate('/dashboard');
+        // Opens "More" on the Dashboard and scrolls to the Countdowns widget.
+        navigate('/dashboard?show=countdowns');
         break;
     }
   };

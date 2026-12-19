@@ -61,9 +61,11 @@ export function WidgetManager({
   const [localWidgets, setLocalWidgets] = useState<DashboardWidget[]>(widgets);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
 
+  // A fresh copy each time the dialog opens: the edits below used to mutate the
+  // dashboard's own widget objects, so Cancel kept them.
   useEffect(() => {
-    setLocalWidgets(widgets);
-  }, [widgets]);
+    if (isOpen) setLocalWidgets(widgets.map((w) => ({ ...w })));
+  }, [isOpen, widgets]);
 
   const activeWidgets = localWidgets.filter((w) => w.visible);
   const availableWidgets = localWidgets.filter((w) => !w.visible);
@@ -114,7 +116,7 @@ export function WidgetManager({
 
   const handleToggleVisibility = (widgetId: string) => {
     const newWidgets = localWidgets.map((w) =>
-      w.id === widgetId ? { ...w, visible: !w.visible } : w
+      w.id === widgetId ? { ...w, visible: !w.visible } : { ...w }
     );
 
     const visibleWidgets = newWidgets.filter((w) => w.visible);
@@ -132,12 +134,12 @@ export function WidgetManager({
   };
 
   const handleSave = () => {
-    const visible = localWidgets.filter((w) => w.visible);
-    visible.forEach((w, i) => {
+    const copy = localWidgets.map((w) => ({ ...w }));
+    copy.filter((w) => w.visible).forEach((w, i) => {
       w.position = i;
     });
 
-    const sorted = [...localWidgets].sort((a, b) => {
+    const sorted = copy.sort((a, b) => {
       if (a.visible !== b.visible) return a.visible ? -1 : 1;
       return a.position - b.position;
     });

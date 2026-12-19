@@ -122,8 +122,15 @@ export function MediaDoor() {
           <div className="mt-8 lg:mt-auto">
             {item ? (
               <>
+                {/* The title opens it: on a phone "Open Media" hides behind +1, and this was the only way in. */}
                 <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-foreground sm:text-3xl lg:text-[44px] lg:leading-[1.08]">
-                  {item.title}
+                  <button
+                    type="button"
+                    onClick={() => openMedia(item.id)}
+                    className="rounded-md text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {item.title}
+                  </button>
                 </h2>
                 <p className="mt-1.5 text-sm font-medium text-foreground/80 lg:text-base">{heroLine(item)}</p>
               </>

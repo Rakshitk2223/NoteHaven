@@ -57,6 +57,8 @@ export interface WidgetDefinition {
 export interface WidgetProps {
   widget: DashboardWidget;
   isLoading?: boolean;
+  /** Its data failed to load: say so instead of a cheerful empty state. */
+  loadError?: boolean;
 }
 
 // Col-spans are scoped to each breakpoint's column count (grid is
