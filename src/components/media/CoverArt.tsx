@@ -14,6 +14,11 @@ interface CoverArtProps {
   imgClassName?: string;
   /** Load only near the screen (lists and the wall): see near-viewport. */
   lazy?: boolean;
+  /**
+   * The wall card (pick A, rules #5): no letter at all. Loading, or no cover, is a flat
+   * surface tile with the title in small grey type; the art fades in over 150 ms.
+   */
+  quiet?: boolean;
 }
 
 /**
@@ -24,7 +29,7 @@ interface CoverArtProps {
  * Render inside a `relative` sized container. A cover in NoteHaven storage loads its
  * 400 px thumbnail first (S4) and falls back to the full image when there's none.
  */
-export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl', imgClassName, lazy }: CoverArtProps) {
+export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl', imgClassName, lazy, quiet }: CoverArtProps) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [shown, setShown] = useState(() => displayCover(src));
@@ -45,9 +50,15 @@ export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl
   const noCover = !shown || failed;
   return (
     <>
-      <span ref={tile} aria-hidden="true" className={cn('absolute inset-0 grid place-items-center', noCover ? cn('bg-gradient-brand-soft font-extrabold text-primary', letterClassName) : 'bg-muted')}>
-        {noCover && initialsOf(title, initials)}
-      </span>
+      {quiet ? (
+        <span ref={tile} aria-hidden="true" className="absolute inset-0 flex items-end bg-secondary p-2">
+          {(noCover || !loaded) && <span className="line-clamp-3 text-xs font-medium leading-snug text-muted-foreground">{title}</span>}
+        </span>
+      ) : (
+        <span ref={tile} aria-hidden="true" className={cn('absolute inset-0 grid place-items-center', noCover ? cn('bg-gradient-brand-soft font-extrabold text-primary', letterClassName) : 'bg-muted')}>
+          {noCover && initialsOf(title, initials)}
+        </span>
+      )}
       {shown && !failed && (near || loaded) && (
         <img
           ref={keepImg}
@@ -63,7 +74,7 @@ export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl
             else setFailed(true);
           }}
           onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); else setLoaded(true); }}
-          className={cn('relative h-full w-full object-cover', !loaded && 'opacity-0', imgClassName)}
+          className={cn('relative h-full w-full object-cover', quiet && 'transition-opacity duration-base ease-out motion-reduce:transition-none', !loaded && 'opacity-0', imgClassName)}
         />
       )}
     </>

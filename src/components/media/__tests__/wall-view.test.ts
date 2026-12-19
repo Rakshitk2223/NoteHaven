@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barPercent, canMarkWatched, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
+import { barPercent, canMarkWatched, cardLine, categoryMoveNote, growthLabel, heroActions, newSeasonOf, posterControls, posterLabel, positionText, progressText, reopenStatus, suspectLink } from '@/components/media/wall/wall-view';
 import type { MediaItem } from '@/components/media/types';
 
 const item = (over: Partial<MediaItem>): MediaItem => ({
@@ -21,6 +21,29 @@ describe('posterLabel', () => {
   });
   it('a finished show that came back says so', () => {
     expect(posterLabel(item({ type: 'Series', status: 'Completed', current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }))).toEqual({ main: 'Completed', extra: 'S4 out' });
+  });
+});
+
+describe('cardLine (pick A: one name per state)', () => {
+  const w = { type: 'Series', status: 'Watching' };
+  it('reading / watching: where he is, then N new or Caught up', () => {
+    expect(cardLine(item({ current_chapter: 134, last_known_latest_chapter: 282 }))).toEqual({ main: 'Ch 134', extra: '148 new' });
+    expect(cardLine(item({ current_chapter: 136, last_known_latest_chapter: 136 }))).toEqual({ main: 'Ch 136 · Caught up', extra: null });
+    expect(cardLine(item({ current_chapter: 140, last_known_latest_chapter: 136 }))).toEqual({ main: 'Ch 140', extra: null });
+    expect(cardLine(item({ current_chapter: 12 }))).toEqual({ main: 'Ch 12', extra: null });
+    expect(cardLine(item({ ...w, current_season: 4, current_episode: 20, last_known_latest_season: 4, last_known_latest_episode: 21 }))).toEqual({ main: 'S4 · E20', extra: '1 new' });
+    expect(cardLine(item({ ...w, current_season: 3, current_episode: 10, last_known_latest_season: 4, last_known_latest_episode: 1 }))).toEqual({ main: 'S3 · E10', extra: 'S4 out' });
+  });
+  it('nothing logged: the status word, never a claim', () => {
+    expect(cardLine(item({}))).toEqual({ main: 'Reading', extra: null });
+    expect(cardLine(item({ ...w }))).toEqual({ main: 'Watching', extra: null });
+  });
+  it('not started never says new; finished, paused and dropped use their one name', () => {
+    expect(cardLine(item({ status: 'Plan to Read', last_known_latest_chapter: 90 }))).toEqual({ main: 'Not started', extra: null });
+    expect(cardLine(item({ status: 'Completed', current_chapter: 90, last_known_latest_chapter: 95 }))).toEqual({ main: 'Finished', extra: null });
+    expect(cardLine(item({ type: 'Series', status: 'Completed', current_season: 3, last_known_latest_season: 4 }))).toEqual({ main: 'Finished', extra: 'S4 out' });
+    expect(cardLine(item({ status: 'On Hold', current_chapter: 40, last_known_latest_chapter: 90 }))).toEqual({ main: 'Paused · Ch 40', extra: null });
+    expect(cardLine(item({ status: 'Dropped' }))).toEqual({ main: 'Dropped', extra: null });
   });
 });
 

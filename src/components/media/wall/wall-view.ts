@@ -4,6 +4,7 @@
 // every primary action logs progress through casProgressWrite. Nothing here
 // blocks logging ahead of the source (CLAUDE.md #24, never-block).
 //
+//   cardLine(item)      the card's status line: "Ch 134 · 148 new", "Not started", "Finished", "Paused · Ch 40"
 //   posterLabel(item)   "Ch 134 · 2 new", "S4 · E20 · E21 out", "Completed · S4 out"
 //   heroActions(item)   "+1 · Ch 135" and "Caught up · 136", or "Start S4" on a returning show
 //   barPercent(item)    the thin progress bar under a poster (null: no bar)
@@ -85,6 +86,33 @@ function extraFor(item: MediaItem): string | null {
   if (isReadable(item)) return `${behind} new`;
   const latest = latestOf(item, null);
   return behind === 1 && latest != null ? `E${latest} out` : `${behind} new`;
+}
+
+/**
+ * The card's one status line (pick A, rules panel #9): one name per state, everywhere.
+ *   Reading / Watching  → where he is ("Ch 134", "S4 · E20"), else "Reading" / "Watching";
+ *                         then "148 new" or "S5 out" (the only place "new" appears), or
+ *                         "Caught up" at the newest the source knows
+ *   Plan to …           → "Not started" (never "new")
+ *   Completed           → "Finished" (a show that came back adds "S5 out")
+ *   On Hold / Dropped   → "Paused" / "Dropped", with where he stopped
+ * `extra` is drawn plain semibold, never in a colour (pure).
+ */
+export function cardLine(item: MediaItem): PosterLabel {
+  const season = newSeasonOf(item);
+  if (isPlanTo(item.status)) return { main: 'Not started', extra: null };
+  if (item.status === 'Completed') return { main: 'Finished', extra: season ? `S${season} out` : null };
+  const pos = progressText({ ...item, status: 'Watching' }); // "" when nothing is logged
+  if (item.status === 'On Hold' || item.status === 'Dropped') {
+    const word = item.status === 'On Hold' ? 'Paused' : 'Dropped';
+    return { main: pos ? `${word} · ${pos}` : word, extra: null };
+  }
+  const main = pos || (isReadable(item) ? 'Reading' : 'Watching');
+  if (season) return { main, extra: `S${season} out` };
+  const behind = behindCount(item, null);
+  if (behind != null && behind > 0) return { main, extra: `${behind} new` };
+  if (behind === 0 && pos) return { main: `${main} · Caught up`, extra: null };
+  return { main, extra: null };
 }
 
 export interface HeroActions {

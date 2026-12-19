@@ -32,7 +32,7 @@ import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
 import { nextUp } from '@/components/media/next-up';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
-import { heroActions, positionText, reopenStatus } from '@/components/media/wall/wall-view';
+import { positionText, reopenStatus } from '@/components/media/wall/wall-view';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { useStatusSetter } from '@/hooks/media/useStatusSetter';
@@ -54,7 +54,7 @@ import { linkSuspect } from '@/lib/link-suspect';
 import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
-  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, updateTruth, wallSignal, wallView,
+  DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, TAP_PAUSE_MS, burstResult, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, wallView,
   type WallFilter, type WallStatus, type WallSort,
 } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
@@ -383,17 +383,8 @@ export default function MediaNext() {
     const flip = opts.reopen ? reopen(item) : null;
     void applyPatch(item, patch).then((r) => { unlessSaved(item, flip, r); toastResult(item, r, flip); });
   }, [applyPatch, toastResult, holdWall, reopen, unlessSaved]);
-  // The poster's Start S<n>: the same rule as its label (the next season after the one he finished, never the latest).
-  // A show that came back is one he's watching again (D1).
-  const onStart = useCallback((item: MediaItem) => {
-    const start = heroActions(item).startSeason;
-    if (start) onSet(item, start.patch, { reopen: true });
-  }, [onSet]);
   const onOpen = useCallback((item: MediaItem) => setOpenId(item.id), []);
   const onLink = useCallback((item: MediaItem) => { setOpenId(null); setLinkItem(item); }, []);
-  const onEdit = useCallback((item: MediaItem) => setEditPos({ id: item.id, afterAdd: false }), []);
-  // A film's one button on its poster: Watched (Completed, with Undo).
-  const onWatched = useCallback((item: MediaItem) => { void statusSetter.set(item, 'Completed'); }, [statusSetter]);
   const editItem = useMemo(() => (editPos ? items.find((i) => i.id === editPos.id) ?? null : null), [editPos, items]);
   const editMode = editItem ? (progressFieldOf(editItem) === 'current_chapter' ? 'chapter' : progressFieldOf(editItem) ? 'episode' : null) : null;
 
@@ -563,9 +554,7 @@ export default function MediaNext() {
               </div>
               <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 [&::-webkit-scrollbar]:hidden">
                 {newRow.map(({ item }) => (
-                  <WallPoster key={item.id} item={item} size="row" busy={updatingIds.has(item.id)}
-                    canLink={updateTruth(item).canLink} signal={wallSignal(item, ctx)}
-                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                  <WallPoster key={item.id} item={item} size="row" onOpen={onOpen} />
                 ))}
               </div>
             </section>
@@ -659,9 +648,7 @@ export default function MediaNext() {
             <>
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
                 {shownView.slice(0, shown).map((item: WallRow) => (
-                  <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
-                    canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
-                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                  <WallPoster key={item.id} item={item} onOpen={onOpen} />
                 ))}
               </div>
               {shown < view.length && <div ref={sentinel} aria-hidden="true" className="h-px" />}
@@ -674,9 +661,7 @@ export default function MediaNext() {
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
                 {/* Compact, so Close matches below stay in reach on a phone. */}
                 {search.others.slice(0, othersAll ? PAGE : OTHERS_SHOWN).map((item) => (
-                  <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
-                    canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
-                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                  <WallPoster key={item.id} item={item} onOpen={onOpen} />
                 ))}
               </div>
               {!othersAll && search.others.length > OTHERS_SHOWN && (
@@ -692,9 +677,7 @@ export default function MediaNext() {
               </div>
               <div className="grid grid-cols-3 gap-x-3 gap-y-[18px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
                 {(closeAll ? search.close : search.close.slice(0, CLOSE_SHOWN)).map((item) => (
-                  <WallPoster key={item.id} item={item} busy={updatingIds.has(item.id)}
-                    canLink={updateTruth(item, { checking }).canLink} signal={wallSignal(item, ctx)}
-                    onStep={onStep} onStart={onStart} onLink={onLink} onOpen={onOpen} onEdit={onEdit} onWatched={onWatched} />
+                  <WallPoster key={item.id} item={item} onOpen={onOpen} />
                 ))}
               </div>
               {!closeAll && search.close.length > CLOSE_SHOWN && (
