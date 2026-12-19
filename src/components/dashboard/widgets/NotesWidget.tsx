@@ -1,6 +1,7 @@
 import { FileText } from 'lucide-react';
 import { WidgetWrapper } from '../WidgetWrapper';
 import { sanitizeHtml } from '@/lib/utils';
+import { maskPreviewHtml } from '@/lib/secret-mask';
 import type { WidgetProps } from '@/lib/dashboard';
 
 interface Note {
@@ -40,7 +41,7 @@ export function NotesWidget({
             >
               <span
                 className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
-                dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.title || 'Untitled') }}
+                dangerouslySetInnerHTML={{ __html: maskPreviewHtml(sanitizeHtml(note.title || 'Untitled')) }}
               />
               <span className="shrink-0 text-caption text-muted-foreground">
                 {new Date(note.updated_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}

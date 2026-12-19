@@ -138,8 +138,27 @@ const PAN_RE = /\b[A-Z]{5}\d{4}[A-Z]\b/g;
 // Phone numbers get masked too (an accepted cost); a YYYY-MM-DD date has 8 and stays.
 const LONG_NUMBER_RE = /\d(?:[ -]?\d){8,}/g;
 
-/** maskSecretsInText, plus ID and account numbers: for one-glance previews only. */
+// Long opaque ids, masked WHOLE (masking only the digits left an id's tail readable):
+// Google OAuth client ids, and any 20+ character run that mixes letters and digits.
+const GOOGLE_CLIENT_ID_RE = /\b[\w-]+\.apps\.googleusercontent\.com\b/g;
+const OPAQUE_ID_RE = /\b[A-Za-z0-9_]{20,}\b/g;
+const maskOpaqueId = (run: string) => (/\d/.test(run) && /[A-Za-z]/.test(run) ? MASK : run);
+
+/** maskSecretsInText, plus long ids and ID / account numbers: for one-glance previews only. */
 export function maskPreviewText(text: string): string {
   if (!text) return text;
-  return maskSecretsInText(text).replace(PAN_RE, MASK).replace(LONG_NUMBER_RE, MASK);
+  return maskSecretsInText(text)
+    .replace(GOOGLE_CLIENT_ID_RE, MASK)
+    .replace(OPAQUE_ID_RE, maskOpaqueId)
+    .replace(PAN_RE, MASK)
+    .replace(LONG_NUMBER_RE, MASK);
+}
+
+/** maskPreviewText for preview HTML: only the text between tags is touched. */
+export function maskPreviewHtml(html: string): string {
+  if (!html) return html;
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part) => (part.startsWith('<') ? part : maskPreviewText(part)))
+    .join('');
 }

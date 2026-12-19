@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskSecretsInHtml, maskSecretsInText, maskPreviewText } from '@/lib/secret-mask';
+import { maskSecretsInHtml, maskSecretsInText, maskPreviewHtml, maskPreviewText } from '@/lib/secret-mask';
 
 // Every value here is invented, and assembled at run time so secret scanners
 // don't read the fixtures as real keys.
@@ -62,5 +62,19 @@ describe('maskPreviewText', () => {
   });
   it('still masks what maskSecretsInText masks', () => {
     expect(maskPreviewText(GL)).toBe(`glpat-${M}`);
+  });
+  it('masks a whole OAuth client id and long letter-and-digit ids, tail included', () => {
+    const CLIENT = t('123456789012-', 'abcdefghij0123456789', 'klmnopqrstuv.apps.googleusercontent.com');
+    expect(maskPreviewText(`client id - ${CLIENT}`)).toBe(`client id - ${M}`);
+    expect(maskPreviewText(`id ${CLIENT} ok`)).toBe(`id ${M} ok`);
+    expect(maskPreviewText(`tenant ${t('a1b2c3d4e5', 'f6g7h8i9j0')} x`)).toBe(`tenant ${M} x`);
+  });
+  it('keeps long words without digits and short ids', () => {
+    expect(maskPreviewText('internationalization rocks')).toBe('internationalization rocks');
+    expect(maskPreviewText('order A12B34 shipped')).toBe('order A12B34 shipped');
+  });
+  it('maskPreviewHtml masks text between tags only', () => {
+    const ID = t('abcdefghij', '0123456789');
+    expect(maskPreviewHtml(`<b title="x">${ID}</b>`)).toBe(`<b title="x">${M}</b>`);
   });
 });

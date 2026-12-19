@@ -159,7 +159,7 @@ export function NotesDoor({ note, loading }: { note?: NotesDoorNote; loading: bo
         <div className="loading-shimmer h-8 w-2/3 rounded-sm" />
       ) : (
         <p className="truncate text-lg font-semibold text-foreground">
-          {note ? note.title || 'Untitled' : 'No notes yet'}
+          {note ? maskPreviewText(note.title || 'Untitled') : 'No notes yet'}
         </p>
       )}
       {/* The last note's opening lines, so the card says what he was writing. */}
