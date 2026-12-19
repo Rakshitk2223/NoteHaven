@@ -153,6 +153,8 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
     stacks full width with the primary on top (`DialogFooter` already does this).
   - Never use a full-width lone submit button with no Cancel.
   - Enter submits and Esc cancels. Autofocus the first field.
+  - Opened from a ⋯ menu item, the item gets `opensDialog` (`ui/dropdown-menu`): the dialog then
+    opens once the menu has closed. Without it the closing menu takes focus back and typing goes nowhere.
 - **Sheet** (`ui/sheet`): used for reading or inspecting a record beside the list (a detail or
   inspector panel). Right side on `lg+`, bottom sheet on a phone.
 - **Confirm** (`ConfirmDialog`): used for anything destructive or hard to undo.

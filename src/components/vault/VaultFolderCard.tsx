@@ -53,14 +53,14 @@ export function VaultFolderCard({
         <DropdownMenuItem onClick={onDownloadZip} disabled={zipping}>
           <Download className="h-4 w-4 mr-2" /> Download as ZIP
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onRename}>
+        <DropdownMenuItem opensDialog onClick={onRename}>
           <Pencil className="h-4 w-4 mr-2" /> Rename or recolour
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onMove}>
+        <DropdownMenuItem opensDialog onClick={onMove}>
           <FolderInput className="h-4 w-4 mr-2" /> Move to…
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
+        <DropdownMenuItem opensDialog onClick={onDelete} className="text-destructive focus:text-destructive">
           <Trash2 className="h-4 w-4 mr-2" /> Delete folder
         </DropdownMenuItem>
       </DropdownMenuContent>

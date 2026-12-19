@@ -157,10 +157,10 @@ function MoreMenu({ file, onRename, onMove, onDelete }: Pick<FilePreviewProps, "
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => onRename(file)}>
+        <DropdownMenuItem opensDialog onClick={() => onRename(file)}>
           <Pencil className="h-4 w-4 mr-2" /> Rename
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onMove(file)}>
+        <DropdownMenuItem opensDialog onClick={() => onMove(file)}>
           <FolderInput className="h-4 w-4 mr-2" /> Move to…
         </DropdownMenuItem>
         <DropdownMenuSeparator />

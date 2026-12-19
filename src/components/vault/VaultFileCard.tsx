@@ -144,10 +144,10 @@ export function VaultFileCard({
           <Star className={cn("h-4 w-4 mr-2", file.is_starred && "fill-current text-warning")} />
           {file.is_starred ? "Remove star" : "Star"}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onRename}>
+        <DropdownMenuItem opensDialog onClick={onRename}>
           <Pencil className="h-4 w-4 mr-2" /> Rename
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onMove}>
+        <DropdownMenuItem opensDialog onClick={onMove}>
           <FolderInput className="h-4 w-4 mr-2" /> Move to…
         </DropdownMenuItem>
         <DropdownMenuSeparator />

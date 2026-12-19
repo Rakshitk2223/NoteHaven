@@ -16,7 +16,10 @@ import {
   Download,
   MoreHorizontal,
   AlertCircle,
+  Star,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { filterPill } from "@/components/ui/filter-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -63,6 +66,7 @@ import {
   moveFile,
   moveFiles,
   toggleStar,
+  getExtension,
   deleteFiles,
   downloadFile,
   downloadFolderAsZip,
@@ -126,7 +130,18 @@ const Vault = () => {
     [filesQuery.data, hiddenIds],
   );
   const loading = foldersQuery.isPending || filesQuery.isPending;
-  const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
+  // The open folder lives in the URL (?folder=<id>), so phone Back and swipe-back go
+  // up a folder instead of leaving Vault. Opening a folder pushes; fixes replace.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const folderParam = searchParams.get("folder");
+  const currentFolderId = folderParam && /^\d+$/.test(folderParam) ? Number(folderParam) : null;
+  const setCurrentFolderId = (id: number | null, replace = false) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (id == null) next.delete("folder"); else next.set("folder", String(id));
+      return next;
+    }, { replace });
+  const [starredOnly, setStarredOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"grid" | "list">(() => {
     try {
@@ -202,8 +217,9 @@ const Vault = () => {
   };
 
   const navigateTo = (id: number | null) => {
-    setCurrentFolderId(id);
+    if (id !== currentFolderId) setCurrentFolderId(id);
     setSearch("");
+    setStarredOnly(false);
     setPreviewFile(null);
   };
 
@@ -211,7 +227,7 @@ const Vault = () => {
   // Selection is scoped to the current view; reset it when the folder or search changes.
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [currentFolderId, search]);
+  }, [currentFolderId, search, starredOnly]);
 
   const toggleSelect = (id: number) =>
     setSelectedIds((prev) => {
@@ -243,17 +259,30 @@ const Vault = () => {
   const searching = q.length > 0;
 
   const shownFolders = useMemo(() => {
+    if (starredOnly) return [];
     const base = searching
       ? folders.filter((f) => f.name.toLowerCase().includes(q))
       : folders.filter((f) => (f.parent_id ?? null) === currentFolderId);
     return [...base].sort((a, b) => a.name.localeCompare(b.name));
-  }, [folders, currentFolderId, q, searching]);
+  }, [folders, currentFolderId, q, searching, starredOnly]);
 
   const shownFiles = useMemo(() => {
-    return searching
-      ? files.filter((f) => f.name.toLowerCase().includes(q))
+    let list = starredOnly
+      ? files.filter((f) => f.is_starred)
       : files.filter((f) => (f.folder_id ?? null) === currentFolderId);
-  }, [files, currentFolderId, q, searching]);
+    if (searching) list = (starredOnly ? list : files).filter((f) => f.name.toLowerCase().includes(q));
+    // Starred files float to the top; the rest keep their order (the sort is stable).
+    return [...list].sort((a, b) => Number(!!b.is_starred) - Number(!!a.is_starred));
+  }, [files, currentFolderId, q, searching, starredOnly]);
+  const hasStarred = useMemo(() => files.some((f) => f.is_starred), [files]);
+
+  // A folder link that no longer exists (deleted here or elsewhere) goes back to the top.
+  useEffect(() => {
+    if (currentFolderId != null && !foldersQuery.isPending && !folders.some((f) => f.id === currentFolderId)) {
+      setCurrentFolderId(null, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setCurrentFolderId is rebuilt each render
+  }, [currentFolderId, folders, foldersQuery.isPending]);
 
   const itemCountOf = (folderId: number) =>
     folders.filter((f) => f.parent_id === folderId).length +
@@ -416,7 +445,7 @@ const Vault = () => {
     try {
       // If we're currently inside the folder being deleted, step out to its parent first.
       if (currentFolderId != null && collectDescendantFolderIds(folders, id).includes(currentFolderId)) {
-        setCurrentFolderId(folders.find((f) => f.id === id)?.parent_id ?? null);
+        setCurrentFolderId(folders.find((f) => f.id === id)?.parent_id ?? null, true);
       }
       await deleteFolder(id);
       toast({ title: "Folder deleted", description: "The folder and the files inside it were removed." });
@@ -470,9 +499,16 @@ const Vault = () => {
     }
   };
 
+  const renameExt = (() => {
+    const old = files.find((f) => f.id === renameModal.id)?.name ?? "";
+    const ext = getExtension(old);
+    return ext ? `.${ext}` : "";
+  })();
   const saveRename = async () => {
-    const name = renameModal.name.trim();
+    let name = renameModal.name.trim();
     if (!renameModal.id || !name) return;
+    // Leaving the extension off keeps the old one: the type, preview and download use it.
+    if (renameExt && !/\.[A-Za-z0-9]{1,8}$/.test(name)) name += renameExt;
     const id = renameModal.id;
     try {
       await renameFile(id, name);
@@ -617,7 +653,7 @@ const Vault = () => {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuItem onClick={openCreateFolder}>
+          <DropdownMenuItem opensDialog onClick={openCreateFolder}>
             <FolderPlus className="h-4 w-4 mr-2" /> New folder
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -714,6 +750,17 @@ const Vault = () => {
             </Button>
           )}
         </div>
+        {(hasStarred || starredOnly) && (
+          <button
+            type="button"
+            aria-pressed={starredOnly}
+            onClick={() => { setStarredOnly((v) => !v); setPreviewFile(null); }}
+            className={filterPill(starredOnly)}
+          >
+            <Star className={cn("h-4 w-4", starredOnly && "fill-current text-warning")} aria-hidden />
+            Starred
+          </button>
+        )}
         <Tabs value={view} onValueChange={(v) => setViewPref(v as "grid" | "list")} className="hidden md:ml-auto md:block">
           <TabsList aria-label="View">
             <TabsTrigger value="grid" aria-label="Grid view" className="px-2.5 touch:min-w-[44px]">
@@ -727,7 +774,7 @@ const Vault = () => {
       </div>
 
       {/* Where you are: only inside a folder (at the top it would repeat the title). */}
-      {currentFolderId !== null && !searching && (
+      {currentFolderId !== null && !searching && !starredOnly && (
         <nav aria-label="Folder path" className="-mx-1 -mt-1 mb-3 flex min-w-0 items-center gap-0.5 overflow-x-auto text-sm">
           <button
             type="button"
@@ -830,8 +877,8 @@ const Vault = () => {
             </div>
           )}
 
-          {searching && !isEmpty && (
-            <p className="mb-3 text-sm text-muted-foreground">Matches in every folder</p>
+          {(searching || starredOnly) && !isEmpty && (
+            <p className="mb-3 text-sm text-muted-foreground">{starredOnly ? "Starred files in every folder" : "Matches in every folder"}</p>
           )}
 
           {loading ? (
@@ -862,7 +909,7 @@ const Vault = () => {
               />
             )
           ) : (
-            <div key={`${currentFolderId}-${searching}`} className="space-y-6">
+            <div key={`${currentFolderId}-${searching}-${starredOnly}`} className="space-y-6">
               {shownFolders.length > 0 && (
                 <section aria-labelledby="vault-folders-h">
                   <h2 id="vault-folders-h" className="mb-2 text-label text-muted-foreground">
@@ -1062,6 +1109,15 @@ const Vault = () => {
               id="vault-file-name"
               value={renameModal.name}
               onChange={(e) => setRenameModal((s) => ({ ...s, name: e.target.value }))}
+              onFocus={(e) => {
+                // Select the name, not the extension, so typing replaces just the name. A frame
+                // later: the dialog's own autofocus selects the whole value after this runs.
+                const el = e.currentTarget;
+                requestAnimationFrame(() => {
+                  const dot = el.value.lastIndexOf(".");
+                  if (dot > 0) el.setSelectionRange(0, dot); else el.select();
+                });
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -1070,6 +1126,9 @@ const Vault = () => {
               }}
               autoFocus
             />
+            {renameExt && (
+              <p className="text-caption text-muted-foreground">Leave {renameExt} off and it’s kept.</p>
+            )}
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="ghost" onClick={() => setRenameModal({ open: false, id: null, name: "" })}>

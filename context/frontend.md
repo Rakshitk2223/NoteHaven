@@ -139,7 +139,9 @@ items appended automatically.
 - **Vault:** a nested folder tree with files in the private `vault` bucket. Uploads resolve name clashes
   with `DuplicateResolveDialog` (replace / keep both / skip); previews and downloads use short-lived
   signed URLs (`FilePreviewModal`); folders and multi-selections download as zips (jszip, lazily
-  imported); `MoveToFolderDialog` excludes the folder's own subtree. No share links.
+  imported); `MoveToFolderDialog` excludes the folder's own subtree. No share links. The open folder is
+  in the URL (`/vault?folder=<id>`, so Back goes up a folder); a Starred pill lists starred files from every
+  folder, and starred files sort first. Deletes wait 8 s with Undo; only a folder delete asks first.
 - **Recipes:** folders, favourites, a cook mode, TheMealDB search and import, Openverse image
   suggestions, dictate-or-paste parsing (`DictateParse` → `lib/recipe-parse.ts`), and a pantry matcher
   (`PantryPanel` → `lib/pantry-match.ts`; the pantry lives in `localStorage.recipesPantry`, not in a table).

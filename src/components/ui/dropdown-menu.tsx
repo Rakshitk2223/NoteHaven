@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils"
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 
+/** What an `opensDialog` item does once its menu has closed (see DropdownMenuItem). */
+const AfterCloseContext = React.createContext<React.MutableRefObject<(() => void) | null> | null>(null)
+
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group
@@ -61,29 +64,48 @@ DropdownMenuSubContent.displayName =
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
-  <DropdownMenuPrimitive.Portal>
-    <DropdownMenuPrimitive.Content
-      ref={ref}
-      sideOffset={sideOffset}
-      className={cn(
-        "glass rounded-md z-50 min-w-[8rem] overflow-hidden p-1 text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
-        className
-      )}
-      {...props}
-    />
-  </DropdownMenuPrimitive.Portal>
-))
+>(({ className, sideOffset = 4, onCloseAutoFocus, ...props }, ref) => {
+  const afterClose = React.useRef<(() => void) | null>(null)
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <AfterCloseContext.Provider value={afterClose}>
+        <DropdownMenuPrimitive.Content
+          ref={ref}
+          sideOffset={sideOffset}
+          onCloseAutoFocus={(e) => {
+            onCloseAutoFocus?.(e)
+            const run = afterClose.current
+            afterClose.current = null
+            // After Radix has put focus back on the trigger, so the dialog returns it there on close.
+            if (run) setTimeout(run, 0)
+          }}
+          className={cn(
+            "glass rounded-md z-50 min-w-[8rem] overflow-hidden p-1 text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+            className
+          )}
+          {...props}
+        />
+      </AfterCloseContext.Provider>
+    </DropdownMenuPrimitive.Portal>
+  )
+})
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName
 
 const DropdownMenuItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & {
     inset?: boolean
+    /** The item opens a dialog: run its onClick once the menu has fully closed. Opened
+     * any sooner, the menu's focus handling (a pointer leaving the item under the new
+     * overlay) takes focus back from the dialog's field, and typing goes nowhere. */
+    opensDialog?: boolean
   }
->(({ className, inset, ...props }, ref) => (
+>(({ className, inset, opensDialog, onClick, ...props }, ref) => {
+  const afterClose = React.useContext(AfterCloseContext)
+  return (
   <DropdownMenuPrimitive.Item
     ref={ref}
+    onClick={opensDialog && afterClose ? (e) => { afterClose.current = () => onClick?.(e) } : onClick}
     className={cn(
       "relative flex cursor-default select-none items-center gap-[8px] rounded-sm px-2 py-1.5 text-sm outline-none touch:min-h-[44px] [&>svg]:mr-0 [&>svg]:shrink-0 transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       inset && "pl-8",
@@ -91,7 +113,8 @@ const DropdownMenuItem = React.forwardRef<
     )}
     {...props}
   />
-))
+  )
+})
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName
 
 const DropdownMenuCheckboxItem = React.forwardRef<
