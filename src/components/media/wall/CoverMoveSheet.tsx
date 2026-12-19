@@ -2,11 +2,11 @@
 // own storage so they load on networks that block image hosts. Behind the
 // shared backup gate; holds the app's self-update while it runs; ends cleanly
 // if the server stops it ("N left"). Undo = "Undo last bulk change".
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, ImageDown, Loader2, Square } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { keepOpenOnToast } from './keep-open';
+import { closeOnEscapeOverToasts, keepOpenOnToast } from './keep-open';
 import { Button } from '@/components/ui/button';
 import { holdReload } from '@/lib/app-update';
 import { coverMoveQueue, runCoverMove, type CoverMoveOutcome, type CoverMoveProgress, type CoverMoveRow } from '@/lib/cover-move';
@@ -37,6 +37,8 @@ export function CoverMoveSheet({ library, onClose }: { library: CoverMoveRow[]; 
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
   const firstRun = runsSoFar() === 0;
+  // Escape closes it even with a toast up (a toast is the top layer and takes Escape), never mid-run.
+  useEffect(() => (running ? undefined : closeOnEscapeOverToasts(onClose)), [running, onClose]);
 
   const start = async (limit?: number) => {
     if (running || !queue.length || !gate.check()) return;

@@ -48,6 +48,8 @@ type Plan = ProgressPlan;
 // Titles with a save queued or in flight (every mounted copy of the hook): while any is,
 // an app update waits, or a reload mid-burst would drop the taps still in the chain.
 const saving = new Set<number>();
+/** Lists whose in-flight read a save cancelled: read again once every save has settled. */
+const cancelledReads = new Set<string>();
 
 export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options) {
   const queryClient = useQueryClient();
@@ -70,10 +72,21 @@ export function useProgressMutation({ setEditingItem, setUpdatingIds }: Options)
     write: (item, base, plan, opts) => casProgressWrite(item, base, plan, opts),
     patch: (id, p) => patchCachedItem(id, p as Partial<MediaItem>),
     invalidate: (key, o) => { void queryClient.invalidateQueries({ queryKey: [key], ...(o?.refetch === false ? { refetchType: 'none' as const } : {}) }); },
-    cancel: (key) => { void queryClient.cancelQueries({ queryKey: [key], predicate: (q) => q.state.data !== undefined }); },
+    cancel: (key) => {
+      // A read already in flight (the refresh after an add or a link landing) is cancelled so it can't
+      // overwrite the tap, and remembered: the settle patch marks the list fresh, so without a second
+      // read the new title's link and cover never arrived (not even after a reload, from the saved copy).
+      if (queryClient.getQueryCache().find({ queryKey: [key] })?.state.fetchStatus === 'fetching') cancelledReads.add(key);
+      void queryClient.cancelQueries({ queryKey: [key], predicate: (q) => q.state.data !== undefined });
+    },
     setBusy: (id, busy) => {
       if (busy) saving.add(id); else saving.delete(id);
       holdReload('media-progress', saving.size > 0);
+      if (!busy && saving.size === 0 && cancelledReads.size > 0) {
+        const keys = [...cancelledReads];
+        cancelledReads.clear();
+        for (const k of keys) void queryClient.invalidateQueries({ queryKey: [k] });
+      }
       setUpdatingIds((prev) => { const n = new Set(prev); if (busy) n.add(id); else n.delete(id); return n; });
     },
     isOffline: () => typeof navigator !== 'undefined' && navigator.onLine === false,

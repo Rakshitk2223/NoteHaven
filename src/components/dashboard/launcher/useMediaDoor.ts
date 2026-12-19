@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { StripEntry } from '@/lib/media-wall';
-import { nextUp } from '@/components/media/next-up';
+import { newThisWeek, nextUp } from '@/components/media/next-up';
 import { readSuspectIds } from '@/lib/link-keep';
 import type { ProgressChange } from '@/lib/media-progress';
 import { behindCount, boundsFor, latestOf } from '@/components/media/progress-view';
@@ -36,7 +36,9 @@ async function fetchDoorItems(): Promise<MediaItem[]> {
       .in('status', ['Reading', 'Watching', 'Completed'])
       .gte('latest_changed_at', since)
       .order('latest_changed_at', { ascending: false })
-      .limit(40),
+      // Every title that grew this week, so "N new this week" is the wall's number, not a cap.
+      // shortcut: stops counting at 300; a count query if a week's growth ever passes ~250.
+      .limit(300),
     supabase.from('media_tracker').select(COLS).eq('user_id', uid)
       .order('last_activity_at', { ascending: false, nullsFirst: false })
       .limit(12),
@@ -74,7 +76,7 @@ export function useMediaDoor() {
   const next = useMemo(() => nextUp(query.data ?? [], readSuspectIds()), [query.data]);
   const hero: StripEntry<MediaItem> | null = next.hero;
   const rest = useMemo(() => next.strip.filter((e) => e !== next.hero).slice(0, DOOR_MAX - 1), [next]);
-  const newCount = next.strip.filter((e) => e.reason !== 'recent').length;
+  const newCount = useMemo(() => newThisWeek(query.data ?? [], readSuspectIds()), [query.data]);
 
   const patch = useCallback((id: number, p: Partial<MediaItem>) => {
     queryClient.setQueryData<MediaItem[]>(KEY, (old) => old?.map((i) => (i.id === id ? { ...i, ...p } : i)));

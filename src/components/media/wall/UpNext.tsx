@@ -75,7 +75,7 @@ export function UpNextRail({ entries, withNew, loading, ...rest }: UpNextProps &
     <aside aria-labelledby="up-next-rail" className="sticky top-8 hidden max-h-[calc(100dvh-4rem)] flex-col gap-4 overflow-y-auto border-l border-border pl-6 lg:flex">
       <div className="flex items-baseline gap-2">
         <h2 id="up-next-rail" className="text-h2 text-foreground">Up next</h2>
-        {!loading && head && <span className="text-caption text-muted-foreground">{withNew > 0 ? `${withNew} with something new` : entries.length}</span>}
+        {!loading && head && <span className="text-caption text-muted-foreground">{withNew > 0 ? `${withNew.toLocaleString()} new this week` : entries.length}</span>}
       </div>
       {loading ? (
         <div aria-hidden="true" className="loading-shimmer h-[200px] rounded-md" />
@@ -141,7 +141,7 @@ export function UpNextTray({ entries, withNew, onHeight, ...rest }: UpNextProps 
         <span aria-hidden="true" className="mx-auto h-1 w-9 shrink-0 rounded-full bg-border-strong" />
         <div className="flex items-center gap-2">
           <h2 id="up-next-tray" className="text-base font-bold text-foreground">Up next</h2>
-          {withNew > 0 && <span className="truncate text-caption text-muted-foreground">{withNew} with something new</span>}
+          {withNew > 0 && <span className="truncate text-caption text-muted-foreground">{withNew.toLocaleString()} new this week</span>}
           <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
             className="ml-auto flex h-[44px] shrink-0 items-center gap-1 rounded-sm px-2 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {open ? <><ChevronDown className="h-4 w-4" aria-hidden="true" /> Close</> : <><ChevronUp className="h-4 w-4" aria-hidden="true" /> See all</>}

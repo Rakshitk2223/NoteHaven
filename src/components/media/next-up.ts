@@ -5,11 +5,11 @@
 // something he follows, or a finished show that came back), newest first; when
 // nothing grew, the title he touched last that he's still following and can step.
 // A link the wall judged probably wrong is never next up.
-import { recentStrip, RECENT_STRIP_MAX, statusMatches, type StripEntry } from '@/lib/media-wall';
+import { recentStrip, RECENT_STRIP_MAX, statusMatches, wallSignal, type StripEntry } from '@/lib/media-wall';
 import type { ProgressPosition } from '@/lib/media-progress';
 import { behindCount } from './progress-view';
 import { progressFieldOf, type MediaItem } from './types';
-import { cardLine, heroActions } from './wall/wall-view';
+import { heroActions } from './wall/wall-view';
 
 export interface NextUp<T extends MediaItem> {
   /** The title to lead with, or null when nothing is real. */
@@ -27,6 +27,16 @@ export function nextUp<T extends MediaItem>(items: readonly T[], suspects: Reado
   return { hero, strip };
 }
 
+/**
+ * "N new this week": every title that grew in the last 7 days and that he follows (or had
+ * finished), minus probably-wrong links. The one count the tray, the rail and the Dashboard
+ * door all show; never a list's cap (pure).
+ */
+export function newThisWeek(items: readonly MediaItem[], suspects: ReadonlySet<number> = new Set()): number {
+  const ctx = { behindOf: (i: MediaItem) => behindCount(i, null) };
+  return items.filter((i) => !suspects.has(i.id) && wallSignal(i, ctx) != null).length;
+}
+
 /** How many titles Up next lists ("See all"). */
 export const UP_NEXT_MAX = 20;
 
@@ -41,7 +51,7 @@ export function upNextAction(item: MediaItem): UpNextAction | null {
 
 export interface UpNextList<T extends MediaItem> {
   entries: StripEntry<T>[];
-  /** Every title with something new (the tray's "6 with something new"), not only the listed ones. */
+  /** "N new this week" (newThisWeek over his whole list, the hero included, as the door counts). */
   withNew: number;
 }
 
@@ -55,6 +65,5 @@ export function upNext<T extends MediaItem>(items: readonly T[], suspects: Reado
   const pool = items.filter((i) => i.id !== skip && !suspects.has(i.id) && (following(i) || i.status === 'Completed'));
   const strip = recentStrip(pool, { behindOf: (i) => behindCount(i as MediaItem, null) }, pool.length);
   const all = strip.filter((x) => (x.reason !== 'recent' || following(x.item)) && upNextAction(x.item));
-  // The count is every title with something new, not only the ones the list has room for.
-  return { entries: all.slice(0, max), withNew: all.filter((x) => cardLine(x.item).extra != null).length };
+  return { entries: all.slice(0, max), withNew: newThisWeek(items, suspects) };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextUp, upNext, upNextAction } from '../next-up';
+import { newThisWeek, nextUp, upNext, upNextAction } from '../next-up';
 import type { MediaItem } from '../types';
 
 const NOW = Date.now();
@@ -72,7 +72,19 @@ describe('upNext (pick A: the tray and the rail)', () => {
     expect(upNext(items).entries.map((e) => [e.item.id, e.reason])).toEqual([[4, 'returned']]);
   });
 
-  it('"N with something new" counts every such title, past the list cap', () => {
+  it('"N new this week" is one count: the hero and suspects as the door counts, a title read up to date not at all', () => {
+    const items = [
+      comic(1, { last_known_latest_chapter: 12, latest_changed_at: ago(2) }),
+      comic(2, { last_known_latest_chapter: 12, latest_changed_at: ago(3) }),
+      comic(3, { current_chapter: 12, last_known_latest_chapter: 12, latest_changed_at: ago(4) }),
+      comic(4, { last_known_latest_chapter: 12, latest_changed_at: ago(24 * 9) }),
+      comic(5, { last_known_latest_chapter: 12, latest_changed_at: ago(5) }),
+    ];
+    expect(newThisWeek(items, new Set([5]))).toBe(2);
+    expect(upNext(items, new Set([5]), 1).withNew).toBe(2);
+  });
+
+  it('"N new this week" counts every such title, past the list cap', () => {
     const items = Array.from({ length: 30 }, (_, k) => comic(k + 1, { last_known_latest_chapter: 12, latest_changed_at: ago(k + 1) }));
     const r = upNext(items, new Set(), null, 20);
     expect(r.entries).toHaveLength(20);

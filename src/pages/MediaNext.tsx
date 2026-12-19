@@ -135,6 +135,7 @@ export default function MediaNext() {
   // The menu or Library tools is open: load what their rows count (link queue, undo, wrong covers).
   const menuOpen = menuAt !== null || toolsOpen;
   const [confirmUndo, setConfirmUndo] = useState(false);
+  const [confirmLink, setConfirmLink] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
@@ -661,10 +662,29 @@ export default function MediaNext() {
       <UpNextRail entries={upNextList?.entries ?? []} withNew={upNextList?.withNew ?? 0} loading={!upNextList && status === 'loading'}
         onStep={onStep} onSet={onSet} onOpen={onOpen} />
       </div>
+      {/* A sheet open on a phone or iPad: toasts go to the top, so an Undo toast never sits on the
+          sheet's −, Catch up or Set place (a tap there landed on the toast and was lost). */}
+      <style>{`@media (max-width: 1023px) { body:has([role="dialog"][data-state="open"]) [data-toast-viewport] { top: 0; bottom: auto; padding-top: calc(1rem + env(safe-area-inset-top)); padding-bottom: 1rem; } }`}</style>
       {/* The wall's last row is never under the tray. */}
       <div aria-hidden="true" className="lg:hidden" style={{ height: trayH }} />
       {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
 
+      {/* A run searches the sources once per title, so it starts only on a second, named tap (like every heavy tool). */}
+      <AlertDialog open={confirmLink} onOpenChange={setConfirmLink}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Link {unlinked.toLocaleString()} unlinked title{unlinked === 1 ? '' : 's'}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Each one is looked up in the background, one every few seconds (about {Math.max(1, Math.ceil((unlinked * 2.5) / 60))} min).
+              It only suggests matches: nothing on your list changes until you approve them. You can pause it any time.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmLink(false); startLinking(); }}>Start linking</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={confirmUndo && !!prompt} onOpenChange={setConfirmUndo}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -722,7 +742,7 @@ export default function MediaNext() {
         queue={linkRun.queue.length} autoMatched={linkRun.autoMatched.length}
         suspects={linkCheck.ready && !linkCheck.failed ? linkCheck.suspects.size : null} wrongCovers={wrongCount.data ?? null}
         undo={undoLabel ? { label: `${undoLabel}…` } : null}
-        onStartLinking={startLinking} onPauseLinking={() => linkRun.pause()} onQueue={() => setQueueOpen(true)} onAutoMatched={() => setAutoOpen(true)}
+        onStartLinking={() => setConfirmLink(true)} onPauseLinking={() => linkRun.pause()} onQueue={() => setQueueOpen(true)} onAutoMatched={() => setAutoOpen(true)}
         onCheckLinks={() => setCheckOpen(true)} onWrongCovers={() => setWrongOpen(true)} onMoveCovers={() => setCoversOpen(true)}
         onRestoreCovers={() => setRestoreOpen(true)} onCategoryMoves={() => setMoveOpen(true)} onStats={() => setStatsOpen(true)}
         onUndo={() => setConfirmUndo(true)} />
