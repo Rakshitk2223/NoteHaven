@@ -160,7 +160,8 @@ export async function suggestImage(query: string, timeoutMs = 6000): Promise<str
     const json = await res.json();
     const results: Array<{ url?: string; thumbnail?: string }> = json?.results ?? [];
     const hit = results.find((r) => r.url || r.thumbnail);
-    return hit?.url || hit?.thumbnail || null;
+    // The thumbnail first: the original was a 5000 px photo hot-linked into a 320 px card.
+    return hit?.thumbnail || hit?.url || null;
   } catch {
     return null;
   }

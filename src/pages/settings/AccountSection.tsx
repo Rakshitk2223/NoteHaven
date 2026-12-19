@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { User, Mail, CalendarDays, Camera, Trash2, Loader2 } from 'lucide-react';
+import { User, Mail, CalendarDays, Camera, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/integrations/supabase/client';
-import { cn } from '@/lib/utils';
 import { SettingsSection, SettingRow } from '@/components/settings/primitives';
 import { useProfile, initialsFor } from './useProfile';
 
@@ -147,34 +146,23 @@ export function AccountSection() {
           ))}
         </div>
 
-        <SettingRow label="Display name" description="Shown on your profile and in future shared features." htmlFor="account-name" stacked>
+        <SettingRow label="Display name" description="Shown on your profile." htmlFor="account-name" stacked>
           <div className="flex gap-2">
             <Input id="account-name" value={name} placeholder="Your name" onChange={(e) => setName(e.target.value)} />
-            <Button onClick={saveName} disabled={savingName || name.trim() === profile.displayName}>Save</Button>
+            <Button variant="outline" onClick={saveName} disabled={savingName || name.trim() === profile.displayName}>Save</Button>
           </div>
         </SettingRow>
 
         <SettingRow label="Email address" description="Changing this sends a confirmation link to the new address." htmlFor="account-email" stacked>
           <div className="flex gap-2">
             <Input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Button onClick={saveEmail} disabled={savingEmail || !email.trim() || email.trim() === profile.email}>
+            <Button variant="outline" onClick={saveEmail} disabled={savingEmail || !email.trim() || email.trim() === profile.email}>
               {savingEmail ? 'Sending…' : 'Update'}
             </Button>
           </div>
         </SettingRow>
       </SettingsSection>
 
-      {/* Danger zone */}
-      <section className={cn('rounded-2xl border border-destructive/40 bg-destructive/5 p-5 sm:p-6')}>
-        <h2 className="text-base font-semibold text-destructive mb-1">Danger zone</h2>
-        <p className="text-sm text-muted-foreground mb-4">Permanently delete your account. (To sign out, use <span className="font-medium text-foreground">Logout</span> in the sidebar.)</p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled className="border-destructive/40 text-destructive opacity-70" title="Account deletion isn't available yet — requires a server action.">
-            <Trash2 className="h-4 w-4 mr-2" /> Delete account
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground mt-2">Account deletion will arrive with the secure server-side actions update.</p>
-      </section>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ChefHat, Plus, Pencil, Trash2, Star, Clock, Users, Download, Search, Wand2,
-  ExternalLink, Folder, FolderCog, Soup, X, Check, Utensils, Mic,
+  ChefHat, Plus, Pencil, Trash2, Star, Clock, Users, Download, Search, ImageIcon,
+  ExternalLink, Folder, FolderCog, Soup, Check, Utensils, Mic,
 } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
@@ -64,7 +64,7 @@ function IngredientList({ items, checked, onToggle }: { items: string[]; checked
             onClick={() => onToggle(i)}
             className="flex min-h-[44px] w-full items-center gap-3 rounded-sm px-2 text-left text-sm transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className={cn('grid h-[20px] w-[20px] shrink-0 place-items-center rounded-sm border', checked.has(i) ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong')}>
+            <span className={cn('grid h-[20px] w-[20px] shrink-0 place-items-center rounded-[4px] border', checked.has(i) ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong')}>
               {checked.has(i) && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}
             </span>
             <span className={cn(checked.has(i) && 'text-muted-foreground line-through')}>{ing}</span>
@@ -247,7 +247,8 @@ const Recipes = () => {
       }
       setDialogOpen(false);
     } catch (err) {
-      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
+      console.error('Recipe save failed:', err);
+      toast({ title: "Couldn't save", description: 'Check your connection and try again.', variant: 'destructive' });
     } finally { setSaving(false); }
   };
 
@@ -341,13 +342,13 @@ const Recipes = () => {
       subtitle={recipes.length > 0 ? `${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}` : undefined}
       hideSearch
       // An empty cookbook's empty state carries Import and Add; the header stays clear.
-      actions={cookbookEmpty ? undefined : (
+      actions={cookbookEmpty || isError ? undefined : (
         <>
           <Button variant="outline" onClick={openImport}><Download className="h-4 w-4" aria-hidden />Import</Button>
           <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add recipe</Button>
         </>
       )}
-      mobileActions={cookbookEmpty ? undefined : (
+      mobileActions={cookbookEmpty || isError ? undefined : (
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" onClick={openImport} aria-label="Import a recipe"><Download className="h-5 w-5" aria-hidden /></Button>
           <Button size="icon" onClick={openAdd} aria-label="Add recipe"><Plus className="h-5 w-5" aria-hidden /></Button>
@@ -387,9 +388,8 @@ const Recipes = () => {
                     </SelectContent>
                   </Select>
                 )}
-                <Button variant="outline" className="flex-1 sm:flex-none" aria-pressed={pantryOpen} onClick={() => setPantryOpen((o) => !o)}>
-                  <Utensils className={cn('h-4 w-4', pantryOpen && 'text-primary')} aria-hidden />What can I make?
-                </Button>
+                {/* A toggle, so it looks like one: a pill with the pressed style, not an outline action. */}
+                <Pill active={pantryOpen} onClick={() => setPantryOpen((o) => !o)} icon={Utensils}>What can I make?</Pill>
               </>
             )}
           />
@@ -456,7 +456,7 @@ const Recipes = () => {
                     {[total > 0 ? fmtTime(total) : null, diff.label, r.cuisine || r.category].filter(Boolean).join(' · ')}
                   </p>
                   {match && match.total > 0 && (
-                    <p className={cn('truncate text-caption', match.have === match.total ? 'text-success' : 'text-muted-foreground')}>
+                    <p className={cn('line-clamp-2 text-caption', match.have === match.total ? 'text-success' : 'text-muted-foreground')}>
                       You have {match.have} of {match.total}
                       {match.missing.length > 0 && ` · need ${match.missing.slice(0, 2).join(', ')}${match.missing.length > 2 ? ` +${match.missing.length - 2}` : ''}`}
                     </p>
@@ -529,7 +529,8 @@ const Recipes = () => {
                   </a>
                 )}
 
-                <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+                {/* Pinned to the sheet's bottom: Cook mode sat below the fold of a long recipe. */}
+                <div className="sticky -bottom-4 -mx-4 flex flex-wrap gap-2 border-t border-border bg-background px-4 py-4 sm:-bottom-6 sm:-mx-6 sm:px-6">
                   {detailSteps.length > 0 && (
                     <Button onClick={() => setCookMode(true)}><Utensils className="h-4 w-4" aria-hidden />Cook mode</Button>
                   )}
@@ -636,13 +637,13 @@ const Recipes = () => {
                 <div className="grid h-full w-full place-items-center text-muted-foreground"><Soup className="h-8 w-8" aria-hidden /></div>
               )}
               <Button type="button" size="sm" variant="outline" className="absolute bottom-2 right-2 bg-background/70 backdrop-blur" onClick={autoImage} disabled={fetchingImg}>
-                <Wand2 className="h-4 w-4" aria-hidden />{fetchingImg ? 'Finding…' : 'Find a photo'}
+                <ImageIcon className="h-4 w-4" aria-hidden />{fetchingImg ? 'Finding…' : 'Find a photo'}
               </Button>
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="rc-title">Title</Label>
-              <Input id="rc-title" autoFocus placeholder="Lemon garlic pasta" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
+              <Input id="rc-title" autoFocus={!editing} placeholder="Lemon garlic pasta" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -715,8 +716,8 @@ const Recipes = () => {
                   <Folder className="h-4 w-4 text-muted-foreground" aria-hidden />
                   <span className="flex-1 truncate text-sm">{f.name}</span>
                   <span className="text-caption tabular-nums text-muted-foreground">{folderCount(f.id)}</span>
-                  <Button type="button" size="icon-sm" variant="ghost" onClick={() => askRemoveFolder(f.id)} aria-label={`Delete folder ${f.name}`}>
-                    <X className="h-4 w-4" aria-hidden />
+                  <Button type="button" size="icon-sm" variant="ghost" onClick={() => askRemoveFolder(f.id)} aria-label={`Delete folder ${f.name}`} className="text-muted-foreground hover:text-destructive">
+                    <Trash2 className="h-4 w-4" aria-hidden />
                   </Button>
                 </li>
               ))}

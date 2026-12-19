@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import {
   Gift, Plus, Trash2, Check, RotateCcw, ExternalLink, Pencil, Tag, Archive, ArchiveRestore,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, SetupNeeded, ListRows, ListRow, RowMenu, type MenuAction,
 } from '@/components/ListPage';
@@ -177,7 +179,8 @@ const Wishlist = () => {
       }
       setDialogOpen(false);
     } catch (err) {
-      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
+      console.error('Wishlist save failed:', err);
+      failed('save');
     } finally {
       setSaving(false);
     }
@@ -204,14 +207,24 @@ const Wishlist = () => {
     }
   };
 
-  const setStatus = async (item: WishlistItem, next: WishlistStatus) => {
+  const STATUS_DONE: Record<WishlistStatus, string> = { active: 'Back on your list', purchased: 'Marked bought', archived: 'Archived' };
+  // Under a filter the row leaves the list, so the result gets a toast with Undo (UI-RULES §9).
+  const setStatus = async (item: WishlistItem, next: WishlistStatus, undoable = true) => {
+    const prev = item.status as WishlistStatus;
     try {
       await optimistic<WishlistItem>(qc, WISHLIST_KEY,
         (rows) => rows.map((i) => (i.id === item.id ? { ...i, status: next } : i)),
         () => updateWishlistItem(item.id, { status: next }));
     } catch {
       failed('update the item');
+      return;
     }
+    if (!undoable) return;
+    toast({
+      title: STATUS_DONE[next],
+      description: item.name,
+      action: <ToastAction altText="Undo" onClick={() => void setStatus({ ...item, status: next }, prev, false)}>Undo</ToastAction>,
+    });
   };
 
   const deleteItem = useDeleteWithUndo<WishlistItem>(WISHLIST_KEY, { remove: (i) => deleteWishlistItem(i.id), restore: restoreWishlistItem, deleted: 'Item deleted' });
@@ -246,11 +259,10 @@ const Wishlist = () => {
       title="Wishlist"
       icon={Gift}
       maxWidth="5xl"
-      subtitle={items.length > 0 ? `${counts.active} to buy · ${counts.deals} at target` : undefined}
       hideSearch
       // An empty wishlist's empty state carries the one Add.
-      actions={listEmpty || missingTable ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add item</Button>}
-      mobileActions={listEmpty || missingTable ? undefined : (
+      actions={listEmpty || missingTable || isError ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add item</Button>}
+      mobileActions={listEmpty || missingTable || isError ? undefined : (
         <Button size="icon" onClick={openAdd} aria-label="Add item"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
@@ -259,9 +271,9 @@ const Wishlist = () => {
           <div className="grid grid-cols-2 gap-3">
             <StatTile label="To buy" value={money(stats.totalCost)} hint={`${counts.active} ${counts.active === 1 ? 'item' : 'items'} at today's prices`} />
             <StatTile
-              label="Saved by waiting"
+              label="Over target"
               value={money(stats.totalSavings)}
-              hint={counts.deals > 0 ? `${counts.deals} at target now` : 'If you buy at your targets'}
+              hint={counts.deals > 0 ? `${counts.deals} at target now` : 'What waiting for your targets saves'}
             />
           </div>
         )}
@@ -330,18 +342,15 @@ const Wishlist = () => {
                   )}
                   actions={(
                     <>
-                      {/* The quick action: a labelled button from md, an icon on a phone. */}
+                      {/* The quick action, always labelled: a bare tag icon read as "tag this item". */}
                       {item.status === 'active' ? (
-                        <>
-                          <Button variant="ghost" size="sm" className="hidden w-[96px] shrink-0 md:inline-flex" onClick={() => openPriceDialog(item)} aria-label={`Log a price for ${item.name}`}>
-                            <Tag className="h-4 w-4" aria-hidden />Log price
-                          </Button>
-                          <Button variant="ghost" size="icon-sm" className="shrink-0 md:hidden" onClick={() => openPriceDialog(item)} aria-label={`Log a price for ${item.name}`}>
-                            <Tag className="h-4 w-4" aria-hidden />
-                          </Button>
-                        </>
+                        <Button variant="ghost" size="sm" className="w-[64px] shrink-0 px-2 md:w-[96px]" onClick={() => openPriceDialog(item)} aria-label={`Log a price for ${item.name}`}>
+                          <Tag className="hidden h-4 w-4 md:block" aria-hidden />
+                          <span className="md:hidden">Price</span>
+                          <span className="hidden md:inline">Log price</span>
+                        </Button>
                       ) : (
-                        <span className="w-[40px] shrink-0 md:w-[96px] touch:w-[44px] md:touch:w-[96px]" aria-hidden />
+                        <span className="w-[64px] shrink-0 md:w-[96px]" aria-hidden />
                       )}
                       <RowMenu name={item.name} actions={menuFor(item)} />
                     </>
@@ -363,7 +372,7 @@ const Wishlist = () => {
 
             <div className="space-y-2">
               <Label htmlFor="wl-name">Name</Label>
-              <Input id="wl-name" autoFocus placeholder="Sony WH-1000XM5" value={form.name}
+              <Input id="wl-name" autoFocus={!editing} placeholder="Sony WH-1000XM5" value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
             </div>
 
@@ -414,9 +423,24 @@ const Wishlist = () => {
             </DialogHeader>
             <div className="space-y-2">
               <Label htmlFor="wl-new-price">Price today ({sym})</Label>
+              {/* Selected on focus: on a phone the old price took five backspaces. */}
               <Input id="wl-new-price" autoFocus inputMode="decimal" placeholder="21499" className="tabular-nums" value={priceInput}
+                onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => setPriceInput(e.target.value)} />
             </div>
+            {priceFor && priceHistory(priceFor).length > 0 && (
+              <div>
+                <p className="text-label text-muted-foreground">Last checks</p>
+                <ul className="mt-2 divide-y divide-border text-sm">
+                  {priceHistory(priceFor).slice(-5).reverse().map((p) => (
+                    <li key={p.at} className="flex justify-between gap-4 py-2">
+                      <span className="text-muted-foreground">{format(new Date(p.at), 'd MMM yyyy')}</span>
+                      <span className="tabular-nums text-foreground">{money(p.price)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setPriceFor(null)}>Cancel</Button>
               <Button type="submit" disabled={priceSaving || parsePrice(priceInput) == null}>

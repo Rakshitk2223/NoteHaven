@@ -435,7 +435,7 @@ const Tasks = () => {
           <>
             <section aria-label="To do" className="overflow-hidden rounded-md border border-border bg-card">
               {groups.length === 0 ? (
-                <p className="px-4 py-6 text-sm text-muted-foreground md:px-6">All done. Nice.</p>
+                <p className="px-4 py-6 text-sm text-muted-foreground md:px-6">Nothing to do.</p>
               ) : groups.map((g) => (
                 <div key={g.key}>
                   <h2 className={cn('flex items-baseline gap-2 bg-secondary/40 px-4 py-2 text-caption md:px-6',

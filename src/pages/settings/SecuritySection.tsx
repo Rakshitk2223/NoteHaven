@@ -48,13 +48,13 @@ export function SecuritySection() {
   return (
     <SettingsSection title="Security" description="Update your password." icon={Lock}>
       <SettingRow label="Current password" htmlFor="pwCurrent" stacked>
-        <Input id="pwCurrent" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="••••••••" />
+        <Input id="pwCurrent" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
       </SettingRow>
       <SettingRow label="New password" htmlFor="pw1" stacked>
-        <Input id="pw1" type="password" autoComplete="new-password" value={pw1} onChange={(e) => setPw1(e.target.value)} placeholder="••••••••" />
+        <Input id="pw1" type="password" autoComplete="new-password" value={pw1} onChange={(e) => setPw1(e.target.value)} />
       </SettingRow>
       <SettingRow label="Confirm new password" htmlFor="pw2" stacked>
-        <Input id="pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="••••••••" />
+        <Input id="pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
       </SettingRow>
       <div className="pt-3">
         <Button onClick={updatePassword} disabled={saving}>{saving ? 'Updating…' : 'Update password'}</Button>

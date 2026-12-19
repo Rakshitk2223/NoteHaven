@@ -38,13 +38,12 @@ import {
 import { MediaDoor } from '@/components/dashboard/launcher/MediaDoor';
 import { JumpBar, NotesDoor, PinnedCommands, QuietLinks, type QuietLink } from '@/components/dashboard/launcher/LauncherPanels';
 import { useVaultCount } from '@/components/dashboard/launcher/useLauncherData';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { MasonryItem } from '@/components/dashboard/MasonryItem';
 import { packTwoColumns } from '@/lib/dashboard-pack';
 // The same "untitled" rule as the Notes list.
 import { isPlaceholderTitle } from '@/lib/notes-view';
 import { cn } from '@/lib/utils';
-import { quoted } from '@/components/confirm-copy';
+import { LoadError } from '@/components/ListPage';
 
 interface Task {
   id: number;
@@ -184,10 +183,8 @@ const Dashboard = () => {
       return false;
     }
   });
-  const [deleteConfirm, setDeleteConfirm] = useState<{
-    open: boolean;
-    id: number | null;
-  }>({ open: false, id: null });
+  // Every Launcher read failed: an inline panel with Retry, not a toast over a blank page.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [tasks, setTasks] = useState<Task[]>([]);
   // Incomplete tasks with a due date (overdue → +60 days), ordered by due date. The
@@ -285,21 +282,14 @@ const Dashboard = () => {
       const failures = [
         tasksResult, notesResult, countdownResult, birthdaysResult, dueTasksResult
       ].filter((r) => r.status === 'rejected');
-      if (failures.length === 5) {
-        throw failures[0].status === 'rejected' ? failures[0].reason : new Error('Load failed');
-      }
+      setLoadFailed(failures.length === 5);
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
-      toast({
-        title: 'Error',
-        description:
-          error instanceof Error ? error.message : 'Failed to load dashboard data',
-        variant: 'destructive'
-      });
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
     fetchDashboardData();
@@ -697,11 +687,7 @@ const Dashboard = () => {
       setStats((prev) => ({ ...prev, completedTasks: prev.completedTasks + 1 }));
     } catch (error) {
       restoreTask(taskToComplete, dueToComplete);
-      toast({
-        title: 'Error',
-        description: 'Failed to complete task',
-        variant: 'destructive'
-      });
+      toast({ title: 'Couldn’t complete the task', description: 'It’s back in the list. Try again.', variant: 'destructive' });
     } finally {
       completingTasksRef.current.delete(taskId);
     }
@@ -721,11 +707,7 @@ const Dashboard = () => {
       .single();
 
     if (error || !data) {
-      toast({
-        title: 'Error',
-        description: 'Failed to add countdown',
-        variant: 'destructive'
-      });
+      toast({ title: 'Couldn’t add the countdown', description: 'Check your connection and try again.', variant: 'destructive' });
       return;
     }
 
@@ -739,39 +721,45 @@ const Dashboard = () => {
     ]);
   };
 
+  // Delete at once with Undo (UI-RULES §6): Undo writes the same countdown back.
   const handleDeleteCountdown = async (id: number) => {
     const { data: { session } } = await supabase.auth.getSession();
     const userId = session?.user?.id;
-    if (!userId) return;
-
     const removed = countdowns.find((c) => c.id === id);
+    if (!userId || !removed) return;
 
-    const { error } = await supabase
-      .from('countdowns')
-      .delete()
-      .eq('id', id)
-      .eq('user_id', userId);
+    const dropEvent = (name: string) => setCalendarEvents((prev) =>
+      prev.filter((e) => !(e.type === 'countdown' && e.label === name)));
+    const putBack = (c: Countdown) => {
+      setCountdowns((prev) => [...prev.filter((x) => x.id !== c.id), c].sort((a, b) => a.event_date.localeCompare(b.event_date)));
+      setCalendarEvents((prev) => [...prev, { date: c.event_date.slice(0, 10), type: 'countdown', label: c.event_name }]);
+    };
 
-    if (!error) {
-      setCountdowns((prev) => prev.filter((c) => c.id !== id));
-      if (removed) {
-        setCalendarEvents((prev) =>
-          prev.filter(
-            (e) => !(e.type === 'countdown' && e.label === removed.event_name)
-          )
-        );
-      }
-      toast({
-        title: 'Deleted',
-        description: 'Countdown deleted successfully'
-      });
-    } else {
-      toast({
-        title: 'Error',
-        description: 'Failed to delete countdown',
-        variant: 'destructive'
-      });
+    setCountdowns((prev) => prev.filter((c) => c.id !== id));
+    dropEvent(removed.event_name);
+    const { error } = await supabase.from('countdowns').delete().eq('id', id).eq('user_id', userId);
+    if (error) {
+      putBack(removed);
+      toast({ title: 'Couldn’t delete the countdown', description: 'It’s back. Try again.', variant: 'destructive' });
+      return;
     }
+    const undo = async () => {
+      const { data, error: insertError } = await supabase
+        .from('countdowns')
+        .insert([{ user_id: userId, event_name: removed.event_name, event_date: removed.event_date }])
+        .select()
+        .single();
+      if (insertError || !data) {
+        toast({ title: 'Couldn’t restore it', description: 'Add the countdown again from More.', variant: 'destructive' });
+        return;
+      }
+      putBack(data as Countdown);
+    };
+    toast({
+      title: 'Countdown deleted',
+      description: removed.event_name,
+      action: <ToastAction altText="Undo delete" onClick={() => void undo()}>Undo</ToastAction>,
+    });
   };
 
   const handleWidgetsChange = async (newWidgets: DashboardWidget[]) => {
@@ -915,7 +903,7 @@ const Dashboard = () => {
             onAdd={handleAddCountdown}
             // Route through the confirm dialog below — the trash icon used to
             // delete on a single click while this dialog sat unreachable.
-            onDelete={(id) => setDeleteConfirm({ open: true, id })}
+            onDelete={(id) => void handleDeleteCountdown(id)}
           />
         );
 
@@ -1101,6 +1089,7 @@ const Dashboard = () => {
     <PageShell
       documentTitle="Dashboard" title="Dashboard" icon={LayoutDashboard} actions={optionsMenu} mobileActions={optionsMenu} hideSearch>
       <div className="space-y-4 lg:space-y-6">
+        {loadFailed && <LoadError what="your dashboard" onRetry={() => void fetchDashboardData()} />}
         <JumpBar />
         <MediaDoor />
         {/* minmax(0,…) tracks: a long command must truncate, never widen the page. */}
@@ -1183,15 +1172,6 @@ const Dashboard = () => {
         onReset={handleResetLayout}
       />
 
-      <ConfirmDialog
-        open={deleteConfirm.open}
-        onOpenChange={(open) => setDeleteConfirm({ open, id: null })}
-        onConfirm={() => {
-          if (deleteConfirm.id) handleDeleteCountdown(deleteConfirm.id);
-        }}
-        title="Delete Countdown"
-        description={`Delete the countdown ${quoted(countdowns.find((c) => c.id === deleteConfirm.id)?.event_name, 'this countdown')}? This action cannot be undone.`}
-      />
     </PageShell>
   );
 };

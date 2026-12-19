@@ -152,7 +152,8 @@ const Birthdays = () => {
       }
       setShowModal(false);
     } catch (err) {
-      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
+      console.error('Birthday save failed:', err);
+      toast({ title: "Couldn't save", description: 'Check your connection and try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -270,8 +271,8 @@ const Birthdays = () => {
       subtitle={birthdays.length > 0 ? `${birthdays.length} ${birthdays.length === 1 ? 'person' : 'people'}` : undefined}
       hideSearch
       // With nobody saved, the empty state carries the one Add.
-      actions={listEmpty ? undefined : <Button onClick={openAddModal}><Plus className="h-4 w-4" aria-hidden />Add birthday</Button>}
-      mobileActions={listEmpty ? undefined : (
+      actions={listEmpty || isError ? undefined : <Button onClick={openAddModal}><Plus className="h-4 w-4" aria-hidden />Add birthday</Button>}
+      mobileActions={listEmpty || isError ? undefined : (
         <Button size="icon" onClick={openAddModal} aria-label="Add birthday"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
@@ -352,7 +353,7 @@ const Birthdays = () => {
             </DialogHeader>
             <div className="space-y-2">
               <Label htmlFor="bd-name">Name</Label>
-              <Input id="bd-name" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Their name" />
+              <Input id="bd-name" autoFocus={editingId === null} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Their name" />
             </div>
             <fieldset className="space-y-2">
               <legend className="text-label">Birthday</legend>

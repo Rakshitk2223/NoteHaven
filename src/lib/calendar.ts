@@ -10,16 +10,16 @@ export const EVENT_DOT_CLASS: Record<CalendarEventType, string> = {
   birthday: 'bg-success',
   subscription: 'bg-destructive', // money going out (UI-RULES §3)
   countdown: 'bg-warning',        // a date coming up
-  media: 'bg-muted-foreground',
+  media: 'bg-accent-2',            // data colour: tells releases from notes on the phone's dot-only month
   note: 'bg-muted-foreground',
 };
 
 export const EVENT_LABELS: Record<CalendarEventType, string> = {
   task: 'Tasks',
   birthday: 'Birthdays',
-  subscription: 'Subscriptions',
+  subscription: 'Renewals',
   countdown: 'Countdowns',
-  media: 'Media Releases',
+  media: 'Media releases',
   note: 'Notes',
 };
 

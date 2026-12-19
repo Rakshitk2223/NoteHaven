@@ -33,7 +33,7 @@ export function StatsWidget({ data, isLoading }: StatsWidgetProps) {
   const completionRate = data.tasks > 0 ? Math.round((data.completedTasks / data.tasks) * 100) : 0;
 
   const statItems = [
-    { title: 'Prompts', value: data.prompts, description: 'In Library', icon: Library, link: '/library' },
+    { title: 'Saved text', value: data.prompts, description: 'In Library', icon: Library, link: '/library' },
     { title: 'Media', value: data.media, description: 'Titles you track', icon: Play, link: '/media' },
     { title: 'Open tasks', value: data.tasks - data.completedTasks, description: `${completionRate}% done`, icon: Check, link: '/tasks' },
     { title: 'Notes', value: data.notes, description: 'In Notes', icon: FileText, link: '/notes' },

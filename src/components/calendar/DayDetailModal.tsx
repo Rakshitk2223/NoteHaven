@@ -27,7 +27,9 @@ export const DayDetailModal = ({ date, events, onClose, onAddEvent, onToggleTask
 
   return (
     <Dialog open={!!date} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      {/* Focus the dialog, not the first task's tick: Enter or Space right after
+          opening used to mark a task done. */}
+      <DialogContent className="sm:max-w-md" onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}>
         <DialogHeader>
           <DialogTitle>{format(date, 'EEEE, d MMMM yyyy')}</DialogTitle>
         </DialogHeader>

@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef } from 'react';
 import { format } from 'date-fns';
-import { Plus, CreditCard, Trash2, Pencil, TrendingUp, Bell, CheckCircle, MoreHorizontal } from 'lucide-react';
+import { Plus, CreditCard, Trash2, Pencil, Bell, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -219,11 +219,17 @@ const Subscriptions = () => {
   };
 
   // Gone at once with Undo (UI-RULES §6); Undo brings it and its ledger charges back.
-  const handleDelete = useDeleteWithUndo<Subscription>(SUBSCRIPTIONS_KEY, {
+  const deleteWithUndo = useDeleteWithUndo<Subscription>(SUBSCRIPTIONS_KEY, {
     remove: (sub) => deleteSubscription(sub.id),
     restore: restoreSubscription,
     deleted: 'Subscription deleted',
   });
+  // The list shows display rows (rolled-forward renewal date, ended / stopping flags).
+  // Undo must put back the STORED row, so delete by the cached original.
+  const handleDelete = (shown: Subscription) => {
+    const stored = subscriptions.find((s) => s.id === shown.id);
+    if (stored) void deleteWithUndo(stored);
+  };
 
   const openAdd = () => {
     setEditingSubscription(null);
@@ -350,7 +356,7 @@ const Subscriptions = () => {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Start date (optional)</Label>
+                <Label>Start date</Label>
                 <DatePicker
                   date={formData.start_date ? parseYMD(formData.start_date) : undefined}
                   setDate={(d) => setFormData({ ...formData, start_date: d ? dateToYMD(d) : '' })}
@@ -358,14 +364,14 @@ const Subscriptions = () => {
                 />
               </div>
               <div className="space-y-2">
-                <Label>End date (optional)</Label>
+                <Label>End date</Label>
                 <DatePicker
                   date={formData.end_date ? parseYMD(formData.end_date) : undefined}
                   setDate={(d) => setFormData({ ...formData, end_date: d ? dateToYMD(d) : '' })}
                   placeholder="No end date"
                 />
               </div>
-              <p className="text-caption text-muted-foreground sm:col-span-2">Add a start or an end date.</p>
+              <p className="text-caption text-muted-foreground sm:col-span-2">Needs a start or an end date; either one is enough.</p>
             </div>
 
             <div className="space-y-2">
@@ -408,10 +414,15 @@ const Subscriptions = () => {
       </Dialog>
 
       <div className="space-y-6">
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatTile label="Monthly cost" icon={CreditCard} value={formatCurrency(summary.monthlyTotal)} hint="Active and Renew" loading={loading} />
-          <StatTile label="Yearly cost" icon={TrendingUp} value={formatCurrency(summary.yearlyTotal)} hint="Active and Renew" loading={loading} />
-          <StatTile label="Active" icon={CheckCircle} value={summary.activeCount} hint="Still running" loading={loading} />
+        {/* Two tiles (UI-RULES summary rule): the cost, and what's coming. */}
+        <div className="grid grid-cols-2 gap-4">
+          <StatTile
+            label="Monthly cost"
+            icon={CreditCard}
+            value={formatCurrency(summary.monthlyTotal)}
+            hint={`${formatCurrency(summary.yearlyTotal)} a year · ${summary.activeCount} running`}
+            loading={loading}
+          />
           <StatTile
             label="Renews soon"
             icon={Bell}

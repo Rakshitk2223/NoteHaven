@@ -140,6 +140,8 @@ const Calendar = () => {
         <AppSidebar />
 
         <div className="flex-1 min-w-0">
+          {/* The visible h1 is the phone header's; desktop's month title is an h2, so it gets a hidden one. */}
+          <h1 className="hidden lg:block lg:sr-only">Calendar</h1>
           {/* Mobile Header */}
           <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between p-4 pt-[calc(1rem+env(safe-area-inset-top))] border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
             <Button variant="ghost" size="icon" onClick={toggleSidebar} className="touch-manipulation" aria-label="Open menu">

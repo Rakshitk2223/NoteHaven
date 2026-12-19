@@ -43,14 +43,10 @@ export function BehaviorSection() {
 
   const [vaultView, setVaultView] = useLocalPref<'grid' | 'list'>(
     'vault-view', 'grid', (v): v is 'grid' | 'list' => v === 'grid' || v === 'list');
-  const [libraryTab, setLibraryTab] = useLocalPref<'prompts' | 'snippets' | 'commands'>(
-    'library-active-tab', 'prompts',
-    (v): v is 'prompts' | 'snippets' | 'commands' => v === 'prompts' || v === 'snippets' || v === 'commands');
-
   return (
     <SettingsSection
       title="Behavior & defaults"
-      description="What opens first, and the default view for each section."
+      description="What opens first, and the default view for each section. Library opens on the tab you used last."
       icon={SlidersHorizontal}
     >
       <SettingRow label="Start page" description="Where you land after signing in." htmlFor="pref-landing">
@@ -67,14 +63,6 @@ export function BehaviorSection() {
           options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }]} />
       </SettingRow>
 
-      <SettingRow label="Library — default tab">
-        <Segmented value={libraryTab} onChange={setLibraryTab}
-          options={[
-            { value: 'prompts', label: 'Prompts' },
-            { value: 'snippets', label: 'Snippets' },
-            { value: 'commands', label: 'Commands' },
-          ]} />
-      </SettingRow>
     </SettingsSection>
   );
 }

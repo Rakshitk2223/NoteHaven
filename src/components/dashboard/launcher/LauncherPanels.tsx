@@ -27,7 +27,7 @@ export function JumpBar() {
     >
       <Search className="h-4 w-4 shrink-0" aria-hidden />
       <span className="flex-1 truncate">Go to a page or run an action</span>
-      <kbd className="hidden rounded-sm border border-border px-2 py-0.5 text-caption sm:inline">⌘K</kbd>
+      <kbd className="hidden rounded-sm border border-border px-2 py-0.5 text-caption sm:inline touch:hidden">⌘K</kbd>
     </button>
   );
 }

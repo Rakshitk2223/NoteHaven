@@ -74,16 +74,16 @@ export const sizeLabels: Record<WidgetSize, string> = {
 export const DEFAULT_WIDGETS: DashboardWidget[] = [
   { id: 'today', type: 'today', title: 'Today', visible: true, position: 0, size: 'half' },
   { id: 'calendar', type: 'calendar-mini', title: 'Calendar', visible: true, position: 0, size: 'full' },
-  { id: 'notes', type: 'notes', title: 'Recent Notes', visible: true, position: 1, size: 'half' },
-  { id: 'tasks', type: 'tasks', title: 'Pending Tasks', visible: true, position: 2, size: 'half' },
-  { id: 'subscriptions', type: 'subscriptions', title: 'Upcoming Renewals', visible: true, position: 3, size: 'half' },
-  { id: 'birthdays', type: 'birthdays', title: 'Upcoming Birthdays', visible: true, position: 4, size: 'quarter' },
-  { id: 'media', type: 'media', title: 'Currently Watching', visible: true, position: 5, size: 'quarter' },
+  { id: 'notes', type: 'notes', title: 'Recent notes', visible: true, position: 1, size: 'half' },
+  { id: 'tasks', type: 'tasks', title: 'Pending tasks', visible: true, position: 2, size: 'half' },
+  { id: 'subscriptions', type: 'subscriptions', title: 'Upcoming renewals', visible: true, position: 3, size: 'half' },
+  { id: 'birthdays', type: 'birthdays', title: 'Upcoming birthdays', visible: true, position: 4, size: 'quarter' },
+  { id: 'media', type: 'media', title: 'In progress', visible: true, position: 5, size: 'quarter' },
   { id: 'stats', type: 'stats', title: 'Overview', visible: true, position: 6, size: 'full' },
-  { id: 'ledger', type: 'ledger', title: 'Ledger Summary', visible: false, position: 7, size: 'half' },
-  { id: 'prompts', type: 'prompts', title: 'Favorite Prompts', visible: false, position: 8, size: 'half' },
-  { id: 'pinned', type: 'pinned', title: 'Pinned Items', visible: false, position: 9, size: 'half' },
-  { id: 'tags', type: 'tags', title: 'Your Tags', visible: false, position: 10, size: 'quarter' },
+  { id: 'ledger', type: 'ledger', title: 'Ledger summary', visible: false, position: 7, size: 'half' },
+  { id: 'prompts', type: 'prompts', title: 'Favourite saved text', visible: false, position: 8, size: 'half' },
+  { id: 'pinned', type: 'pinned', title: 'Pinned items', visible: false, position: 9, size: 'half' },
+  { id: 'tags', type: 'tags', title: 'Your tags', visible: false, position: 10, size: 'quarter' },
   { id: 'countdowns', type: 'countdowns', title: 'Countdowns', visible: false, position: 11, size: 'quarter' }
 ];
 
@@ -177,31 +177,31 @@ export const widgetMetadata: Record<WidgetType, { title: string; description: st
     defaultSize: 'full'
   },
   notes: {
-    title: 'Recent Notes',
+    title: 'Recent notes',
     description: 'Your most recently updated notes',
     icon: FileText,
     defaultSize: 'half'
   },
   tasks: {
-    title: 'Pending Tasks',
+    title: 'Pending tasks',
     description: 'Tasks waiting to be completed',
     icon: Check,
     defaultSize: 'half'
   },
   subscriptions: {
-    title: 'Upcoming Renewals',
+    title: 'Upcoming renewals',
     description: 'Subscription payments due soon',
     icon: CreditCard,
     defaultSize: 'half'
   },
   birthdays: {
-    title: 'Upcoming Birthdays',
+    title: 'Upcoming birthdays',
     description: 'Birthdays coming up in the next few weeks',
     icon: Gift,
     defaultSize: 'quarter'
   },
   media: {
-    title: 'Currently Watching',
+    title: 'In progress',
     description: 'Media items you are currently watching or reading',
     icon: Play,
     defaultSize: 'quarter'
@@ -213,25 +213,25 @@ export const widgetMetadata: Record<WidgetType, { title: string; description: st
     defaultSize: 'full'
   },
   ledger: {
-    title: 'Ledger Summary',
+    title: 'Ledger summary',
     description: 'Monthly income and expenses overview',
     icon: Wallet,
     defaultSize: 'half'
   },
   prompts: {
-    title: 'Favorite Prompts',
+    title: 'Favourite saved text',
     description: 'Your favorite AI prompts',
     icon: Star,
     defaultSize: 'half'
   },
   pinned: {
-    title: 'Pinned Items',
+    title: 'Pinned items',
     description: 'Notes, tasks, and prompts you have pinned',
     icon: Pin,
     defaultSize: 'half'
   },
   tags: {
-    title: 'Your Tags',
+    title: 'Your tags',
     description: 'Most used tags across your items',
     icon: Tag,
     defaultSize: 'quarter'

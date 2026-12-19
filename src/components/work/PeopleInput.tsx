@@ -33,13 +33,14 @@ export function PeopleInput({ value, onChange, suggestions }: {
 
   return (
     <div className="relative">
-      <div className="flex min-h-[40px] flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] border border-input bg-background px-2 py-1.5">
+      {/* Same fill, border and focus ring as ui/Input, so it doesn't read as a different control. */}
+      <div className="flex min-h-[40px] flex-wrap items-center gap-2 rounded-sm border border-border bg-muted px-2 py-1 touch:min-h-[44px] focus-within:border-border-strong focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background">
         {value.map((person) => (
           <span
             key={person}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-secondary py-0.5 pl-0.5 pr-1 text-xs font-medium"
+            className="inline-flex items-center gap-1 rounded-sm border border-border-strong bg-secondary py-1 pl-1 pr-1 text-xs font-medium"
           >
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-background text-xs font-semibold text-muted-foreground">
+            <span className="grid h-6 w-6 place-items-center rounded-sm bg-background text-xs font-semibold text-muted-foreground">
               {initials(person)}
             </span>
             {person}
@@ -67,12 +68,12 @@ export function PeopleInput({ value, onChange, suggestions }: {
           onBlur={() => add(draft)}
           placeholder={value.length === 0 ? 'Add a name…' : ''}
           aria-label="Add a person you helped"
-          className="min-w-[7rem] flex-1 bg-transparent text-[16px] outline-none md:text-[14px] placeholder:text-muted-foreground"
+          className="min-w-[7rem] flex-1 bg-transparent text-[16px] text-foreground outline-none md:text-[14px] placeholder:text-muted-foreground"
         />
       </div>
 
       {matches.length > 0 && (
-        <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border bg-popover shadow-lg">
+        <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-border bg-popover shadow-2">
           {matches.map((s) => (
             <button
               key={s}

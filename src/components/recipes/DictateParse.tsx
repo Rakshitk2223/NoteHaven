@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Mic, MicOff, Wand2 } from 'lucide-react';
+import { Mic, MicOff, ListChecks } from 'lucide-react';
 import { parseRecipeText, type ParsedRecipe } from '@/lib/recipe-parse';
 
 // Minimal Web Speech API surface (not in TS DOM lib for all targets).
@@ -131,7 +131,7 @@ export function DictateParse({ onApply }: DictateParseProps) {
           disabled={!text.trim()}
           onClick={() => onApply(parseRecipeText(text))}
         >
-          <Wand2 className="h-4 w-4" aria-hidden /> Fill in the form
+          <ListChecks className="h-4 w-4" aria-hidden /> Fill in the form
         </Button>
       </div>
     </div>

@@ -68,7 +68,7 @@ export const AgendaView = ({ events, onDateClick }: AgendaViewProps) => {
               {dayEvents.map((event) => (
                 <li key={event.id} className="flex min-h-[44px] items-center gap-3 px-4 py-2">
                   <EventDot type={event.type} />
-                  <span className={cn('min-w-0 flex-1 truncate text-sm', overdue ? 'text-muted-foreground' : 'text-foreground')}>
+                  <span className={cn('min-w-0 flex-1 truncate text-sm', overdue || event.data.completed ? 'text-muted-foreground' : 'text-foreground', event.data.completed && 'line-through')}>
                     {event.title}
                   </span>
                   <span className="shrink-0 text-caption text-muted-foreground">{EVENT_LABELS[event.type]}</span>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Plus, Trash2, Landmark, Banknote, CreditCard } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,10 @@ import {
 } from '@/lib/accounts';
 
 const KIND_ICON: Record<AccountKind, typeof Landmark> = { bank: Landmark, cash: Banknote, card: CreditCard };
+// px heights (UI-RULES §1): rem heights shrank to 28 px at his Small text size.
+const FIELD = 'h-[40px] touch:min-h-[44px]';
+// No native spinner on the amount fields: a white stepper on a dark field.
+const NO_SPIN = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 function AccountRow({ account, onChanged }: { account: LedgerAccount; onChanged: () => Promise<void> }) {
   const { toast } = useToast();
@@ -50,24 +54,25 @@ function AccountRow({ account, onChanged }: { account: LedgerAccount; onChanged:
   return (
     // Phone: the name gets its own line (it was squeezed to ~20 px and Save pushed
     // Remove out of the sheet); from sm up it's one row again.
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2 sm:flex-nowrap">
+    <li className="flex flex-wrap items-center gap-2 py-3 sm:flex-nowrap">
       <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground">
-        <Icon className="h-4 w-4" />
+        <Icon className="h-4 w-4" aria-hidden />
       </span>
-      <Input value={name} onChange={(e) => setName(e.target.value)} className="h-8 min-w-0 flex-1 basis-[calc(100%-2.5rem)] sm:basis-auto" placeholder="Account name" aria-label="Account name" />
+      <Input value={name} onChange={(e) => setName(e.target.value)} className={`${FIELD} min-w-0 flex-1 basis-[calc(100%-2.5rem)] sm:basis-auto`} placeholder="Account name" aria-label="Account name" />
       <Select value={kind} onValueChange={(v) => setKind(v as AccountKind)}>
-        <SelectTrigger className="h-8 w-[110px] flex-shrink-0" aria-label="Account type"><SelectValue /></SelectTrigger>
+        <SelectTrigger className={`${FIELD} w-[132px] flex-shrink-0`} aria-label="Account type"><SelectValue /></SelectTrigger>
         <SelectContent>
           {ACCOUNT_KIND_ORDER.map((k) => <SelectItem key={k} value={k}>{ACCOUNT_KINDS[k].label}</SelectItem>)}
         </SelectContent>
       </Select>
       <Input
         type="number" inputMode="decimal" step="0.01" value={opening} onChange={(e) => setOpening(e.target.value)}
-        className="h-8 w-28 min-w-0 flex-1 text-right tabular-nums sm:flex-none" placeholder="Opening" aria-label="Opening balance"
+        className={`${FIELD} ${NO_SPIN} w-28 min-w-0 flex-1 text-right tabular-nums sm:flex-none`} placeholder="Opening" aria-label="Opening balance"
       />
-      {dirty && <Button size="sm" className="h-8 flex-shrink-0" disabled={busy} onClick={save}>Save</Button>}
-      <Button size="icon-sm" variant="ghost" className="h-8 w-8 flex-shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy} onClick={() => setConfirmOpen(true)} aria-label="Remove account">
-        <Trash2 className="h-4 w-4" />
+      {/* Outline, not primary: two edited rows must not put two primaries on screen. */}
+      {dirty && <Button variant="outline" className={`${FIELD} flex-shrink-0`} disabled={busy} onClick={save}>Save</Button>}
+      <Button size="icon" variant="ghost" className="h-[40px] w-[40px] flex-shrink-0 text-muted-foreground hover:text-destructive touch:h-[44px] touch:w-[44px]" disabled={busy} onClick={() => setConfirmOpen(true)} aria-label={`Remove ${account.name}`}>
+        <Trash2 className="h-4 w-4" aria-hidden />
       </Button>
       <ConfirmDialog
         open={confirmOpen}
@@ -77,7 +82,7 @@ function AccountRow({ account, onChanged }: { account: LedgerAccount; onChanged:
         description={`"${account.name}" will be removed. Its transactions are kept but become unassigned, which changes your Money in hand totals.`}
         confirmText="Remove"
       />
-    </div>
+    </li>
   );
 }
 
@@ -94,6 +99,8 @@ export function AccountsManager({ open, onOpenChange, accounts, onChanged }: Pro
   const [newKind, setNewKind] = useState<AccountKind>('bank');
   const [newOpening, setNewOpening] = useState('');
   const [busy, setBusy] = useState(false);
+  // Opening focused the first account's name, fully selected: one keystroke renamed it.
+  const newNameRef = useRef<HTMLInputElement>(null);
 
   const add = async () => {
     if (!newName.trim()) return;
@@ -109,7 +116,7 @@ export function AccountsManager({ open, onOpenChange, accounts, onChanged }: Pro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-xl" onOpenAutoFocus={(e) => { e.preventDefault(); newNameRef.current?.focus({ preventScroll: true }); }}>
         <DialogHeader>
           <DialogTitle>Accounts</DialogTitle>
           <DialogDescription>
@@ -117,22 +124,23 @@ export function AccountsManager({ open, onOpenChange, accounts, onChanged }: Pro
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-2">
-          {accounts.length === 0 && <p className="text-sm text-muted-foreground">No accounts yet — add one below.</p>}
-          {accounts.map((a) => <AccountRow key={a.id} account={a} onChanged={onChanged} />)}
-        </div>
+        {accounts.length === 0
+          ? <p className="text-sm text-muted-foreground">No accounts yet. Add one below.</p>
+          : <ul className="divide-y divide-border border-y border-border">
+              {accounts.map((a) => <AccountRow key={a.id} account={a} onChanged={onChanged} />)}
+            </ul>}
 
-        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-2 sm:flex-nowrap">
-          <Input value={newName} onChange={(e) => setNewName(e.target.value)} className="h-8 min-w-0 flex-1 basis-full sm:basis-auto" placeholder="New account (e.g. HDFC, Cash)" aria-label="New account name" onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <Input ref={newNameRef} value={newName} onChange={(e) => setNewName(e.target.value)} className={`${FIELD} min-w-0 flex-1 basis-full sm:basis-auto`} placeholder="New account (e.g. HDFC, Cash)" aria-label="New account name" onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
           <Select value={newKind} onValueChange={(v) => setNewKind(v as AccountKind)}>
-            <SelectTrigger className="h-8 w-[110px] flex-shrink-0" aria-label="New account type"><SelectValue /></SelectTrigger>
+            <SelectTrigger className={`${FIELD} w-[132px] flex-shrink-0`} aria-label="New account type"><SelectValue /></SelectTrigger>
             <SelectContent>
               {ACCOUNT_KIND_ORDER.map((k) => <SelectItem key={k} value={k}>{ACCOUNT_KINDS[k].label}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Input type="number" inputMode="decimal" step="0.01" value={newOpening} onChange={(e) => setNewOpening(e.target.value)} className="h-8 w-28 min-w-0 flex-1 text-right tabular-nums sm:flex-none" placeholder="Opening" aria-label="New account opening balance" />
-          <Button size="sm" className="h-8 flex-shrink-0" disabled={busy || !newName.trim()} onClick={add} aria-label="Add account">
-            <Plus className="h-4 w-4" />
+          <Input type="number" inputMode="decimal" step="0.01" value={newOpening} onChange={(e) => setNewOpening(e.target.value)} className={`${FIELD} ${NO_SPIN} w-28 min-w-0 flex-1 text-right tabular-nums sm:flex-none`} placeholder="Opening" aria-label="New account opening balance" />
+          <Button variant="outline" size="icon" className="h-[40px] w-[40px] flex-shrink-0 touch:h-[44px] touch:w-[44px]" disabled={busy || !newName.trim()} onClick={add} aria-label="Add account">
+            <Plus className="h-4 w-4" aria-hidden />
           </Button>
         </div>
 

@@ -26,7 +26,7 @@ export function PromptsWidget({
       widget={widget}
       isLoading={isLoading}
       isEmpty={prompts.length === 0}
-      empty={{ icon: Star, title: 'No favourite prompts yet' }}
+      empty={{ icon: Star, title: 'No favourite saved text yet' }}
       viewAll={{ onClick: onViewAll }}
     >
       <ul className="-mx-2 space-y-1">

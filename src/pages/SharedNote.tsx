@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import DOMPurify from 'dompurify';
+import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/components/ui/use-toast';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -244,7 +245,10 @@ const SharedNote = () => {
   return (
     <main className="mx-auto min-h-screen max-w-3xl p-4 sm:p-6">
       <div className="mb-6 flex items-center justify-between gap-4 border-b border-border pb-4">
-        <p className="text-label text-muted-foreground">Shared note</p>
+        <p className="text-label text-muted-foreground">
+          Shared note
+          {note?.updated_at && <span className="font-normal"> · updated {format(new Date(note.updated_at), 'd MMM yyyy')}</span>}
+        </p>
         <p className="text-caption text-muted-foreground" aria-live="polite">
           {!allowEdit ? 'Read only' : saving ? 'Saving…' : 'Changes save as you type'}
         </p>

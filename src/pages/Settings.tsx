@@ -6,9 +6,9 @@ import {
 } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FadeIn } from '@/components/ui/motion';
 import { cn } from '@/lib/utils';
-import { useProfile, initialsFor } from '@/pages/settings/useProfile';
 
 import { AccountSection } from '@/pages/settings/AccountSection';
 import { AppearanceSection } from '@/pages/settings/AppearanceSection';
@@ -32,7 +32,7 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: 'account', group: 'You', label: 'Account', icon: User, keywords: 'profile avatar name email sign out delete danger stats', Component: AccountSection },
+  { id: 'account', group: 'You', label: 'Account', icon: User, keywords: 'profile avatar name email stats', Component: AccountSection },
   { id: 'security', group: 'You', label: 'Security', icon: Lock, keywords: 'password change', Component: SecuritySection },
   { id: 'appearance', group: 'Look and feel', label: 'Appearance', icon: Palette, keywords: 'theme dark light mode accent color font size radius motion background glow', Component: AppearanceSection },
   { id: 'accessibility', group: 'Look and feel', label: 'Accessibility', icon: Accessibility, keywords: 'contrast underline focus dyslexia readable motion', Component: AccessibilitySection },
@@ -48,7 +48,6 @@ const SECTIONS: SectionDef[] = [
 const Settings = () => {
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
-  const { profile } = useProfile();
 
   const activeId = SECTIONS.some((s) => s.id === params.get('section')) ? params.get('section')! : 'account';
   const active = SECTIONS.find((s) => s.id === activeId)!;
@@ -63,29 +62,33 @@ const Settings = () => {
   const select = (id: string) => setParams({ section: id }, { replace: true });
 
   return (
-    <PageShell title="Settings" icon={SettingsIcon} subtitle="Manage your account & preferences" hideSearch>
+    <PageShell title="Settings" icon={SettingsIcon} hideSearch>
       <div className="flex flex-col lg:flex-row gap-6 xl:gap-8 max-w-6xl">
         {/* Nav rail */}
         <nav className="lg:w-60 flex-shrink-0 lg:sticky lg:top-6 lg:self-start space-y-4">
-          {/* Identity (desktop) */}
-          <div className="hidden items-center gap-3 rounded-md border border-border bg-card p-3 lg:flex">
-            <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-md bg-secondary ring-1 ring-border">
-              {profile.avatarUrl ? (
-                <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <span className="flex h-full w-full items-center justify-center text-sm font-bold text-primary">
-                  {initialsFor(profile.displayName, profile.email)}
-                </span>
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold truncate">{profile.displayName || 'Account'}</p>
-              <p className="text-xs text-muted-foreground truncate">{profile.email || '—'}</p>
-            </div>
+          {/* Phone and iPad: one labelled picker, grouped. The sideways row of eleven hid
+              Data and About off-screen with no cue that it scrolled. */}
+          <div className="lg:hidden">
+            <label htmlFor="settings-section" className="sr-only">Settings section</label>
+            <Select value={activeId} onValueChange={select}>
+              <SelectTrigger id="settings-section" className="h-[44px] w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from(new Set(SECTIONS.map((x) => x.group))).map((group) => (
+                  <SelectGroup key={group}>
+                    <SelectLabel>{group}</SelectLabel>
+                    {SECTIONS.filter((x) => x.group === group).map((x) => (
+                      <SelectItem key={x.id} value={x.id}>{x.label}</SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          {/* Search */}
-          <div className="relative">
+          {/* Search (desktop rail) */}
+          <div className="relative hidden lg:block">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               value={query}
@@ -96,27 +99,27 @@ const Settings = () => {
             />
           </div>
 
-          {/* Items — horizontal scroll on mobile, vertical list on desktop */}
-          <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:flex-col lg:overflow-visible">
+          {/* Desktop rail, grouped */}
+          <div className="hidden flex-col gap-1 lg:flex">
             {filtered.map((s, i) => {
               const Icon = s.icon;
               const isActive = s.id === activeId;
-              // Grouped on desktop (You · Look and feel · How it works · Your data); one scrolling row on a phone.
+              // Grouped: You · Look and feel · How it works · Your data.
               const firstOfGroup = i === 0 || filtered[i - 1].group !== s.group;
               return (
                 <div key={s.id} className="contents">
                   {firstOfGroup && (
-                    <p className={cn('hidden px-3 pb-1 text-caption text-muted-foreground lg:block', i > 0 && 'pt-4')}>{s.group}</p>
+                    <p className={cn('px-3 pb-1 text-caption text-muted-foreground', i > 0 && 'pt-4')}>{s.group}</p>
                   )}
                   <button
                     type="button"
                     onClick={() => select(s.id)}
                     aria-current={isActive ? 'page' : undefined}
                     className={cn(
-                      'flex h-[40px] shrink-0 touch:min-h-[44px] items-center gap-2 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors lg:w-full',
+                      'flex h-[40px] w-full shrink-0 touch:min-h-[44px] items-center gap-2 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       isActive
-                        ? 'bg-secondary text-foreground'
+                        ? 'bg-primary/10 text-foreground'
                         : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
                     )}
                   >

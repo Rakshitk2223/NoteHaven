@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { parseYMD } from '@/lib/date-utils';
+import { cn } from '@/lib/utils';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
@@ -93,13 +94,15 @@ export function LedgerCharts({ entries, subCharges = [], year, month, onSelectMo
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      {/* Where this month's money went: ranked bars, one colour, the label carries identity. */}
+      {/* Where this month's money went: ranked bars, one colour, the label carries identity.
+          A month with no spend drops the card (the Spent tile already says ₹0) and the
+          year chart takes the row, instead of a tall card holding one line. */}
+      {expenseByCategory.length > 0 && (
       <section aria-labelledby="spend-heading" className="min-w-0 rounded-md border border-border bg-card p-4 md:p-6">
         <div className="flex items-baseline justify-between gap-4">
           <h2 id="spend-heading" className="text-h2 text-foreground">Where it went</h2>
           <span className="text-caption text-muted-foreground">{getMonthName(month)}</span>
         </div>
-        {expenseByCategory.length > 0 ? (
           <ul className="mt-4 space-y-3">
             {expenseByCategory.map((g) => {
               const share = spendTotal > 0 ? Math.round((g.amount / spendTotal) * 100) : 0;
@@ -120,13 +123,11 @@ export function LedgerCharts({ entries, subCharges = [], year, month, onSelectMo
               );
             })}
           </ul>
-        ) : (
-          <p className="mt-4 text-sm text-muted-foreground">Nothing spent in {getMonthName(month)} yet.</p>
-        )}
       </section>
+      )}
 
       {/* Income vs spent per month; a month's bars open that month. */}
-      <section aria-labelledby="trend-heading" className="min-w-0 rounded-md border border-border bg-card p-4 md:p-6">
+      <section aria-labelledby="trend-heading" className={cn('min-w-0 rounded-md border border-border bg-card p-4 md:p-6', expenseByCategory.length === 0 && 'lg:col-span-2')}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
           <h2 id="trend-heading" className="text-h2 text-foreground">{year} by month</h2>
           <ul className="flex items-center gap-4 text-caption text-muted-foreground" aria-label="Legend">

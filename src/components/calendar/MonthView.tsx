@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, getDay } from 'date-fns';
 import { cn } from '@/lib/utils';
 import type { CalendarEvent } from '@/types/calendar';
@@ -27,6 +27,9 @@ export const MonthView = ({ currentDate, events, onDateClick, selectedDate }: Mo
 
   const eventsByDay = useMemo(() => groupEventsByDate(events), [events]);
   const isWeekend = (day: Date) => getDay(day) === 0 || getDay(day) === 6;
+  // One preview at a time, closed by the click that opens the day: left open, it sat
+  // behind the day dialog and the first Esc only closed the preview.
+  const [preview, setPreview] = useState<string | null>(null);
 
   return (
     <div className="overflow-hidden rounded-md border border-border bg-card">
@@ -51,7 +54,7 @@ export const MonthView = ({ currentDate, events, onDateClick, selectedDate }: Mo
               type="button"
               aria-label={`${format(day, 'EEEE, d MMMM')}${dayEvents.length ? `, ${dayEvents.length} event${dayEvents.length > 1 ? 's' : ''}` : ''}`}
               aria-pressed={selected}
-              onClick={() => onDateClick(day)}
+              onClick={() => { setPreview(null); onDateClick(day); }}
               className={cn(
                 'flex min-h-[64px] w-full flex-col items-stretch border-b border-r border-border p-1 text-left transition-colors sm:min-h-[104px] sm:p-2 lg:min-h-[128px]',
                 'hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -77,7 +80,7 @@ export const MonthView = ({ currentDate, events, onDateClick, selectedDate }: Mo
                 {dayEvents.slice(0, MAX_CHIPS).map((event) => (
                   <span key={event.id} className="flex min-w-0 items-center gap-1 rounded-sm bg-secondary px-1 py-0.5 text-caption text-foreground">
                     <EventDot type={event.type} />
-                    <span className="truncate">{event.title}</span>
+                    <span className={cn('truncate', event.data.completed && 'text-muted-foreground line-through')}>{event.title}</span>
                   </span>
                 ))}
                 {dayEvents.length > MAX_CHIPS && (
@@ -89,7 +92,13 @@ export const MonthView = ({ currentDate, events, onDateClick, selectedDate }: Mo
 
           if (dayEvents.length === 0) return <div key={day.toISOString()}>{cell}</div>;
           return (
-            <HoverCard key={day.toISOString()} openDelay={300} closeDelay={100}>
+            <HoverCard
+              key={day.toISOString()}
+              openDelay={300}
+              closeDelay={100}
+              open={preview === dateToYMD(day)}
+              onOpenChange={(o) => setPreview(o ? dateToYMD(day) : null)}
+            >
               <HoverCardTrigger asChild>{cell}</HoverCardTrigger>
               <HoverCardContent className="w-64 p-3" side="top" align="center" sideOffset={4}>
                 <p className="border-b border-border pb-2 text-sm font-medium text-foreground">{format(day, 'EEEE, d MMMM')}</p>

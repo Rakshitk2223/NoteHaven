@@ -416,7 +416,7 @@ const MoneyLedger = () => {
   };
 
   return (
-    <PageShell title="Money Ledger" subtitle="Money in hand, and where it went" icon={Wallet} actions={actions} mobileActions={mobileActions}>
+    <PageShell title="Money Ledger" subtitle="Money in hand, and where it went" icon={Wallet} actions={actions} mobileActions={mobileActions} hideSearch>
       {entryDialog('add')}
       {entryDialog('edit')}
       <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={refreshLedger} />
@@ -472,9 +472,11 @@ const MoneyLedger = () => {
                     'rounded-md p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     accountFilter === 'none' ? 'bg-primary/10 ring-1 ring-primary' : 'bg-secondary hover:bg-secondary/60',
                   )}
+                  aria-label={`Unassigned: entries with no account, plus subscription charges, ${formatCurrency(otherBalance)}. ${accountFilter === 'none' ? 'Show all transactions' : 'Show only these'}`}
+                  title="Entries with no account, plus subscription charges"
                 >
                   <span className="flex items-center gap-2 text-caption text-muted-foreground">
-                    <Repeat className="h-4 w-4 shrink-0" aria-hidden /><span className="truncate">No account + subscriptions</span>
+                    <Repeat className="h-4 w-4 shrink-0" aria-hidden /><span className="truncate">Unassigned</span>
                   </span>
                   <span className={cn('mt-1 block truncate font-semibold tabular-nums', otherBalance < 0 ? 'text-destructive' : 'text-foreground')}>
                     {formatCurrency(otherBalance)}
@@ -502,8 +504,8 @@ const MoneyLedger = () => {
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <StatTile label="Income" icon={TrendingUp} value={formatCurrency(monthIncome)} tone="success" loading={loading} />
-          <StatTile label="Spent" icon={TrendingDown} value={formatCurrency(monthExpense)} tone="destructive" loading={loading}
+          <StatTile label="Income" icon={TrendingUp} value={formatCurrency(monthIncome)} tone={monthIncome > 0 ? 'success' : 'default'} loading={loading} />
+          <StatTile label="Spent" icon={TrendingDown} value={formatCurrency(monthExpense)} tone={monthExpense > 0 ? 'destructive' : 'default'} loading={loading}
             hint={monthSubs.length ? `${formatCurrency(monthSubs.reduce((s, c) => s + c.amount, 0))} of it subscriptions` : undefined} />
         </div>
 

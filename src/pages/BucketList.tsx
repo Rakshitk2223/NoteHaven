@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { LucideIcon } from 'lucide-react';
 import {
-  Compass, Plus, Trash2, Check, Wand2, Pencil, Plane, Mountain, Target, Ticket, HeartPulse,
+  Compass, Plus, Trash2, Check, Circle, ImageIcon, Pencil, Plane, Mountain, Target, Ticket, HeartPulse,
   Briefcase, Heart, PiggyBank, Star,
 } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
@@ -19,6 +19,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { Segmented } from '@/components/settings/primitives';
 import {
   ListToolbar, Pill, ListSkeleton, NoMatches, LoadError, PictureGrid, PictureCard, CornerToggle, RowMenu,
@@ -131,13 +132,15 @@ const BucketList = () => {
       }
       setDialogOpen(false);
     } catch (err) {
-      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
+      console.error('Bucket list save failed:', err);
+      toast({ title: "Couldn't save", description: 'Check your connection and try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleLived = async (item: BucketItem) => {
+  // Under a status filter the card leaves the grid, so the result gets a toast with Undo.
+  const toggleLived = async (item: BucketItem, undoable = true) => {
     const next: BucketStatus = item.status === 'achieved' ? 'dreaming' : 'achieved';
     const achieved_at = next === 'achieved' ? (item.achieved_at ?? dateToYMD(new Date())) : null;
     try {
@@ -146,7 +149,14 @@ const BucketList = () => {
         () => setBucketStatus(item, next));
     } catch {
       toast({ title: "Couldn't update", description: 'Check your connection and try again.', variant: 'destructive' });
+      return;
     }
+    if (!undoable) return;
+    toast({
+      title: next === 'achieved' ? 'Marked lived' : 'Back to dreaming',
+      description: item.title,
+      action: <ToastAction altText="Undo" onClick={() => void toggleLived({ ...item, status: next, achieved_at }, false)}>Undo</ToastAction>,
+    });
   };
 
   const deleteDream = useDeleteWithUndo<BucketItem>(BUCKET_KEY, { remove: (i) => deleteBucketItem(i.id), restore: restoreBucketItem, deleted: 'Dream deleted' });
@@ -161,8 +171,8 @@ const BucketList = () => {
       subtitle={total > 0 ? `${lived} of ${total} lived` : undefined}
       hideSearch
       // An empty list's empty state carries the one Add.
-      actions={listEmpty ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add dream</Button>}
-      mobileActions={listEmpty ? undefined : (
+      actions={listEmpty || isError ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />Add dream</Button>}
+      mobileActions={listEmpty || isError ? undefined : (
         <Button size="icon" onClick={openAdd} aria-label="Add dream"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
@@ -230,7 +240,10 @@ const BucketList = () => {
                       onClick={() => toggleLived(item)}
                       label={isLived ? `Mark “${item.title}” not lived` : `Mark “${item.title}” lived`}
                     >
-                      <Check className={cn('h-4 w-4', isLived ? 'text-success' : 'text-muted-foreground')} strokeWidth={isLived ? 3 : 2} aria-hidden />
+                      {/* Shape, not only colour: an empty ring until lived, then a check. */}
+                      {isLived
+                        ? <Check className="h-4 w-4 text-success" strokeWidth={3} aria-hidden />
+                        : <Circle className="h-4 w-4 text-muted-foreground" aria-hidden />}
                     </CornerToggle>
                   )}
                   menu={(
@@ -269,14 +282,14 @@ const BucketList = () => {
                 </div>
               )}
               <Button type="button" size="sm" variant="outline" className="absolute bottom-2 right-2 bg-background/70 backdrop-blur" onClick={autoImage} disabled={fetchingImg}>
-                <Wand2 className="h-4 w-4" aria-hidden />
+                <ImageIcon className="h-4 w-4" aria-hidden />
                 {fetchingImg ? 'Finding…' : 'Find a photo'}
               </Button>
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="bl-title">Title</Label>
-              <Input id="bl-title" autoFocus placeholder="Go skydiving" value={draft.title}
+              <Input id="bl-title" autoFocus={!editing} placeholder="Go skydiving" value={draft.title}
                 onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
             </div>
 

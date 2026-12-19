@@ -162,7 +162,7 @@ export function CompactTagSelector({
             className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
             <Plus className="h-3 w-3 mr-1" />
-            Add Tag
+            Add tag
           </Button>
         )}
       </div>

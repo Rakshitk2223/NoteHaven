@@ -55,7 +55,7 @@ export const WeekView = ({ currentDate, events, onDateClick }: WeekViewProps) =>
                     {dayEvents.map((event) => (
                       <li key={event.id} className="flex items-center gap-2 text-sm text-foreground">
                         <EventDot type={event.type} />
-                        <span className="min-w-0 flex-1 truncate">{event.title}</span>
+                        <span className={cn('min-w-0 flex-1 truncate', event.data.completed && 'text-muted-foreground line-through')}>{event.title}</span>
                         <span className="shrink-0 text-caption text-muted-foreground">{EVENT_LABELS[event.type]}</span>
                       </li>
                     ))}
@@ -104,7 +104,7 @@ export const WeekView = ({ currentDate, events, onDateClick }: WeekViewProps) =>
                       className="flex min-w-0 items-center gap-2 rounded-sm bg-secondary px-2 py-1 text-caption text-foreground">
                       <EventDot type={event.type} />
                       <Icon className="hidden h-3 w-3 shrink-0 text-muted-foreground lg:block" aria-hidden />
-                      <span className="truncate">{event.title}</span>
+                      <span className={cn('truncate', event.data.completed && 'text-muted-foreground line-through')}>{event.title}</span>
                     </span>
                   );
                 })}

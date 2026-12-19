@@ -84,7 +84,7 @@ export function LedgerEntryForm({ value, onChange, categories, accounts = [], au
             id={`${id}-amount`}
             type="number" inputMode="decimal" step="0.01" placeholder="0.00" autoFocus={autoFocusAmount}
             value={value.amount} onChange={(e) => set({ amount: e.target.value })}
-            className="pl-8 text-[18px] font-semibold tabular-nums"
+            className="pl-8 text-[18px] font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
           />
         </div>
       </div>

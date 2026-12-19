@@ -165,6 +165,13 @@ const Work = () => {
       openAdd();
       setSearchParams({}, { replace: true });
     }
+    // ?project=<id> (from a tag page) opens that project's editor.
+    const pid = Number(searchParams.get('project'));
+    if (pid) {
+      const p = projects.find((x) => x.id === pid);
+      if (p) openEdit(p);
+      setSearchParams({}, { replace: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, loading, missingTable]);
 
@@ -254,7 +261,8 @@ const Work = () => {
       if (formTags.some((t) => t.id < 0)) void qc.invalidateQueries({ queryKey: ['tags'] });
       setDialogOpen(false);
     } catch (err) {
-      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : 'Try again.', variant: 'destructive' });
+      console.error('Work save failed:', err);
+      toast({ title: "Couldn't save", description: 'Check your connection and try again.', variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -293,8 +301,8 @@ const Work = () => {
       subtitle={stats.count > 0 ? `${stats.count} ${stats.count === 1 ? 'project' : 'projects'}${since ? ` since ${since}` : ''}` : undefined}
       hideSearch
       // With no projects the empty state carries the one Add.
-      actions={logEmpty || missingTable ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />New project</Button>}
-      mobileActions={logEmpty || missingTable ? undefined : (
+      actions={logEmpty || isError ? undefined : <Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />New project</Button>}
+      mobileActions={logEmpty || isError ? undefined : (
         <Button size="icon" onClick={openAdd} aria-label="New project"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
@@ -423,7 +431,7 @@ const Work = () => {
             <div className="space-y-2">
               <Label htmlFor="wp-name">Project name</Label>
               <Input
-                id="wp-name" autoFocus placeholder="Field-report automation for Veeva exports"
+                id="wp-name" autoFocus={!editing} placeholder="Field-report automation for Veeva exports"
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               />
