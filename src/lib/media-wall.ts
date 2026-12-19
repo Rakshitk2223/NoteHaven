@@ -165,7 +165,18 @@ export function matchesQuery(folded: string, words: readonly string[]): boolean 
 
 const queryWords = (q: string): string[] => foldTitle(q).split(' ').filter(Boolean);
 
-const ms = (s: string | null | undefined): number => (s ? Date.parse(s) || 0 : 0);
+// Timestamps repeat across renders (the wall re-sorts on every +1): parse each string once.
+const parsedAt = new Map<string, number>();
+const ms = (s: string | null | undefined): number => {
+  if (!s) return 0;
+  let v = parsedAt.get(s);
+  if (v === undefined) {
+    v = Date.parse(s) || 0;
+    if (parsedAt.size > 20_000) parsedAt.clear(); // bounded: a library is ~1,300 rows × a few stamps
+    parsedAt.set(s, v);
+  }
+  return v;
+};
 
 /** When the title last changed for him: a new chapter out, or his own tap. */
 /**
@@ -177,8 +188,16 @@ const ms = (s: string | null | undefined): number => (s ? Date.parse(s) || 0 : 0
  */
 export const updatedAt = (i: WallItem): number => ms(i.last_activity_at) || ms(i.created_at);
 
-const byTitle = (a: WallItem, b: WallItem) =>
-  a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || a.id - b.id;
+// One collator, not localeCompare with options: that builds a collator per comparison, and sorting
+// 1,300 titles (many sharing an import timestamp) cost ~100 ms per +1 on a phone-speed CPU.
+const titleCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byTitle = (a: WallItem, b: WallItem) => titleCollator.compare(a.title, b.title) || a.id - b.id;
+/** Sort by a number computed ONCE per item (Date.parse per comparison was the other hot spot), newest first, then title. */
+function sortByDesc<T extends WallItem>(list: T[], key: (i: T) => number): T[] {
+  const k = new Map<T, number>();
+  for (const i of list) k.set(i, key(i));
+  return list.sort((a, b) => k.get(b)! - k.get(a)! || byTitle(a, b));
+}
 
 /** Fold cache: titles don't change between keystrokes, so fold each once. */
 const folded = new WeakMap<WallItem, string>();
@@ -197,14 +216,15 @@ export function wallView<T extends WallItem>(items: readonly T[], f: WallFilter,
     && (!words.length || matchesQuery(foldOf(i), words)));
 
   if (f.sort === 'title') return out.sort(byTitle);
-  if (f.sort === 'added') return out.sort((a, b) => ms(b.created_at) - ms(a.created_at) || byTitle(a, b));
+  if (f.sort === 'added') return sortByDesc(out, (i) => ms(i.created_at));
   if (f.sort === 'behind') {
     const behind = new Map(out.map((i) => [i.id, ctx.behindOf?.(i) ?? null]));
     // Unknown sorts after zero: "most behind" is about what he knows is waiting.
     const key = (i: T) => behind.get(i.id) ?? -1;
-    return out.sort((a, b) => key(b) - key(a) || updatedAt(b) - updatedAt(a) || byTitle(a, b));
+    const up = new Map(out.map((i) => [i.id, updatedAt(i)]));
+    return out.sort((a, b) => key(b) - key(a) || up.get(b.id)! - up.get(a.id)! || byTitle(a, b));
   }
-  return out.sort((a, b) => updatedAt(b) - updatedAt(a) || byTitle(a, b));
+  return sortByDesc<T>(out, updatedAt);
 }
 
 export const RECENT_STRIP_MAX = 12;

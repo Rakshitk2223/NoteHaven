@@ -31,7 +31,8 @@ export interface WallPosterProps {
 
 // The ±1 steps never disable while a save is in flight: each tap queues on the last one
 // (progress-runner chains the writes), so fast taps all count. Absolute sets (Start, Watched) still wait.
-const stepBtn = 'grid h-11 flex-1 place-items-center rounded-[10px] border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+// Pressed = the shared tint (index.css) plus the Button's 0.97 press scale, both in the first frame (no transition on press).
+const stepBtn = 'grid h-11 flex-1 place-items-center rounded-[10px] border text-sm font-bold transition-[color,background-color,transform] duration-fast active:scale-[0.97] active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, onOpen, onWatched, onEdit, size = 'wall' }: WallPosterProps) {
   const label = posterLabel(item);
@@ -71,10 +72,13 @@ function WallPosterImpl({ item, canLink, signal, busy, onStep, onStart, onLink, 
   ) : null;
 
   return (
-    <div className={cn('group flex min-w-0 flex-col gap-2', size === 'row' && 'w-[124px] shrink-0 lg:w-[140px]')}>
+    // On the wall, a poster off screen skips style and layout (content-visibility): opening a sheet
+    // recalculates styles, and 84+ posters' worth made the first frame late on a phone.
+    <div className={cn('group flex min-w-0 flex-col gap-2', size === 'row' ? 'w-[124px] shrink-0 lg:w-[140px]' : '[contain-intrinsic-size:auto_320px] [content-visibility:auto]')}>
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[10px] bg-card ring-1 ring-border">
         <button type="button" onClick={() => onOpen(item)} aria-label={`Open ${item.title}`}
-          className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          // The shared press tint sits under the art, so the art itself dims while pressed.
+          className="absolute inset-0 active:brightness-[0.8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           <CoverArt src={item.cover_image} title={item.title} initials={1} lazy letterClassName="text-6xl" />
         </button>
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[45%] bg-gradient-to-b from-transparent to-background/90" />
