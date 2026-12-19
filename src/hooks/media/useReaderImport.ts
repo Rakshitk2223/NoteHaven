@@ -136,6 +136,8 @@ export function useReaderImport() {
         // Titles that couldn't be searched stay unmatched (added unlinked); never loop on them.
         for (const j of jobs) if (!matches.current.has(j.key)) matches.current.set(j.key, { plan: { best: null, sure: false, category: null, existingId: null }, candidate: null });
         replan();
+        // Titles that became new while this run went ("None, add it", a shelf rule change): their turn now.
+        matchMissing();
       },
     });
   }, [replan]);
@@ -170,6 +172,9 @@ export function useReaderImport() {
       if ('error' in r) { setPhase({ kind: 'error', message: r.error.message }); return; }
       titles.current = r.backup.titles;
       next();
+    }).catch(() => {
+      // The file couldn't be read (an iCloud file not downloaded yet) or the worker didn't start: never a spinner forever.
+      if (!ac.signal.aborted) setPhase({ kind: 'error', message: 'Couldn’t open that backup. If it’s in iCloud, wait for it to download, then try again.' });
     });
   }, [next]);
 
@@ -215,7 +220,8 @@ export function useReaderImport() {
     picks.current.delete(originKey);
     answers.current = { ...answers.current, [originKey]: 'new' };
     replan();
-  }, [replan]);
+    matchMissing(); // or its line waits on "Finding a match…" forever
+  }, [replan, matchMissing]);
 
   /** A new line is one of his titles after all (his pick, from "Looks like …"). */
   const sameAs = useCallback((originKey: string, mediaId: number) => {
