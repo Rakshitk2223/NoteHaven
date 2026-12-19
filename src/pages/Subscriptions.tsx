@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { format } from 'date-fns';
 import { Plus, CreditCard, Trash2, Pencil, TrendingUp, Bell, CheckCircle, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,13 +18,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useToast } from '@/components/ui/use-toast';
-import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { quoted } from '@/components/confirm-copy';
+import { useListQuery } from '@/hooks/use-list-query';
+import { useDeleteWithUndo } from '@/hooks/use-delete-with-undo';
 import { PageShell } from '@/components/PageShell';
 import { StatTile } from '@/components/StatTile';
 import { Segmented } from '@/components/settings/primitives';
 import {
   fetchSubscriptions,
+  restoreSubscription,
+  SUBSCRIPTIONS_KEY,
+  SUBSCRIPTION_CATEGORIES_KEY,
   createSubscription,
   updateSubscription,
   deleteSubscription,
@@ -70,38 +73,21 @@ const emptyForm = () => ({
 const Subscriptions = () => {
   const { toast } = useToast();
 
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [categories, setCategories] = useState<SubscriptionCategory[]>([]);
+  // Cached (UI-RULES §12); the list is the same cache Money Ledger derives its charges from.
+  const subsQ = useListQuery<Subscription>(SUBSCRIPTIONS_KEY, () => fetchSubscriptions());
+  const categoriesQ = useListQuery<SubscriptionCategory>(SUBSCRIPTION_CATEGORIES_KEY, () => ensureSubscriptionCategoriesExist());
+  const subscriptions = subsQ.data;
+  const setSubscriptions = subsQ.setData;
+  const categories = categoriesQ.data;
+  const loading = subsQ.isPending || categoriesQ.isPending;
+  const loadFailed = subsQ.isLoadingError || categoriesQ.isLoadingError;
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [editingSubscription, setEditingSubscription] = useState<Subscription | null>(null);
-  // Deleting a subscription also removes its derived charges from the ledger, so it
-  // keeps a confirm step.
-  const [pendingDelete, setPendingDelete] = useState<Subscription | null>(null);
   const [formData, setFormData] = useState(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setLoadFailed(false);
-      const [subsData, catsData] = await Promise.all([
-        fetchSubscriptions(),
-        ensureSubscriptionCategoriesExist()
-      ]);
-      setSubscriptions(subsData);
-      setCategories(catsData);
-    } catch (error) {
-      console.error('Error loading subscriptions:', error);
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
+  const retryLoad = () => {
+    for (const q of [subsQ, categoriesQ]) if (q.isError) void q.refetch();
   };
 
   // Null-safe: a missing or malformed renewal date must not throw during render.
@@ -232,19 +218,12 @@ const Subscriptions = () => {
     }
   };
 
-  // Gone from the list at once; put back if the delete fails.
-  const handleDelete = async (sub: Subscription) => {
-    const before = subscriptions;
-    setSubscriptions((list) => list.filter((s) => s.id !== sub.id));
-    try {
-      await deleteSubscription(sub.id);
-      toast({ title: 'Subscription deleted' });
-    } catch (error) {
-      console.error('Error deleting subscription:', error);
-      setSubscriptions(before);
-      toast({ title: 'Couldn’t delete it', description: 'It’s back in the list. Try again.', variant: 'destructive' });
-    }
-  };
+  // Gone at once with Undo (UI-RULES §6); Undo brings it and its ledger charges back.
+  const handleDelete = useDeleteWithUndo<Subscription>(SUBSCRIPTIONS_KEY, {
+    remove: (sub) => deleteSubscription(sub.id),
+    restore: restoreSubscription,
+    deleted: 'Subscription deleted',
+  });
 
   const openAdd = () => {
     setEditingSubscription(null);
@@ -458,7 +437,7 @@ const Subscriptions = () => {
           ) : loadFailed ? (
             <div className="flex items-center justify-between gap-4 p-4 md:p-6">
               <p className="text-sm text-muted-foreground">Subscriptions didn’t load.</p>
-              <Button variant="outline" onClick={() => void loadData()}>Retry</Button>
+              <Button variant="outline" onClick={retryLoad}>Retry</Button>
             </div>
           ) : subscriptions.length === 0 ? (
             <EmptyState
@@ -524,7 +503,7 @@ const Subscriptions = () => {
                           Edit
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onSelect={() => setPendingDelete(sub)} className="text-destructive focus:text-destructive">
+                        <DropdownMenuItem onSelect={() => void handleDelete(sub)} className="text-destructive focus:text-destructive">
                           <Trash2 className="h-4 w-4" aria-hidden />
                           Delete
                         </DropdownMenuItem>
@@ -538,14 +517,6 @@ const Subscriptions = () => {
         </section>
       </div>
 
-      <ConfirmDialog
-        open={!!pendingDelete}
-        onOpenChange={(o) => { if (!o) setPendingDelete(null); }}
-        onConfirm={() => { if (pendingDelete) void handleDelete(pendingDelete); setPendingDelete(null); }}
-        title={`Delete ${quoted(pendingDelete?.name, 'this subscription')}?`}
-        description="Its past charges leave Money Ledger too."
-        confirmText="Delete subscription"
-      />
     </PageShell>
   );
 };

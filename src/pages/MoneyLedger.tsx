@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import {
   Plus, Download, Wallet, Trash2, Pencil, ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight,
@@ -19,11 +20,13 @@ import { PageShell } from '@/components/PageShell';
 import { StatTile } from '@/components/StatTile';
 import { Segmented } from '@/components/settings/primitives';
 import { cn } from '@/lib/utils';
+import { useListQuery, optimistic } from '@/hooks/use-list-query';
 import { parseYMD, dateToYMD } from '@/lib/date-utils';
 import {
   fetchLedgerEntries, createLedgerEntry, updateLedgerEntry, deleteLedgerEntry,
   formatCurrency, getMonthName, exportToCSV, exportToJSON, downloadFile,
   deriveSubscriptionCharges, sumSubscriptionCharges,
+  LEDGER_ENTRIES_KEY, LEDGER_CATEGORIES_KEY, LEDGER_ACCOUNTS_KEY,
   type LedgerEntry, type LedgerCategory, type SubscriptionLike,
 } from '@/lib/ledger';
 import {
@@ -31,7 +34,7 @@ import {
   type LedgerAccount, type AccountKind,
 } from '@/lib/accounts';
 import { ensureLedgerCategoriesExist } from '@/lib/category-init';
-import { fetchSubscriptions } from '@/lib/subscriptions';
+import { fetchSubscriptions, SUBSCRIPTIONS_KEY, type Subscription } from '@/lib/subscriptions';
 import { LedgerEntryForm, type LedgerEntryFormData } from '@/components/ledger/LedgerEntryForm';
 import { LedgerCharts } from '@/components/ledger/LedgerCharts';
 import { AccountsManager } from '@/components/ledger/AccountsManager';
@@ -79,12 +82,33 @@ type TypeFilter = 'all' | 'income' | 'expense';
 const MoneyLedger = () => {
   const { toast } = useToast();
 
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [entries, setEntries] = useState<LedgerEntry[]>([]);
-  const [categories, setCategories] = useState<LedgerCategory[]>([]);
-  const [accounts, setAccounts] = useState<LedgerAccount[]>([]);
-  const [subs, setSubs] = useState<SubscriptionLike[]>([]);
+  const qc = useQueryClient();
+  // Cached per key (UI-RULES §12): a repeat visit paints the last copy at once and
+  // refreshes behind it. The subscriptions list is the same cache Subscriptions uses,
+  // so an edit there shows here without a reload.
+  const entriesQ = useListQuery<LedgerEntry>(LEDGER_ENTRIES_KEY, () => fetchLedgerEntries());
+  const categoriesQ = useListQuery<LedgerCategory>(LEDGER_CATEGORIES_KEY, () => ensureLedgerCategoriesExist());
+  const accountsQ = useListQuery<LedgerAccount>(LEDGER_ACCOUNTS_KEY, () => ensureAccountsExist());
+  // A failed subscriptions read leaves the ledger working without them, as before.
+  const subsQ = useListQuery<Subscription>(SUBSCRIPTIONS_KEY, () => fetchSubscriptions());
+  const entries = entriesQ.data;
+  const setEntries = entriesQ.setData;
+  const categories = categoriesQ.data;
+  const accounts = accountsQ.data;
+  const loading = entriesQ.isPending || categoriesQ.isPending || accountsQ.isPending || subsQ.isLoading;
+  const loadFailed = entriesQ.isLoadingError || categoriesQ.isLoadingError || accountsQ.isLoadingError;
+  const subs = useMemo<SubscriptionLike[]>(() => (subsQ.data as unknown as Array<Record<string, unknown>>).map((s) => ({
+    id: Number(s.id),
+    name: String(s.name ?? ''),
+    amount: Number(s.amount ?? 0),
+    billing_cycle: String(s.billing_cycle ?? 'monthly'),
+    start_date: String(s.start_date ?? ''),
+    end_date: (s.end_date as string) ?? null,
+    status: (s.status as string) ?? null,
+    ledger_category_id: (s.ledger_category_id as number) ?? null,
+    updated_at: (s.updated_at as string) ?? null,
+    created_at: (s.created_at as string) ?? null,
+  })), [subsQ.data]);
 
   // The month survives navigating away and back within the session.
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -116,40 +140,17 @@ const MoneyLedger = () => {
   const beginSave = () => { if (savingRef.current) return false; savingRef.current = true; setSaving(true); return true; };
   const endSave = () => { savingRef.current = false; setSaving(false); };
 
-  useEffect(() => { loadData(); }, []);
+  const retryLoad = () => {
+    for (const q of [entriesQ, categoriesQ, accountsQ, subsQ]) if (q.isError) void q.refetch();
+  };
 
-  // quiet: refresh after an accounts change without blanking the page to skeletons.
-  const loadData = async ({ quiet = false }: { quiet?: boolean } = {}) => {
+  // After an accounts change: refresh behind the page, never back to skeletons.
+  const refreshLedger = async () => {
     try {
-      if (!quiet) { setLoading(true); setLoadFailed(false); }
-      const [entriesData, cats, accs, subscriptions] = await Promise.all([
-        fetchLedgerEntries(),
-        ensureLedgerCategoriesExist(),
-        ensureAccountsExist(),
-        fetchSubscriptions().catch(() => []),
-      ]);
-      setEntries(entriesData);
-      setCategories(cats);
-      setAccounts(accs);
-      setSubs((subscriptions as Array<Record<string, unknown>>).map((s) => ({
-        id: Number(s.id),
-        name: String(s.name ?? ''),
-        amount: Number(s.amount ?? 0),
-        billing_cycle: String(s.billing_cycle ?? 'monthly'),
-        start_date: String(s.start_date ?? ''),
-        end_date: (s.end_date as string) ?? null,
-        status: (s.status as string) ?? null,
-        ledger_category_id: (s.ledger_category_id as number) ?? null,
-        updated_at: (s.updated_at as string) ?? null,
-        created_at: (s.created_at as string) ?? null,
-      })));
-      setLoadFailed(false);
+      await qc.refetchQueries({ queryKey: ['ledger'], type: 'active' }, { throwOnError: true });
     } catch (error) {
-      console.error('Error loading ledger data:', error);
-      if (quiet) toast({ title: 'Couldn’t refresh the ledger', description: 'Reload the page to see the latest.', variant: 'destructive' });
-      else setLoadFailed(true);
-    } finally {
-      setLoading(false);
+      console.error('Error refreshing ledger data:', error);
+      toast({ title: 'Couldn’t refresh the ledger', description: 'Reload the page to see the latest.', variant: 'destructive' });
     }
   };
 
@@ -316,11 +317,9 @@ const MoneyLedger = () => {
 
   // Delete at once, with Undo (UI-RULES §6): Undo writes the same entry back.
   const handleDelete = async (entry: LedgerEntry) => {
-    setEntries((list) => list.filter((e) => e.id !== entry.id));
     try {
-      await deleteLedgerEntry(entry.id);
+      await optimistic<LedgerEntry>(qc, LEDGER_ENTRIES_KEY, (list) => list.filter((e) => e.id !== entry.id), () => deleteLedgerEntry(entry.id));
     } catch {
-      setEntries((list) => [entry, ...list]);
       toast({ title: 'Couldn’t delete the entry', description: 'It’s back in the list. Try again.', variant: 'destructive' });
       return;
     }
@@ -420,7 +419,7 @@ const MoneyLedger = () => {
     <PageShell title="Money Ledger" subtitle="Money in hand, and where it went" icon={Wallet} actions={actions} mobileActions={mobileActions}>
       {entryDialog('add')}
       {entryDialog('edit')}
-      <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={() => loadData({ quiet: true })} />
+      <AccountsManager open={accountsOpen} onOpenChange={setAccountsOpen} accounts={accounts} onChanged={refreshLedger} />
 
       <div className="space-y-6">
         {/* Money in hand: the app's one display number (UI-RULES §2). */}
@@ -552,7 +551,7 @@ const MoneyLedger = () => {
           ) : loadFailed ? (
             <div className="flex items-center justify-between gap-4 p-4 md:p-6">
               <p className="text-sm text-muted-foreground">The ledger didn’t load.</p>
-              <Button variant="outline" onClick={() => void loadData()}>Retry</Button>
+              <Button variant="outline" onClick={retryLoad}>Retry</Button>
             </div>
           ) : rows.length === 0 ? (
             filtering ? (

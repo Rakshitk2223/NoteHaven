@@ -13,6 +13,11 @@ export type { LedgerEntry, LedgerCategory, LedgerSummary };
 // called it — categories are seeded and read through lib/category-init.ts
 // instead — so it was removed in the audit dead-code pass (DEAD-03).
 
+/** TanStack keys for the ledger page (one place, so writers elsewhere can patch them). */
+export const LEDGER_ENTRIES_KEY = ['ledger', 'entries'] as const;
+export const LEDGER_CATEGORIES_KEY = ['ledger', 'categories'] as const;
+export const LEDGER_ACCOUNTS_KEY = ['ledger', 'accounts'] as const;
+
 export async function fetchLedgerEntries(
   startDate?: string,
   endDate?: string,

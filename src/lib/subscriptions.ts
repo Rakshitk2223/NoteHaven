@@ -34,6 +34,10 @@ export async function fetchSubscriptionCategories(): Promise<SubscriptionCategor
 // SUBSCRIPTION OPERATIONS
 // ============================================
 
+/** One cache for the list: Subscriptions and Money Ledger both read it. */
+export const SUBSCRIPTIONS_KEY = ['subscriptions', 'list'] as const;
+export const SUBSCRIPTION_CATEGORIES_KEY = ['subscriptions', 'categories'] as const;
+
 export async function fetchSubscriptions(): Promise<Subscription[]> {
   const { data: { session } } = await supabase.auth.getSession();
   const user = session?.user;
@@ -95,6 +99,18 @@ export async function createSubscription(
   // No ledger row is written here. Each renewal's expense is derived at read
   // time by deriveSubscriptionCharges() in lib/ledger.ts, so editing or
   // cancelling a subscription self-corrects retroactively.
+  return data as unknown as Subscription;
+}
+
+/** Undo of a delete: the same subscription back (a new id), so its charges return to the ledger. */
+export async function restoreSubscription(sub: Subscription): Promise<Subscription> {
+  const { id: _id, category: _category, ...row } = sub;
+  const { data, error } = await supabase
+    .from('subscriptions')
+    .insert([row])
+    .select('*, category:subscription_categories(*)')
+    .single();
+  if (error) throw error;
   return data as unknown as Subscription;
 }
 
