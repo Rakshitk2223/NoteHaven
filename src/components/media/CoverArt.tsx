@@ -17,8 +17,10 @@ interface CoverArtProps {
 }
 
 /**
- * A cover over the gradient letter tile, for the grid and the detail hero alike:
- * a missing, loading, failed or 1px-blank image never leaves an empty box.
+ * A cover, for the grid and the detail hero alike. The letter tile means "no cover"
+ * (none stored, or it failed / is a 1px blank), never "not yet": while a cover loads
+ * the box is a quiet placeholder, and the art appears whole once decoded (no letter
+ * under it, no strips painting in).
  * Render inside a `relative` sized container. A cover in NoteHaven storage loads its
  * 400 px thumbnail first (S4) and falls back to the full image when there's none.
  */
@@ -40,10 +42,11 @@ export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl
     if (!el && prev && !(prev.complete && prev.naturalWidth > 0)) prev.src = '';
     img.current = el;
   }, []);
+  const noCover = !shown || failed;
   return (
     <>
-      <span ref={tile} aria-hidden="true" className={cn('absolute inset-0 grid place-items-center bg-gradient-brand-soft font-extrabold text-primary', letterClassName)}>
-        {initialsOf(title, initials)}
+      <span ref={tile} aria-hidden="true" className={cn('absolute inset-0 grid place-items-center', noCover ? cn('bg-gradient-brand-soft font-extrabold text-primary', letterClassName) : 'bg-muted')}>
+        {noCover && initialsOf(title, initials)}
       </span>
       {shown && !failed && (near || loaded) && (
         <img
@@ -60,7 +63,7 @@ export function CoverArt({ src, title, initials = 2, letterClassName = 'text-2xl
             else setFailed(true);
           }}
           onLoad={(e) => { if (e.currentTarget.naturalWidth < 2) setFailed(true); else setLoaded(true); }}
-          className={cn('relative h-full w-full object-cover', imgClassName)}
+          className={cn('relative h-full w-full object-cover', !loaded && 'opacity-0', imgClassName)}
         />
       )}
     </>
