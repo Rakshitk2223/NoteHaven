@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageShell } from '@/components/PageShell';
 import { ListRows, ListRow, ListSkeleton, LoadError } from '@/components/ListPage';
-import { searchByTag, type TaggedItems, type Tag } from '@/lib/tags';
+import { fetchUserTags, searchByTag, type TaggedItems, type Tag } from '@/lib/tags';
+import { TagCleanup } from '@/components/TagCleanup';
+import { useListQuery } from '@/hooks/use-list-query';
 import { supabase } from '@/integrations/supabase/client';
 
 /** The tag's row (for its colour) plus everything that carries it. */
@@ -51,6 +53,9 @@ export default function TagView() {
   const total = items
     ? items.notes.length + items.tasks.length + items.media.length + items.prompts.length + items.snippets.length + items.workProjects.length
     : 0;
+  // Every tag, for the rename clash check and the merge list (the ['tags'] cache /tags shares).
+  const { data: allTags } = useListQuery<Tag>(['tags'], fetchUserTags);
+  const cleanup = data?.tag ? <TagCleanup tag={data.tag} allTags={allTags} used={total > 0} /> : undefined;
 
   return (
     <PageShell
@@ -58,6 +63,8 @@ export default function TagView() {
       icon={TagIcon}
       maxWidth="5xl"
       subtitle={!isPending && total > 0 ? `${total} tagged ${total === 1 ? 'item' : 'items'}` : undefined}
+      actions={cleanup}
+      mobileActions={cleanup}
       hideSearch
     >
       {isPending ? (

@@ -158,7 +158,9 @@ items appended automatically.
 - **Bucket List:** items with a category and a status (dreaming / planned / achieved), a target date and
   Openverse image suggestions.
 - **Tags:** `/tags` lists every tag; `/tags/:name` shows notes, tasks, media, prompts, snippets and work
-  projects carrying it. Tag badges link there.
+  projects carrying it. Tag badges link there. Its ⋯ menu: Rename (Undo), Merge into… (confirm with counts),
+  Delete while unused (Undo); `lib/tag-cleanup.ts` + pure `lib/tag-merge.ts` (`TAG_JUNCTIONS` lists every
+  `*_tags` table; a new junction table goes there).
 - **Settings:** a searchable rail (`?section=`, default `account`) over eleven section files in
   `src/pages/settings/`, built from `components/settings/primitives.tsx`:
 

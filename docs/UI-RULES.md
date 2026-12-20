@@ -175,7 +175,10 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
   - **Prefer Undo over confirm** for single, reversible actions: delete with an Undo toast, untick,
     archive.
   - Confirms that stay: deleting a Vault folder (everything inside goes), and removing a Ledger
-    account (its entries are moved to another account).
+    account (its entries are moved to another account), and merging one tag into another
+    (Tags → ⋯ → Merge into…). A merge can't be undone in one tap, so the confirm leads with the
+    counts: "Move 12 notes and 3 tasks to “work” and delete “wrok”?". Rename and Delete-unused
+    keep their Undo toasts.
 - `window.confirm` and `alert` are never used.
 
 ## 7. Forms
