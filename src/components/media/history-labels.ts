@@ -78,6 +78,14 @@ export const BURST_GAP_MS = 3 * 3600_000;
 export function collapseRuns<T extends HistRow>(lines: readonly HistLine<T>[]): HistLine<T>[] {
   const out: HistLine<T>[] = [];
   const steppable = (l: HistLine<T>) => !l.pair && !l.origin && (l.field === 'current_chapter' || l.field === 'current_episode');
+  // A line into another season (Start S5, a part move): it's logged under the NEW season, but its
+  // from_value is the old season's episode. It never joins a run (S4 E26 → S5 E1, then +1s to E9,
+  // read as "E26 → E9"), and it names the season it came from.
+  const crossed = lines.map((l, i) => {
+    if (l.pair || l.field !== 'current_episode' || l.season == null) return null;
+    const o = lines.slice(i + 1).find((x) => (x.media_id ?? null) === (l.media_id ?? null) && x.field === 'current_episode' && x.season != null);
+    return o && o.season !== l.season ? o.season : null;
+  });
   const used = new Set<number>();
   for (let i = 0; i < lines.length; i++) {
     if (used.has(i)) continue;
@@ -88,7 +96,7 @@ export function collapseRuns<T extends HistRow>(lines: readonly HistLine<T>[]): 
     for (let j = i + 1; steppable(newest) && j < lines.length; j++) {
       const older = lines[j];
       if (used.has(j) || (older.media_id ?? null) !== (newest.media_id ?? null)) continue;
-      const joins = steppable(older) && older.field === oldest.field && (older.season ?? null) === (oldest.season ?? null)
+      const joins = crossed[j] == null && steppable(older) && older.field === oldest.field && (older.season ?? null) === (oldest.season ?? null)
         && older.to_value === oldest.from_value
         && Date.parse(oldest.created_at) - Date.parse(older.created_at) <= BURST_GAP_MS;
       if (!joins) break;
@@ -106,7 +114,11 @@ export function collapseRuns<T extends HistRow>(lines: readonly HistLine<T>[]): 
       }
     }
     for (const k of run) used.add(k);
-    if (run.length === 1) { out.push(newest); continue; }
+    if (run.length === 1) {
+      const from = crossed[i];
+      out.push(from == null ? newest : { ...newest, fromText: logValueText(newest.field, newest.from_value, from) });
+      continue;
+    }
     if ((oldest.from_value ?? 0) === (newest.to_value ?? 0)) continue; // a mis-tap and its fix: nothing happened
     out.push({
       ...newest,

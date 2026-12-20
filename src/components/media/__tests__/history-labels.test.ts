@@ -57,6 +57,11 @@ describe('collapseRuns: History as he would tell it', async () => {
     expect(collapseRuns(historyLines([st(2, 'Completed', 'Plan to Watch', 1, 'undo'), st(1, 'Plan to Watch', 'Completed', 0)]))).toEqual([]);
     expect(collapseRuns(historyLines([st(1, 'Plan to Watch', 'Completed', 0)]))).toHaveLength(1);
   });
+  it('a move into the next season stays its own line, named from the old season; the +1s after it are one line', () => {
+    const ep = (id: number, from: number, to: number, season: number, min: number) => ({ ...r(id, 1, from, to, min), field: 'current_episode', season });
+    expect(text([ep(5, 2, 3, 5, 4), ep(4, 1, 2, 5, 3), ep(3, 26, 1, 5, 2), ep(2, 25, 26, 4, 1)]))
+      .toEqual(['1: S5 · E1 → S5 · E3', '1: S4 · E26 → S5 · E1', '1: S4 · E25 → S4 · E26']);
+  });
   it('separate sittings, a jump that doesn\'t chain, and import lines stay separate', () => {
     expect(text([r(2, 1, 42, 43, 60 * 5), r(1, 1, 41, 42, 0)])).toEqual(['1: Ch 42 → Ch 43', '1: Ch 41 → Ch 42']);
     expect(text([r(2, 1, 50, 51, 1), r(1, 1, 41, 42, 0)])).toEqual(['1: Ch 50 → Ch 51', '1: Ch 41 → Ch 42']);
