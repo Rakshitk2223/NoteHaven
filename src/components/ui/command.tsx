@@ -4,6 +4,8 @@ import { Command as CommandPrimitive } from "cmdk"
 import { Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useKeyboardInset } from "@/hooks/use-keyboard-inset"
+import { useMediaQuery } from "@/hooks/use-media-query"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 
 const Command = React.forwardRef<
@@ -26,11 +28,16 @@ const CommandDialog = ({
   commandProps,
   ...props
 }: DialogProps & { commandProps?: React.ComponentPropsWithoutRef<typeof CommandPrimitive> }) => {
+  // On a phone the palette is a bottom sheet, and iOS doesn't shrink the page for the keyboard:
+  // without this the results sit behind it. The sheet rides on top of the keyboard instead.
+  const phone = useMediaQuery("(max-width: 639px)")
+  const keyboard = useKeyboardInset(phone && !!props.open)
   return (
     <Dialog {...props}>
       {/* A toast's action (⌘K's "Undo all") stays tappable with the palette open: a press on a
           toast isn't an outside press, so it doesn't close the palette and swallow the tap. */}
       <DialogContent className="overflow-hidden p-0 pt-4 pb-[env(safe-area-inset-bottom)] sm:pt-0 sm:pb-0 max-w-xl data-[state=open]:duration-base"
+        style={keyboard ? { bottom: keyboard, paddingBottom: 0, maxHeight: `calc(100dvh - ${keyboard}px - 1.5rem - env(safe-area-inset-top))` } : undefined}
         onInteractOutside={(e) => { if ((e.target as Element | null)?.closest?.('[data-toast-viewport]')) e.preventDefault(); }}>
         {/* Radix logs an accessibility error without these, and screen readers
             announced the palette as an unlabelled dialog. Visually hidden so the
@@ -51,7 +58,8 @@ const CommandInput = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Input>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
 >(({ className, ...props }, ref) => (
-  <div className="flex items-center border-b border-border px-4" cmdk-input-wrapper="">
+  // pr clears the dialog's 44 px close button, so a long query never runs under it.
+  <div className="flex items-center border-b border-border pl-4 pr-[52px] sm:pr-[56px]" cmdk-input-wrapper="">
     <Search className="mr-2 h-5 w-5 shrink-0 text-muted-foreground" />
     <CommandPrimitive.Input
       ref={ref}
