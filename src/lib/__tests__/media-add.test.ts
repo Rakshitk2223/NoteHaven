@@ -348,6 +348,17 @@ describe('a single link has its own Undo', () => {
     expect(m.canUndoLink(77)).toBe(false);
     expect(await m.undoLink(77)).toBe(false); // nothing left to undo
   });
+  it('reports linked as soon as the link is written; the details follow behind (they can queue for seconds)', async () => {
+    const details = deferred<unknown>();
+    refreshLinked.mockReturnValueOnce(details.p);
+    linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });
+    expect(await m.linkExisting(79, '[audit] Mine', cand())).toEqual({ linked: true });
+    expect(refreshLinked).toHaveBeenCalledWith(79); // asked for, not waited on
+    expect(m.canUndoLink(79)).toBe(true);
+    details.resolve({ ok: true, detail: {}, latestGrew: false, latestChanged: false, undo: async () => true });
+    await settle();
+    expect(m.getLinkJob(79)).toBeUndefined();
+  });
   it('a failed link reports not linked (it shows on the poster with Retry)', async () => {
     linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
     expect(await m.linkExisting(78, '[audit] Mine', cand())).toEqual({ linked: false });
@@ -380,6 +391,7 @@ describe('a landed link refreshes the wall and an open sheet (page-level, not th
     linkEntry.mockResolvedValueOnce({ ok: true, detail: {}, undo: async () => true });
     await m.linkExisting(300, '[audit] Mine', cand());
     expect(keys).toContain('mediaWall');
+    await settle(); // its details land behind it
     // A failed link, then Retry
     keys.length = 0;
     linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });

@@ -212,7 +212,8 @@ export async function resumeLinkJobs(now = Date.now(), schedule: (fn: () => void
   return stale.length;
 }
 
-async function runLinkNow(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false): Promise<void> {
+/** onLinked: called once the link itself is written, before its details are fetched behind it. */
+async function runLinkNow(id: number, title: string, candidate: AddableCandidate, mode: 'link' | 'details', existing = false, onLinked?: () => void): Promise<void> {
   rememberFindParts(id, candidate.parts);
   const base = { id, title, candidate, ...(existing ? { existing: true } : {}) };
   setJob(id, { ...base, state: 'linking', at: Date.now() });
@@ -241,6 +242,7 @@ async function runLinkNow(id: number, title: string, candidate: AddableCandidate
       keepUndo(id, r.undo);
       setJob(id, null);
       for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
+      onLinked?.();
       // Behind it: the source's details by id (latest chapter, the shared meta) and a show's season list.
       const [detail, shape] = await Promise.all([refreshLinked(id).catch(() => null), linkStructure(id, candidate.structure)]);
       if (!linkUndos.has(id)) { await shape.undo?.().catch(() => false); return; } // he took the link off meanwhile
@@ -281,7 +283,11 @@ export function retryLink(id: number): Promise<void> {
 export async function linkExisting(id: number, title: string, candidate: AddableCandidate): Promise<{ linked: boolean }> {
   const j = getLinkJob(id);
   if (j?.state === 'linking') return { linked: false };
-  await runLink(id, title, candidate, 'link', true);
+  // Settles when the link is written, not after its details: those are source calls that can queue
+  // behind the update pass for seconds, and "Linking…" sat on screen meanwhile. They follow behind.
+  let landed: () => void = () => {};
+  const written = new Promise<void>((r) => { landed = r; });
+  await Promise.race([written, runLinkNow(id, title, candidate, 'link', true, landed)]);
   const after = getLinkJob(id);
   return { linked: canUndoLink(id) && (!after || after.state !== 'failed') };
 }
