@@ -7,6 +7,9 @@ let journal: Row[] = [];
 const logs: Row[] = [];
 /** Migration 33: the journal's FK is ON DELETE SET NULL (was CASCADE). */
 let setNull = false;
+/** media_tracker_touch_activity (00 baseline): any progress / rating / status change stamps NOW(). */
+let trigger = false;
+const TOUCHES = ['current_episode', 'current_chapter', 'current_season', 'rating', 'status'];
 
 function builder(table: string) {
   const q = {
@@ -52,7 +55,11 @@ function builder(table: string) {
       // media_tracker update / delete, guarded
       const hit = [...tracker.values()].filter((r) => q.matches(r));
       for (const r of hit) {
-        if (q._op === 'update') tracker.set(r.id as number, { ...r, ...q._patch });
+        if (q._op === 'update') {
+          const next = { ...r, ...q._patch };
+          if (trigger && TOUCHES.some((c) => (next[c] ?? null) !== (r[c] ?? null))) next.last_activity_at = 'NOW()';
+          tracker.set(r.id as number, next);
+        }
         if (q._op === 'delete') {
           tracker.delete(r.id as number);
           if (setNull) for (const j of journal) { if (j.media_id === r.id) j.media_id = null; }
@@ -72,7 +79,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: fake }));
 
 const { writeJournal, undoBatch, latestUndoableBatch, undoSummary } = await import('../media-bulk');
 
-beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; setNull = false; });
+beforeEach(() => { tracker.clear(); journal = []; logs.length = 0; setNull = false; trigger = false; });
 
 describe('bulk journal + undo', () => {
   it('restores rows that still hold what the change wrote, and logs a History undo row', async () => {
@@ -88,6 +95,21 @@ describe('bulk journal + undo', () => {
     await Promise.resolve();
     expect(logs[0]).toMatchObject({ media_id: 1, from_value: 40, to_value: 10, kind: 'undo', origin: 'tachimanga' });
     expect(journal.every((j) => j.undone_at)).toBe(true);
+  });
+
+  it('an undo ends on his own last activity, not the time of the undo (the trigger re-stamps a status write)', async () => {
+    trigger = true;
+    const at = '2026-06-22T09:14:03.123456+00:00';
+    tracker.set(1, { id: 1, user_id: 'u', status: 'Plan to Watch', last_activity_at: at });
+    tracker.set(2, { id: 2, user_id: 'u', status: 'Completed', last_activity_at: '2026-12-20T07:00:00+00:00' }); // changed since
+    await writeJournal('b8', 'status', [1, 2].map((media_id) => ({
+      media_id, op: 'update' as const,
+      before: { status: 'Watching', last_activity_at: at },
+      after: { status: 'Plan to Watch', last_activity_at: at },
+    })));
+    expect(await undoBatch('b8')).toMatchObject({ restored: 1, skipped: 1 });
+    expect(tracker.get(1)).toMatchObject({ status: 'Watching', last_activity_at: at });
+    expect(tracker.get(2)).toMatchObject({ status: 'Completed', last_activity_at: '2026-12-20T07:00:00+00:00' });
   });
 
   it('skips a row changed since (a +1 after the import) instead of clobbering it', async () => {

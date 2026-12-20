@@ -272,6 +272,19 @@ export async function restoreEntry(e: JournalEntry, kind: BulkKind, userId: stri
   const { data, error } = await q.select('id');
   if (error) throw error;
   if (!data?.length) return 'skipped';
+  // The activity trigger (00 baseline) stamps NOW() on any progress / rating / status change, even
+  // in the UPDATE that also sets last_activity_at. Written alone it's left be: put his own time back,
+  // guarded on what was just restored.
+  if (e.before && 'last_activity_at' in e.before) {
+    const restored = Object.fromEntries(Object.entries(e.before).filter(([k]) => k !== 'last_activity_at'));
+    const back = guardOn(
+      supabase.from('media_tracker').update({ last_activity_at: e.before.last_activity_at } as never)
+        .eq('id', e.media_id).eq('user_id', userId) as unknown as Guarded,
+      restored,
+    );
+    const { error: atErr } = await back.select('id');
+    if (atErr) console.error('Could not put last activity back:', atErr);
+  }
   // History is append-only: a progress restore gets its own undo rows.
   if (PROGRESS_COLS.some((c) => c in e.after)) {
     const pick = (o: Record<string, unknown>) =>
