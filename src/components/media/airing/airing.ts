@@ -96,15 +96,16 @@ function hisLabel(i: AiringItem, episode: number, season: number | null): string
   return season === hisSeason + 1 && episode === 1 ? `S${season} E1` : null;
 }
 
-/** "When" in a few characters: 18:30 within 24 h, else today / Fri (this week) / 2 Jan. */
+/** "When" in a few characters: 18:30 later today, Mon 07:30 tomorrow within 24 h, else today / Fri (this week) / 2 Jan. */
 function whenShort(a: Airing, now: number): string {
-  if (a.timed && a.at - now < 24 * HOUR) return clock(a.at);
   const d = daysAway(a.at, now);
+  // A bare clock is today's; tomorrow's names its day, so 07:30 never reads as this morning.
+  if (a.timed && a.at - now < 24 * HOUR) return d <= 0 ? clock(a.at) : `${weekday(a.at)} ${clock(a.at)}`;
   if (d <= 0) return 'today';
   return d < 7 ? weekday(a.at) : dayMonth(a.at);
 }
 
-/** The card's part: "E22 Fri" · "E22 18:30" · "E22 2 Jan" · "S5 E1 Sat" · "Next Sat" (numbering differs). */
+/** The card's part: "E22 Fri" · "E22 18:30" · "E22 Mon 07:30" · "E22 2 Jan" · "S5 E1 Sat" · "Next Sat" (numbering differs). */
 export const airingCaption = (a: Airing, now: number): string => `${a.label ?? 'Next'} ${whenShort(a, now)}`;
 
 function inText(a: Airing, now: number): string | null {

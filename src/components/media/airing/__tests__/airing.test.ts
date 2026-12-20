@@ -21,9 +21,9 @@ describe('airing countdown', () => {
     expect(both({ episode: 22, airs_at: iso(25, 18, 30) })).toEqual(['E22 Fri', 'Next: E22 · Fri 18:30 · in 5 days']);
   });
 
-  it('within 24 h: the time, never the day', () => {
+  it('within 24 h: the time; tomorrow’s names its day, so it never reads as this morning', () => {
     expect(both({ episode: 22, airs_at: iso(20, 18) })).toEqual(['E22 18:00', 'Next: E22 · today 18:00 · in 8 hours']);
-    expect(both({ episode: 22, airs_at: iso(21, 9) })).toEqual(['E22 09:00', 'Next: E22 · tomorrow 09:00 · in 23 hours']);
+    expect(both({ episode: 22, airs_at: iso(21, 9) })).toEqual(['E22 Mon 09:00', 'Next: E22 · tomorrow 09:00 · in 23 hours']);
     expect(both({ episode: 22, airs_at: iso(20, 10, 20) })[1]).toBe('Next: E22 · today 10:20 · in 20 min');
   });
 
@@ -51,7 +51,7 @@ describe('airing countdown', () => {
     // Seen on his wall: he's on S2 · E22, the source says S1 E54; he's on E86, it says E172.
     expect(both({ episode: 54, season: 1, airs_at: iso(26, 18) }, show({ current_season: 2, current_episode: 22 })))
       .toEqual(['Next Sat', 'Next: new episode · Sat 18:00 · in 6 days']);
-    expect(both({ episode: 172, airs_at: iso(21, 7, 30) }, show({ current_season: null, current_episode: 86 }))[0]).toBe('Next 07:30');
+    expect(both({ episode: 172, airs_at: iso(21, 7, 30) }, show({ current_season: null, current_episode: 86 }))[0]).toBe('Next Mon 07:30');
     expect(both({ episode: 3, season: 5, airs_at: iso(26, 18) })[0]).toBe('Next Sat');
   });
 
