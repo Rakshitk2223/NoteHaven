@@ -1642,6 +1642,20 @@ export type Database = {
     }
     Functions: {
       cleanup_empty_tags: { Args: never; Returns: undefined }
+      // The wall's link facts in one read (migration 35): his linked titles' source rows.
+      get_wall_source_facts: {
+        Args: never
+        Returns: {
+          source: string
+          source_id: string
+          title: string
+          alt_titles: string[] | null
+          country: string | null
+          format: string | null
+          medium: string | null
+          latest_chapter: number | null
+        }[]
+      }
       // Share-link access to notes (migration 19). The share id is the secret;
       // `shared_notes` and `notes` are not readable by recipients directly.
       get_shared_note: {

@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { linkSuspect } from '@/lib/link-suspect';
 import { addKeep, isKeptIn, readKeeps, writeSuspectIds } from '@/lib/link-keep';
 import type { LinkSourceFacts } from '@/components/media/wall/CheckLinksSheet';
+import { takeWallFacts } from '@/lib/wall-facts';
 import type { MediaItem } from '@/components/media/types';
 
 const CHUNK = 150;
@@ -16,6 +17,13 @@ export const metaKey = (source: string, id: string) => `${source}:${id}`;
 
 async function loadFacts(pairs: Array<{ source: string; id: string }>): Promise<Map<string, LinkSourceFacts>> {
   const out = new Map<string, LinkSourceFacts>();
+  // The one read started with the wall (migration 35), when there is one: same rows, one round trip.
+  const early = await takeWallFacts();
+  if (early) {
+    const want = new Set(pairs.map((p) => metaKey(p.source, p.id)));
+    for (const r of early) { const k = metaKey(r.source, r.source_id); if (want.has(k)) out.set(k, r); }
+    return out;
+  }
   const bySource = new Map<string, string[]>();
   for (const p of pairs) bySource.set(p.source, [...(bySource.get(p.source) ?? []), p.id]);
   // Every chunk at once (one round trip, not ten in a row: the hero waits on this).

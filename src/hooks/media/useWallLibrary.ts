@@ -13,6 +13,7 @@ import { fetchAllRows } from '@/lib/fetch-all';
 import { loadCategories, toTypeDefs, type MediaCategory } from '@/lib/media-categories';
 import { setCustomTypes } from '@/lib/media-types';
 import { normalizeMediaItem, type MediaItem } from '@/components/media/types';
+import { startWallFacts } from '@/lib/wall-facts';
 
 export const WALL_KEY = ['mediaWall'] as const;
 export const CATEGORIES_KEY = ['mediaCategories'] as const;
@@ -51,7 +52,14 @@ export const isTimeout = (e: unknown): boolean => {
  */
 export const wallRetry = (_failures: number, _e: unknown): boolean => false;
 
-async function loadWall(): Promise<WallRow[]> {
+/** How long the link facts stay fresh (useLinkSuspects' staleTime); a fresh copy needs no early read. */
+const FACTS_FRESH_MS = 6 * 60 * 60_000;
+
+async function loadWall({ client }: { client: QueryClient }): Promise<WallRow[]> {
+  // His link facts in one read, alongside the wall (migration 35), unless a fresh copy is cached already.
+  const fresh = client.getQueryCache().findAll({ queryKey: ['linkSourceFacts'] })
+    .some((q) => q.state.data !== undefined && Date.now() - q.state.dataUpdatedAt < FACTS_FRESH_MS);
+  if (!fresh) startWallFacts();
   return withDeadline(loadWallRows(), WALL_DEADLINE_MS);
 }
 

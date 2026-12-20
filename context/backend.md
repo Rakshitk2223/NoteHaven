@@ -154,6 +154,7 @@ Not tables: the recipe pantry (`localStorage.recipesPantry`) and command "projec
 | `get_calendar_events(p_user_id, p_start_date, p_end_date)` | `event_id, event_type, title, event_date, color, data` across tasks, birthdays, subscriptions, countdowns, notes and media release dates. Since 25: birthdays are generated once per year in the range (January views work, 29 Feb safe), and active monthly / yearly subscriptions project every renewal in the range (`event_id` `subscription_<id>_<k>`), computed on read | DEFINER, pinned; **raises 42501 unless `p_user_id = auth.uid()`**; authenticated only | `hooks/useCalendar.ts` |
 | `get_upcoming_renewals(p_user_id, p_days = 30)` | `id, name, amount, billing_cycle, next_renewal_date, days_until, status`; overdue renewals come back with a negative `days_until` | DEFINER, pinned; same `auth.uid()` check; authenticated only | `lib/subscriptions.ts` `getUpcomingRenewals` ← Dashboard only |
 | `get_monthly_ledger_summary(p_user_id, p_year, p_month)` | `total_income, total_expense, net_balance` | INVOKER (RLS scopes it), pinned | `lib/ledger.ts` `getLedgerSummary` |
+| `get_wall_source_facts()` (35) | `source, source_id, title, alt_titles, country, format, medium, latest_chapter` from `media_source_meta` for his linked titles, one row per work (paged past PostgREST's 1000-row cap by the caller) | INVOKER (his own-rows RLS on `media_tracker`), STABLE, pinned; authenticated only | `lib/wall-facts.ts` (started with the wall; `useLinkSuspects` falls back to chunked selects when it's missing or fails) |
 | `normalize_tag_name(text)`, `cleanup_empty_tags()` | — | INVOKER | nothing calls them |
 
 `show_limit` / `show_trgm` in `types.ts` are pg_trgm internals, not app functions.
@@ -354,9 +355,12 @@ privileges.
 | `31_media_categories.sql` | `media_categories` (his own categories), `media_tracker.structure_source` / `structure_id` and `part_progress`, `media_progress_log.part_key`; `type` CHECK opened to any 1–40 character name; journal `kind` gains `category`. One transaction; verify SELECT | yes |
 | `32_media_source_parts.sql` | `media_source_meta.parts` (JSONB array ≤ 200) and `parts_complete`; still edge-only writes. One transaction; verify SELECT | yes |
 | `33_media_history_status.sql` | `media_progress_log.from_status` / `to_status` and `field` CHECK + `status` (a film marked Watched is a History line); `media_bulk_journal.media_id` nullable, FK CASCADE → **SET NULL** (a deleted title keeps its journal entries; Undo skips them). Adds / widens only, no row touched. One transaction; verify SELECT. The app works before and after it | yes |
+| `34_media_merge.sql` | `media_tracker.merged_into` (self-FK, ON DELETE SET NULL, never its own id); journal `kind` gains `merge` and `status`. Adds / widens only, no row touched. One transaction; verify SELECT | yes |
+| `35_wall_source_facts.sql` | `get_wall_source_facts()` (INVOKER, STABLE; EXECUTE for authenticated only): the wall's link facts in one read. No table, policy or row touched. One transaction; read-only verify queries in the footer | yes |
 
-All of `00`–`33` are applied on production (24–27 with fix batch 1; 28 on 2026-09-28; 29 and 30 on
-2026-09-29, each ahead of the code that uses it; 33 on 2026-12-02). **Next new file: `34_*.sql`.**
+All of `00`–`34` are applied on production (24–27 with fix batch 1; 28 on 2026-09-28; 29 and 30 on
+2026-09-29, each ahead of the code that uses it; 33 on 2026-12-02; 34 on 2026-12-20). `35` is written
+and the app works before and after it is pasted. **Next new file: `36_*.sql`.**
 
 `00` sections: 01 core tables · 02 tags, ledger, subscriptions, birthdays, countdowns, shared notes,
 snippets, calendar RPC · 03 `media_metadata` · 04 `user_preferences` · 05 `cover_image` + pg_trgm ·
