@@ -151,11 +151,11 @@ export const progressOf = (r: Pick<ResolveRow, 'type' | 'current_chapter' | 'cur
 
 /** One title's search result → its proposal band and top 3 distinct works. */
 export function classify(
-  row: Pick<ResolveRow, 'title' | 'type' | 'current_chapter' | 'current_episode'>,
+  row: Pick<ResolveRow, 'title' | 'type' | 'current_chapter' | 'current_episode'> & Pick<Partial<ResolveRow>, 'current_season'>,
   result: SearchResult,
 ): { band: Exclude<ProposalBand, 'duplicate'>; candidates: ProposalCandidate[] } {
   const withFit = result.candidates.map((c) => ({ ...c, fit: typeFit(c, row.type) }));
-  const picked = pickLink({ title: row.title, type: row.type, progress: progressOf(row) }, withFit);
+  const picked = pickLink({ title: row.title, type: row.type, progress: progressOf(row), season: row.current_season ?? null }, withFit);
   const { ranked } = picked;
   // A close match (the edge's relaxed search: a typo, a half-remembered title) is never certain: he picks.
   const band = picked.band === 'auto' && (ranked[0] as { close?: boolean } | undefined)?.close ? 'review' : picked.band;

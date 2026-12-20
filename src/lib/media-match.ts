@@ -1,8 +1,8 @@
 // Media v2 · match scoring (PURE — no network, no Supabase; Vitest-covered).
 //
 // How confident are we that a source candidate IS the entry the user typed?
-//   score >= 0.9  → auto-link          (band 'auto')
-//   0.6 – 0.9     → ask the user       (band 'review')
+//   sureMatch     → auto-link          (band 'auto': a rule, not a score)
+//   score >= 0.6  → ask the user       (band 'review')
 //   < 0.6         → leave unlinked     (band 'none')
 //
 // Signals, in order of weight:
@@ -28,13 +28,15 @@ export const REVIEW_MIN = 0.6;
 /** The parts of a candidate the scorer reads (so tests can use plain objects). */
 export type MatchCandidate = Pick<Candidate,
   'title' | 'alt_titles' | 'medium' | 'format' | 'country' | 'chapters' | 'latest_chapter' | 'year'>
-  & { source?: string };
+  & { source?: string; source_id?: string; episodes?: number | null };
 
 export interface MatchQuery {
   title: string;
   type: TrackerType;
   /** The user's current chapter/episode, when known. */
   progress?: number | null;
+  /** His current season (a show), when known: past season 1, an episode count can't contradict. */
+  season?: number | null;
   /** A year hint, when known. */
   year?: number | null;
 }
@@ -198,6 +200,8 @@ export function scoreCandidate(q: MatchQuery, c: MatchCandidate): number {
   const allNorm = titles.map(loose);
   // Spin-offs (and the novel of a comic) when the query doesn't ask for one.
   if (!SPINOFF_RE.test(qNorm) && SPINOFF_RE.test(loose(c.title))) s *= 0.8;
+  // A special, OVA, film or music video of a show ranks under the show itself unless he named one.
+  if (sideFormat(c) && !SIDE_WORDS.test(qNorm)) s *= 0.85;
 
   // Season mismatch: a named season on one side only, or different numbers.
   const qs = seasonOf(qNorm);
@@ -229,6 +233,99 @@ export function sameWork(a: MatchCandidate, b: MatchCandidate): boolean {
   return Math.max(...aTitles.map((t) => titleScore(t, bTitles))) >= 0.95;
 }
 
+// ---------------------------------------------------------------------------
+// Sure: the only way to band 'auto' (his rules, 2026-12-20; .planning/media-perfect.md 1b)
+// ---------------------------------------------------------------------------
+// A rule, not a score: "fuzzy on the correct name". The score still ranks and
+// still decides review vs none; only sureMatch says a title links by itself.
+
+/** An anime entry that isn't the show: special, OVA, film, music video. */
+const SIDE_FORMATS = new Set(['special', 'ova', 'movie', 'music']);
+const SIDE_WORDS = /\b(specials?|ova|oad|movie|film|music)\b/;
+const sideFormat = (c: Pick<MatchCandidate, 'medium' | 'format'>) => c.medium === 'anime' && SIDE_FORMATS.has((c.format || '').toLowerCase());
+
+/** An alias that names nothing on its own: under 4 letters, or an acronym ("SL", "OPM", "KnY", "FMAB"). */
+const weakAlias = (raw: string) => {
+  const compact = normalizeTitle(raw).replace(/ /g, '');
+  if (compact.length < 4) return true;
+  const bare = raw.trim();
+  return !/\s/.test(bare) && bare.length <= 6 && (bare.match(/\p{Lu}/gu)?.length ?? 0) >= 2;
+};
+
+/**
+ * The same name, typo-tolerant on the WHOLE name only: equal after normalising
+ * (case, accents, punctuation, brackets, a leading article, spacing), or the
+ * same words (two or more) in the same order with the same digits, each word equal
+ * or a letter off (1 for 5–7 letters, 2 for 8+, none under 5), at most 2 edits in
+ * all. Never a prefix, a shared word, or an added / dropped word.
+ */
+export function sameName(his: string, theirs: string): boolean {
+  const a = normalizeTitle(his), b = normalizeTitle(theirs);
+  if (!a || !b) return false;
+  if (a === b || a.replace(/ /g, '') === b.replace(/ /g, '')) return true;
+  const aw = a.split(' '), bw = b.split(' ');
+  // A one-word name gets no typo: "Glepnir" may be Gleipnir, "Monster" is not "Monsters". He's asked.
+  if (aw.length !== bw.length || aw.length < 2) return false;
+  const digits = (x: string) => (x.match(/\d+/g) ?? []).join(' ');
+  if (digits(a) !== digits(b)) return false;
+  let edits = 0;
+  for (let i = 0; i < aw.length; i++) {
+    if (aw[i] === bw[i]) continue;
+    const w = aw[i];
+    const slack = w.length >= 8 ? 2 : w.length >= 5 ? 1 : 0;
+    if (!slack || Math.abs(w.length - bw[i].length) > slack) return false;
+    const d = wordDistance(w, bw[i]);
+    if (d > slack) return false;
+    edits += d;
+  }
+  return edits <= 2;
+}
+
+export type NotSure = 'name' | 'kind' | 'progress' | 'year' | 'country' | 'rival';
+
+/** Rules 1–3 for one candidate: null = it passes, else the first rule it fails. */
+function sureAlone(q: MatchQuery, c: MatchCandidate): Exclude<NotSure, 'rival'> | null {
+  // 1. Same name: the title, or an alias that names something.
+  const names = [c.title, ...(c.alt_titles || []).filter((t) => t && !weakAlias(t))];
+  if (!names.some((t) => t && sameName(q.title, t))) return 'name';
+  // 2. Same kind: medium; a film is a film and a series a series; a show is not its special.
+  const d = typeDef(q.type);
+  const fmt = (c.format || '').toLowerCase();
+  const asked = (q.title || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ');
+  if (typeFit(c, q.type) === 'mismatch') return 'kind';
+  if (d.family === 'screen' && (d.kind === 'one-shot') !== (fmt === 'movie')) return 'kind';
+  if (sideFormat(c) && !SIDE_WORDS.test(asked)) return 'kind';
+  if (d.family === 'comic' && fmt === 'one-shot' && !/\bone ?shot\b/.test(asked)) return 'kind';
+  // 3. Nothing contradicts: his progress within a known count (a show's episodes only in season 1),
+  //    his year within 1, a category's countries.
+  const p = q.progress ?? null;
+  if (p != null && p > 0) {
+    const count = c.medium === 'comic' || c.medium === 'novel'
+      ? c.chapters ?? c.latest_chapter ?? null
+      : (q.season ?? 1) <= 1 ? c.episodes ?? null : null;
+    if (count != null && p > count) return 'progress';
+  }
+  if (q.year != null && c.year != null && Math.abs(q.year - c.year) > 1) return 'year';
+  const origin = (d.origin ?? []).map((o) => o.toUpperCase());
+  if (origin.length && c.country && !origin.includes(c.country.toUpperCase())) return 'country';
+  return null;
+}
+
+const sameEntry = (a: MatchCandidate, b: MatchCandidate) =>
+  a === b || (!!a.source && a.source === b.source && !!a.source_id && a.source_id === b.source_id);
+
+/**
+ * Is `c` SURELY the work he means? Rules 1–3 hold for it, and (4) no DIFFERENT
+ * work among `all` (`sameWork` false) also passes them: "Suits" (US) and "Suits"
+ * (KR) are a question, never a guess.
+ */
+export function sureMatch(q: MatchQuery, c: MatchCandidate, all: readonly MatchCandidate[] = []): { sure: boolean; why: NotSure | null } {
+  const why = sureAlone(q, c);
+  if (why) return { sure: false, why };
+  const rival = all.some((x) => !sameEntry(x, c) && !sameWork(c, x) && sureAlone(q, x) === null);
+  return rival ? { sure: false, why: 'rival' } : { sure: true, why: null };
+}
+
 export function matchBand(score: number): MatchBand {
   return score >= AUTO_LINK_MIN ? 'auto' : score >= REVIEW_MIN ? 'review' : 'none';
 }
@@ -242,23 +339,24 @@ export function rankCandidates<C extends MatchCandidate>(q: MatchQuery, candidat
 }
 
 /**
- * The linker's decision for one entry: auto-link only when the best is >= 0.9
- * AND clearly ahead of the runner-up (a near tie means "ask").
+ * The linker's decision for one entry: 'auto' only for a SURE match (sureMatch:
+ * the same name, kind, nothing contradicting, no rival work), which then leads
+ * the ranking; otherwise 'review' from a score of 0.6 (a high score that isn't
+ * sure is a question), else 'none'.
  */
 export function pickLink<C extends MatchCandidate>(
   q: MatchQuery,
   candidates: C[],
 ): { band: MatchBand; best: (C & { match: number }) | null; ranked: Array<C & { match: number }> } {
-  const ranked = rankCandidates(q, candidates);
-  const best = ranked[0] ?? null;
-  if (!best) return { band: 'none', best: null, ranked };
-  let band = matchBand(best.match);
-  // The runner-up that matters is the best DIFFERENT work: the same series on
-  // AniList and MangaUpdates is one work seen twice, not a rival (the dry run
-  // found 73 of 103 "near ties" were exactly that).
-  const rival = ranked.slice(1).find((c) => !sameWork(best, c));
-  if (band === 'auto' && rival && best.match - rival.match < 0.05) band = 'review';
-  return { band, best, ranked };
+  const scored = rankCandidates(q, candidates);
+  if (!scored.length) return { band: 'none', best: null, ranked: scored };
+  const sure = scored.find((c) => sureMatch(q, c, scored).sure);
+  if (sure) {
+    const ranked = [sure, ...scored.filter((c) => c !== sure)];
+    return { band: 'auto', best: sure, ranked };
+  }
+  const best = scored[0];
+  return { band: best.match >= REVIEW_MIN ? 'review' : 'none', best, ranked: scored };
 }
 
 // ---------------------------------------------------------------------------
