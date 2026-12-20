@@ -17,6 +17,14 @@ export interface DatePickerProps {
   showClear?: boolean;
   /** "month": pick a month; `date` is then the 1st of that month, shown as "Dec 2026". */
   mode?: 'day' | 'month';
+  /**
+   * The trigger's id, so a `<Label htmlFor>` names it. A native label replaces the button's text
+   * ("Dec 2026") for a screen reader; to keep the value heard, pass
+   * `aria-labelledby={`${labelId} ${id}`}` (the label, then the trigger's own text).
+   */
+  id?: string;
+  'aria-labelledby'?: string;
+  'aria-label'?: string;
 }
 
 export function DatePicker({
@@ -26,6 +34,9 @@ export function DatePicker({
   className,
   showClear = true,
   mode = 'day',
+  id,
+  'aria-labelledby': labelledBy,
+  'aria-label': ariaLabel,
 }: DatePickerProps) {
   const isMonth = mode === 'month';
   const [isOpen, setIsOpen] = React.useState(false);
@@ -91,6 +102,9 @@ export function DatePicker({
       <div className="relative flex items-center gap-1">
         <PopoverTrigger asChild>
           <Button
+            id={id}
+            aria-labelledby={labelledBy}
+            aria-label={ariaLabel}
             variant="outline"
             type="button"
             className={cn(
@@ -131,7 +145,7 @@ export function DatePicker({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="text-xs h-8"
+                className="text-xs h-[32px]"
                 onClick={() => handleQuickSelect(option.date)}
               >
                 {option.label}
@@ -143,11 +157,11 @@ export function DatePicker({
           <div className="border-t pt-3">
             {/* Year navigation, then the twelve months */}
             <div className="flex items-center justify-between mb-3">
-              <Button type="button" variant="ghost" size="sm" aria-label="Previous year" onClick={() => setViewDate(new Date(viewDate.getFullYear() - 1, 0, 1))} className="h-8 w-8 p-0">
+              <Button type="button" variant="ghost" size="sm" aria-label="Previous year" onClick={() => setViewDate(new Date(viewDate.getFullYear() - 1, 0, 1))} className="h-[32px] w-[32px] p-0 touch:min-w-[44px]">
                 ←
               </Button>
               <div className="font-semibold text-sm tabular-nums">{viewDate.getFullYear()}</div>
-              <Button type="button" variant="ghost" size="sm" aria-label="Next year" onClick={() => setViewDate(new Date(viewDate.getFullYear() + 1, 0, 1))} className="h-8 w-8 p-0">
+              <Button type="button" variant="ghost" size="sm" aria-label="Next year" onClick={() => setViewDate(new Date(viewDate.getFullYear() + 1, 0, 1))} className="h-[32px] w-[32px] p-0 touch:min-w-[44px]">
                 →
               </Button>
             </div>
@@ -181,7 +195,7 @@ export function DatePicker({
                 size="sm"
                 aria-label="Previous month"
                 onClick={prevMonth}
-                className="h-8 w-8 p-0"
+                className="h-[32px] w-[32px] p-0 touch:min-w-[44px]"
               >
                 ←
               </Button>
@@ -194,7 +208,7 @@ export function DatePicker({
                 size="sm"
                 aria-label="Next month"
                 onClick={nextMonth}
-                className="h-8 w-8 p-0"
+                className="h-[32px] w-[32px] p-0 touch:min-w-[44px]"
               >
                 →
               </Button>
@@ -203,12 +217,12 @@ export function DatePicker({
             {/* Calendar Grid */}
             <div className="grid grid-cols-7 gap-1">
               {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
-                <div key={day} className="text-center text-xs font-medium text-muted-foreground h-8 flex items-center justify-center">
+                <div key={day} className="text-center text-xs font-medium text-muted-foreground h-[32px] flex items-center justify-center">
                   {day}
                 </div>
               ))}
               {blanks.map((i) => (
-                <div key={`blank-${i}`} className="h-8" />
+                <div key={`blank-${i}`} className="h-[32px]" />
               ))}
               {days.map((day) => (
                 <Button
