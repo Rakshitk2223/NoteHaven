@@ -13,7 +13,7 @@
 //   · IndexedDB stores structured clones, so a Map (the link facts) survives as a Map
 import { del, get, set } from 'idb-keyval';
 import type { PersistedClient, Persister } from '@tanstack/react-query-persist-client';
-import type { Query } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
 export const PERSIST_KEY = 'notehaven.queryCache';
@@ -25,6 +25,16 @@ export const PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const PERSIST_THROTTLE_MS = 2000;
 
 export const PERSISTED_KEYS: ReadonlySet<string> = new Set(['mediaWall', 'mediaCategories', 'linkSourceFacts', 'dashboardMediaDoor']);
+
+/**
+ * After a restore: mark the restored copies stale, so the open paints from them AND
+ * refetches behind them. A restored query keeps the dataUpdatedAt it was saved with,
+ * so inside the 5 min staleTime it would count as fresh and no mount refetch fires
+ * (a title deleted elsewhere stayed on the wall across reloads). Once per app load,
+ * not on every route switch (which `refetchOnMount: 'always'` would do).
+ */
+export const refreshRestoredQueries = (qc: QueryClient): Promise<void> =>
+  qc.invalidateQueries({ predicate: (q) => PERSISTED_KEYS.has(String(q.queryKey[0])) });
 
 /** Persist only finished, successful queries under the listed keys (pure). */
 export const shouldPersistQuery = (q: Pick<Query, 'queryKey' | 'state'>): boolean =>

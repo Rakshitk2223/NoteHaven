@@ -6,7 +6,7 @@ import { MotionConfig } from "framer-motion";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { clearPersistedQueries, PERSIST_MAX_AGE_MS, PERSIST_SHAPE, shouldPersistQuery, wallPersister } from "@/lib/query-persist";
+import { clearPersistedQueries, PERSIST_MAX_AGE_MS, PERSIST_SHAPE, refreshRestoredQueries, shouldPersistQuery, wallPersister } from "@/lib/query-persist";
 import { clearFindDeviceCache } from "@/lib/find-device-cache";
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
@@ -225,7 +225,7 @@ const App = () => (
   <PersistQueryClientProvider client={queryClient} persistOptions={{
     persister: wallPersister, maxAge: PERSIST_MAX_AGE_MS, buster: PERSIST_SHAPE,
     dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
-  }}>
+  }} onSuccess={() => { void refreshRestoredQueries(queryClient); }}>
     <AuthProvider>
       <QueryCacheAuthReset />
       <LinkJobResume />
