@@ -25,6 +25,29 @@ describe('stepsFrom', () => {
     expect(s[0].chapters).toBe(3);
   });
 
+  // nh-test's case: S4 E16 → 26 by +1s, then S5 E1 → 9. About 20 episodes, never 10.
+  const s4 = () => Array.from({ length: 10 }, (_, k) => row(7, 'current_episode', 16 + k, 17 + k, at('2026-12-16', 20, k), { season: 4 }));
+  const s5Steps = () => Array.from({ length: 8 }, (_, k) => row(7, 'current_episode', 1 + k, 2 + k, at('2026-12-17', 21, k + 1), { season: 5 }));
+  const eps = (rows: StatsLogRow[]) => stepsFrom(rows).reduce((a, x) => a + x.episodes, 0);
+
+  it('a part move into the next season counts the new season from episode 1', () => {
+    // casPartMove logs ONE row (E26 → E1, season 5); the +1s after it chain onto it.
+    const move = row(7, 'current_episode', 26, 1, at('2026-12-17', 21), { season: 5 });
+    expect(eps([...s4(), move, ...s5Steps()])).toBe(19);
+    expect(buildStats([...s4(), move, ...s5Steps()], 'week', NOW).episodes).toBe(19);
+  });
+
+  it('a season + episode pair into the next season counts its episode too', () => {
+    const when = at('2026-12-17', 21);
+    const pair = [row(7, 'current_season', 4, 5, when), row(7, 'current_episode', 26, 1, when, { season: 5 })];
+    expect(eps([...s4(), ...pair, ...s5Steps()])).toBe(19);
+  });
+
+  it('a step back within a season, or to an earlier season, still counts nothing', () => {
+    expect(eps([row(7, 'current_episode', 10, 9, at('2026-12-16', 9), { season: 4 })])).toBe(0);
+    expect(eps([row(7, 'current_episode', 5, 6, at('2026-12-16', 9), { season: 5 }), row(7, 'current_episode', 6, 3, at('2026-12-16', 10), { season: 4 })])).toBe(1); // only the E5 → 6
+  });
+
   it('a mis-tap and its fix count nothing', () => {
     const rows = [row(1, 'current_chapter', 10, 11, at('2026-12-15', 9)), row(1, 'current_chapter', 11, 10, at('2026-12-15', 9, 1))];
     expect(stepsFrom(rows)).toHaveLength(0);

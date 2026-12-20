@@ -59,14 +59,21 @@ function netLines(rows: readonly StatsLogRow[]) {
 /** Counted steps (forward reading and watching), newest first. */
 export function stepsFrom(rows: readonly StatsLogRow[]): Step[] {
   const out: Step[] = [];
-  for (const l of netLines(rows)) {
-    if (l.field !== 'current_chapter' && l.field !== 'current_episode') continue;
+  const lines = netLines(rows);
+  lines.forEach((l, i) => {
+    if (l.field !== 'current_chapter' && l.field !== 'current_episode') return;
     const from = l.from_value ?? 0;
     const to = l.to_value ?? 0;
-    // A season + episode pair moved to another season: the episode numbers aren't comparable.
-    const delta = l.pair ? (to > from ? to - from : 0) : to - from;
-    if (delta <= 0) continue;
-    if (from <= 0 && delta > START_JUMP) continue;
+    // Into a later season (Start S5, a part move, the Log sheet): the new season counts its episodes
+    // from 1, as Catch up's unitsOf does. Without this, S4 E26 → S5 E9 read as going backwards.
+    const prev = l.field === 'current_episode' && l.season != null
+      ? lines.slice(i + 1).find((o) => o.media_id === l.media_id && o.field === 'current_episode' && o.season != null)
+      : undefined;
+    const newSeason = prev != null && l.season! > prev.season!;
+    // A season + episode pair without an earlier season to compare: its episode numbers aren't comparable.
+    const delta = newSeason ? to : l.pair ? (to > from ? to - from : 0) : to - from;
+    if (delta <= 0) return;
+    if (from <= 0 && delta > START_JUMP) return;
     out.push({
       media_id: l.media_id as number,
       day: dateToYMD(new Date(l.created_at)),
@@ -76,7 +83,7 @@ export function stepsFrom(rows: readonly StatsLogRow[]): Step[] {
       toText: l.toText,
       at: l.created_at,
     });
-  }
+  });
   return out;
 }
 
