@@ -26,6 +26,8 @@ export interface WallItem {
   /** For updateTruth (item 5). */
   link_status?: string | null;
   latest_checked_at?: string | null;
+  /** Titles merged into this one (migration 34): a search for an old name finds it. */
+  also_titles?: string[];
 }
 
 export type WallStatus = 'all' | 'active' | 'planned' | 'completed' | 'on-hold' | 'dropped';
@@ -221,6 +223,15 @@ const foldOf = (i: WallItem): string => {
   if (f === undefined) { f = foldTitle(i.title); folded.set(i, f); }
   return f;
 };
+const foldedAlso = new WeakMap<WallItem, string[]>();
+/** His title, or any one name merged into it, holds every word (never words spread across two names). */
+const matchesItem = (i: WallItem, words: readonly string[]): boolean => {
+  if (matchesQuery(foldOf(i), words)) return true;
+  if (!i.also_titles?.length) return false;
+  let also = foldedAlso.get(i);
+  if (also === undefined) { also = i.also_titles.map(foldTitle); foldedAlso.set(i, also); }
+  return also.some((f) => matchesQuery(f, words));
+};
 
 export function wallView<T extends WallItem>(items: readonly T[], f: WallFilter, ctx: WallContext = {}): T[] {
   const cat = f.category === 'all' ? null : f.category.trim().toLowerCase();
@@ -228,7 +239,7 @@ export function wallView<T extends WallItem>(items: readonly T[], f: WallFilter,
   const out = items.filter((i) =>
     (!cat || i.type.trim().toLowerCase() === cat)
     && statusMatches(i.status, f.status)
-    && (!words.length || matchesQuery(foldOf(i), words)));
+    && (!words.length || matchesItem(i, words)));
 
   if (f.sort === 'title') return out.sort(byTitle);
   if (f.sort === 'added') return sortByDesc(out, (i) => ms(i.created_at));

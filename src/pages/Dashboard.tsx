@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { PageShell } from '@/components/PageShell';
 import { Stagger } from '@/components/ui/motion';
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import { useToast } from '@/components/ui/use-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ToastAction } from '@/components/ui/toast';
@@ -406,10 +407,10 @@ const Dashboard = () => {
     // 'Reading' is the status every manga/manhwa/manhua row uses, so filtering
     // on 'Watching' alone hid half the library from its own widget (audit BUG-10).
     const base = () =>
-      supabase
+      liveTitles(supabase
         .from('media_tracker')
         .select('id, title, type')
-        .eq('user_id', userId)
+        .eq('user_id', userId))
         .in('status', ['Watching', 'Reading'])
         .limit(10);
 
@@ -516,7 +517,7 @@ const Dashboard = () => {
         supabase.from('tasks').select('*', head).eq('user_id', userId),
         supabase.from('tasks').select('*', head).eq('user_id', userId).eq('is_completed', true),
         supabase.from('notes').select('*', head).eq('user_id', userId),
-        supabase.from('media_tracker').select('*', head).eq('user_id', userId),
+        liveTitles(supabase.from('media_tracker').select('*', head).eq('user_id', userId)),
         supabase.from('prompts').select('*', head).eq('user_id', userId)
       ]);
 

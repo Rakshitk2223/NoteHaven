@@ -26,6 +26,7 @@
 // Import this module lazily (it pulls in the Supabase client).
 
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { pickLink, sameWork, wordsCovered } from '@/lib/media-match';
 import { familyOf, isReadingType, isSearchable } from '@/lib/media-types';
@@ -274,9 +275,9 @@ const defaultDeps: ResolverDeps = {
   searchShows: (q, opts) => searchAnimeShows(q, opts),
   loadRows: async () => {
     const uid = await sessionUserId();
-    return fetchAllRows<ResolveRow>(() => supabase.from('media_tracker')
+    return fetchAllRows<ResolveRow>(() => liveTitles(supabase.from('media_tracker')
       .select('id, title, type, current_chapter, current_episode, current_season, link_status, updated_at, last_activity_at')
-      .eq('user_id', uid).order('id') as never);
+      .eq('user_id', uid)).order('id') as never);
   },
   loadProposals: async () => {
     const uid = await sessionUserId();

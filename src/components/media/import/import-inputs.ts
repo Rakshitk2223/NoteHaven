@@ -8,6 +8,7 @@ import type {
   CategoryMap, ImportPlan, PlanImportMapRow, PlanOptions, PlanTrackerRow, ReaderTitle,
 } from '@/lib/tachimanga/types';
 import { readingTypeNames } from '@/lib/media-types';
+import { liveTitles, loadMergedRows, mergedNames, mergedTargets, type MergedRow } from '@/lib/media-live';
 import { SHELF_STATUSES, type ShelfRule, type ShelfRules, type ShelfStatus, type TieMemory } from '@/lib/tachimanga/weekly';
 
 const PAGE = 1000;
@@ -21,8 +22,8 @@ export async function loadTrackerRows(): Promise<PlanTrackerRow[]> {
   const cols = 'id, title, type, status, current_chapter, cover_image, cover_pinned, cover_origin, link_status, source, source_id, platform, reader_latest_chapter, last_activity_at';
   const rows: PlanTrackerRow[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase.from('media_tracker').select(cols)
-      .eq('user_id', userId).in('type', readingTypeNames()).order('id').range(from, from + PAGE - 1);
+    const { data, error } = await liveTitles(supabase.from('media_tracker').select(cols)
+      .eq('user_id', userId)).in('type', readingTypeNames()).order('id').range(from, from + PAGE - 1);
     if (error) throw error;
     const page = (data ?? []) as unknown as PlanTrackerRow[];
     rows.push(...page);
@@ -44,7 +45,22 @@ export async function loadTrackerRows(): Promise<PlanTrackerRow[]> {
       for (const r of chunk) r.alt_titles = alts.get(r.source_id!) ?? null;
     }
   }
+  // A title merged into one of these (migration 34) is another name for it: the reader may still use it.
+  const also = mergedNames(await mergedRowsOf(userId));
+  for (const r of rows) {
+    const names = also.get(r.id);
+    if (names?.length) r.alt_titles = [...(r.alt_titles ?? []), ...names];
+  }
   return rows;
+}
+
+/** His merged-away rows (a small read; none on an error, and then nothing is followed). */
+const mergedRowsOf = (userId: string): Promise<MergedRow[]> => loadMergedRows(userId).catch(() => []);
+
+/** Map entries on a merged-away row follow merged_into to the row he kept (pure). */
+export function followMerged(map: PlanImportMapRow[], rows: readonly MergedRow[]): PlanImportMapRow[] {
+  const to = mergedTargets(rows);
+  return to.size ? map.map((m) => (to.has(m.media_id) ? { ...m, media_id: to.get(m.media_id)! } : m)) : map;
 }
 
 /** His media_import_map rows for this reader app. */
@@ -58,7 +74,10 @@ export async function loadImportMap(): Promise<PlanImportMapRow[]> {
     out.push(...page);
     if (page.length < PAGE) break;
   }
-  return out;
+  const { data: { session } } = await supabase.auth.getSession();
+  const userId = session?.user?.id;
+  // An entry on a title he merged away updates the title he kept, instead of the import adding it again.
+  return userId ? followMerged(out, await mergedRowsOf(userId)) : out;
 }
 
 // ---- device-only category mapping ----------------------------------------------

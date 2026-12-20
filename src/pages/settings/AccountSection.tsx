@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import { SettingsSection, SettingRow } from '@/components/settings/primitives';
 import { useProfile, initialsFor } from './useProfile';
 
@@ -38,10 +39,12 @@ export function AccountSection() {
     const uid = profile.userId;
     Promise.all(STAT_TABLES.map(async ([label, table]) => {
       try {
-        const { count } = await supabase
+        const q = supabase
           .from(table)
           .select('*', { count: 'exact', head: true })
           .eq('user_id', uid);
+        // Media counts his live titles only (a merged-away row is not one: migration 34).
+        const { count } = await (table === 'media_tracker' ? liveTitles(q as never) as typeof q : q);
         return [label, count ?? 0] as const;
       } catch { return [label, 0] as const; }
     })).then((pairs) => setStats(Object.fromEntries(pairs)));

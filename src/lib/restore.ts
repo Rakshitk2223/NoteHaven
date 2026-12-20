@@ -127,6 +127,18 @@ export interface RestoreResult {
 
 const keyOf = (row: Row, cols: readonly string[]) => cols.map((c) => String(row[c] ?? '')).join('\u0000');
 
+/** [new id of a merged row, new id of the row it was merged into] for every merge both ends of which restored (pure). */
+export function mergedRepoints(rows: readonly Row[], ids: ReadonlyMap<Id, Id> | undefined): Array<[Id, Id]> {
+  if (!ids) return [];
+  const out: Array<[Id, Id]> = [];
+  for (const r of rows) {
+    if (r.merged_into == null || r.id == null) continue;
+    const from = ids.get(r.id as Id), to = ids.get(r.merged_into as Id);
+    if (from !== undefined && to !== undefined && from !== to) out.push([from, to]);
+  }
+  return out;
+}
+
 export async function restoreBackup(
   client: RestoreClient,
   userId: string,
@@ -149,6 +161,10 @@ export async function restoreBackup(
     // The junction triggers recount usage as the tag links are restored;
     // copying the old count on top doubled it.
     if (table === 'tags') r.usage_count = 0;
+    // Migration 34: merged_into points at another media row by its OLD id. Inserted as null
+    // (an old id could name an unrelated row of this account, or none: an FK error that would
+    // fail every title), then repointed in step 1b once every title has its new id.
+    if (table === 'media_tracker' && 'merged_into' in r) r.merged_into = null;
     return r;
   };
 
@@ -210,6 +226,19 @@ export async function restoreBackup(
   // 1. Parents.
   for (const table of IMPORT_PARENTS) {
     await insertMapped(table, rowsFor(table));
+  }
+
+  // 1b. Merged titles (migration 34): point each restored merged row at the restored row it
+  //     was merged into. Only rows this restore just inserted are updated. A row whose kept
+  //     title didn't restore stays live (shown), never hidden behind nothing.
+  const repoint = mergedRepoints(rowsFor('media_tracker'), idMap.media_tracker);
+  for (const [newId, keptId] of repoint) {
+    const { error } = await client.from('media_tracker').update({ merged_into: keptId }).eq('id', newId).eq('user_id', userId);
+    if (error) {
+      console.error('Import could not restore a merge:', error);
+      failed.push(`media_tracker merges (${error.message})`);
+      break;
+    }
   }
 
   // 2. Children — repoint each FK at the newly created (or matched) parent. If

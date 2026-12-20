@@ -9,6 +9,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import type { StripEntry } from '@/lib/media-wall';
 import { newThisWeek, nextUp } from '@/components/media/next-up';
 import { readSuspectIds } from '@/lib/link-keep';
@@ -32,14 +33,14 @@ async function fetchDoorItems(): Promise<MediaItem[]> {
   if (!uid) throw new Error('Not signed in');
   const since = new Date(Date.now() - WEEK_MS).toISOString();
   const [fresh, touched] = await Promise.all([
-    supabase.from('media_tracker').select(COLS).eq('user_id', uid)
+    liveTitles(supabase.from('media_tracker').select(COLS).eq('user_id', uid))
       .in('status', ['Reading', 'Watching', 'Completed'])
       .gte('latest_changed_at', since)
       .order('latest_changed_at', { ascending: false })
       // Every title that grew this week, so "N new this week" is the wall's number, not a cap.
       // shortcut: stops counting at 300; a count query if a week's growth ever passes ~250.
       .limit(300),
-    supabase.from('media_tracker').select(COLS).eq('user_id', uid)
+    liveTitles(supabase.from('media_tracker').select(COLS).eq('user_id', uid))
       .order('last_activity_at', { ascending: false, nullsFirst: false })
       .limit(12),
   ]);

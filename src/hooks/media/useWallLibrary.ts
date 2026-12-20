@@ -14,6 +14,7 @@ import { loadCategories, toTypeDefs, type MediaCategory } from '@/lib/media-cate
 import { setCustomTypes } from '@/lib/media-types';
 import { normalizeMediaItem, type MediaItem } from '@/components/media/types';
 import { startWallFacts } from '@/lib/wall-facts';
+import { foldMerged } from '@/lib/media-live';
 
 export const WALL_KEY = ['mediaWall'] as const;
 export const CATEGORIES_KEY = ['mediaCategories'] as const;
@@ -26,6 +27,8 @@ const WALL_COLS = [
   'link_status', 'source', 'source_id', 'resume_url', 'platform',
   // Migration 31: a show's structure link and his per-part counts; linked_at for the part move.
   'structure_source', 'structure_id', 'part_progress', 'linked_at',
+  // Migration 34: merged rows are read too, but only so their titles fold into the row he kept.
+  'merged_into',
 ].join(', ');
 
 export type WallRow = MediaItem & { last_activity_at?: string | null; latest_checked_at?: string | null };
@@ -68,9 +71,10 @@ async function loadWallRows(): Promise<WallRow[]> {
   const uid = session?.user?.id;
   if (!uid) return [];
   // Give up on a page after 8 s (a blocked or dead network otherwise hangs ~15 s before failing).
-  const rows = await fetchAllRows<WallRow>(() => supabase.from('media_tracker')
+  const rows = await fetchAllRows<WallRow & { merged_into: number | null }>(() => supabase.from('media_tracker')
     .select(WALL_COLS).eq('user_id', uid).order('id').abortSignal(AbortSignal.timeout(8000)) as never);
-  return rows.map((r) => normalizeMediaItem(r) as WallRow);
+  // One read for both: the live titles (liveTitles' rule, in memory), each with the names merged into it.
+  return foldMerged(rows).map((r) => normalizeMediaItem(r) as WallRow);
 }
 
 /** One title's wall row, fresh (a single check landed): null when it's gone or unreadable. */
@@ -89,6 +93,7 @@ export function mergeWallRow(list: WallRow[] | undefined, fresh: WallRow): WallR
     ...fresh,
     current_chapter: i.current_chapter, current_season: i.current_season, current_episode: i.current_episode,
     part_progress: (i as { part_progress?: unknown }).part_progress,
+    also_titles: i.also_titles,
   } as WallRow : i));
 }
 

@@ -18,7 +18,7 @@ import { supabase } from '@/integrations/supabase/client';
 
 export const PERSIST_KEY = 'notehaven.queryCache';
 /** The persisted data's shape. Bump on any change to what a persisted query returns. */
-export const PERSIST_SHAPE = 'media-wall-1';
+export const PERSIST_SHAPE = 'media-wall-2';
 /** A saved copy older than this is not used. */
 export const PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** Writes are batched: at most one per this many ms (a burst of +1 taps is one write). */

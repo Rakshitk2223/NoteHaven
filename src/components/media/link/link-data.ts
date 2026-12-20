@@ -2,6 +2,7 @@
 // The resolver engine (lib/media-resolve) is loaded lazily by useLinkRun; this
 // module only reads rows + proposals and decides what needs a pick.
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { normalizeTitle } from '@/lib/title-match';
 import type { ProposalRow, ResolveRow } from '@/lib/media-resolve';
@@ -24,9 +25,9 @@ export async function loadLinkState(opts: { proposalsOnly?: boolean } = {}): Pro
   const uid = session?.user?.id;
   if (!uid) return { rows: [], proposals: [] };
   const [rows, proposals] = await Promise.all([
-    opts.proposalsOnly ? Promise.resolve([] as LinkRow[]) : fetchAllRows<LinkRow>(() => supabase.from('media_tracker')
+    opts.proposalsOnly ? Promise.resolve([] as LinkRow[]) : fetchAllRows<LinkRow>(() => liveTitles(supabase.from('media_tracker')
       .select('id, title, type, status, cover_image, current_chapter, current_episode, link_status, source, source_id, updated_at, last_activity_at')
-      .eq('user_id', uid).order('id') as never),
+      .eq('user_id', uid)).order('id') as never),
     fetchAllRows<ProposalRow>(() => supabase.from('media_link_proposals' as never)
       .select('media_id, input_title, input_type, input_progress, band, candidates, sources, resolved_at, decision, decided_at')
       .eq('user_id', uid).order('media_id') as never),

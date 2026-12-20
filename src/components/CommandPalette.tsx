@@ -251,7 +251,8 @@ export function CommandPalette() {
     };
   }), PER_GROUP);
 
-  const mediaHits = !q ? [] : rankItems(q, (wallRows ?? []).map((m) => ({ ...m, title: m.title || "Untitled" })), PER_GROUP);
+  // A merged title's old names (also_titles) find it too, ranked under a match on its own title.
+  const mediaHits = !q ? [] : rankItems(q, (wallRows ?? []).map((m) => ({ ...m, title: m.title || "Untitled", keywords: m.also_titles?.join(" ") })), PER_GROUP);
 
   // ⌘↵ / Ctrl+↵ on a Media row logs +1 and keeps the palette open (several in a row add up).
   const onPaletteKey = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {

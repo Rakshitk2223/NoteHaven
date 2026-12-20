@@ -344,6 +344,10 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <DialogTitle className="text-xl font-bold leading-tight text-foreground">{item.title}</DialogTitle>
+            {/* The names merged into this title (migration 34), quietly: why a search for one finds it. */}
+            {!!item.also_titles?.length && (
+              <p className="-mt-1 line-clamp-2 text-xs text-muted-foreground">Also: {item.also_titles.join(' · ')}</p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               {/* Status is a chip under the title (rules #6); category is the one next to it. */}
               <Select value={item.status} onValueChange={(v) => void setStatus(v)}>

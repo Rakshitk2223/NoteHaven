@@ -18,6 +18,7 @@
 // automatic. Import lazily (it pulls in the Supabase client).
 
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import { coverVerdict, isOwnCoverCopy, isReadingType, type CoverOrigin, type CoverVerdict } from '@/lib/cover-medium';
 import { newBatchId, writeJournal, type BulkKind, type JournalEntry } from '@/lib/media-bulk';
 import { readSourceMeta } from '@/lib/media-link';
@@ -394,8 +395,8 @@ export async function loadWrongCovers(): Promise<WrongCover[]> {
   const uid = await sessionUserId();
   const rows: CoverRow[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from('media_tracker').select(COVER_COLS)
-      .eq('user_id', uid).order('id').range(from, from + 999);
+    const { data, error } = await liveTitles(supabase.from('media_tracker').select(COVER_COLS)
+      .eq('user_id', uid)).order('id').range(from, from + 999);
     if (error) throw error;
     rows.push(...((data ?? []) as unknown as CoverRow[]));
     if ((data ?? []).length < 1000) break;
@@ -452,8 +453,8 @@ export async function loadCoverRestore(): Promise<RestoreScan> {
   const ids = [...new Set(entries.filter((e) => e.kind === 'link' && e.media_id != null).map((e) => e.media_id!))];
   const rows: RestoreRow[] = [];
   for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await supabase.from('media_tracker').select('id, title, type, status, cover_image, cover_pinned')
-      .eq('user_id', uid).in('id', ids.slice(i, i + 200));
+    const { data, error } = await liveTitles(supabase.from('media_tracker').select('id, title, type, status, cover_image, cover_pinned')
+      .eq('user_id', uid)).in('id', ids.slice(i, i + 200));
     if (error) throw error;
     rows.push(...((data ?? []) as unknown as RestoreRow[]));
   }

@@ -47,6 +47,7 @@
 // Import lazily (it pulls in the Supabase client).
 
 import { supabase } from '@/integrations/supabase/client';
+import { liveTitles } from '@/lib/media-live';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { dateToYMD } from '@/lib/date-utils';
 import {
@@ -467,8 +468,8 @@ async function withStructureCols<T>(load: (cols: string) => Promise<T>): Promise
 const defaultDeps: UpdateDeps = {
   loadRows: async () => {
     const uid = await sessionUserId();
-    return withStructureCols((cols) => fetchAllRows<UpdateRow>(() => supabase.from('media_tracker')
-      .select(cols).eq('user_id', uid).eq('link_status', 'linked').order('id') as never));
+    return withStructureCols((cols) => fetchAllRows<UpdateRow>(() => liveTitles(supabase.from('media_tracker')
+      .select(cols).eq('user_id', uid).eq('link_status', 'linked')).order('id') as never));
   },
   loadRowsById: async (ids) => {
     if (!ids.length) return [];
@@ -499,9 +500,9 @@ const defaultDeps: UpdateDeps = {
 /** Titles whose latest grew since `since` (ISO), grouped by local day, for the Updates tab. */
 export async function fetchUpdates(opts: { since: string; limit?: number }): Promise<UpdateDay[]> {
   const uid = await sessionUserId();
-  const { data, error } = await supabase.from('media_tracker')
+  const { data, error } = await liveTitles(supabase.from('media_tracker')
     .select('id, title, type, status, cover_image, current_chapter, current_episode, current_season, last_known_latest_chapter, reader_latest_chapter, last_known_latest_season, last_known_latest_episode, latest_changed_at')
-    .eq('user_id', uid).gte('latest_changed_at', opts.since)
+    .eq('user_id', uid)).gte('latest_changed_at', opts.since)
     .order('latest_changed_at', { ascending: false }).limit(opts.limit ?? 300);
   if (error) throw error;
   return groupUpdates((data ?? []) as unknown as UpdateFeedRow[]);

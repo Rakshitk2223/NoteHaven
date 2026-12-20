@@ -38,6 +38,8 @@ export interface MediaItem {
   // Migration 31: the show this title takes its seasons and airing from (both or neither).
   structure_source?: string | null;
   structure_id?: string | null;
+  // Migration 34: the titles of rows merged into this one (the wall folds them in; never stored).
+  also_titles?: string[];
 }
 
 export type ProgressField = 'current_season' | 'current_episode' | 'current_chapter';
