@@ -1184,7 +1184,7 @@ const Notes = () => {
             aria-label={t.label}
             aria-pressed={t.active ? !!on : undefined}
             className={cn(
-              'flex h-11 w-11 items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 md:h-9 md:w-9',
+              'flex h-[44px] w-[44px] items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 md:h-[32px] md:w-[32px] touch:h-[44px] touch:w-[44px]',
               on ? 'bg-primary/15 text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
             )}
           >
@@ -1258,7 +1258,14 @@ const Notes = () => {
       </div>
 
       {/* iPad / laptop: formatting sits under the bar. The phone gets it above the keyboard. */}
-      {!isMobileView && <div className="border-b border-border px-3 py-1">{formatBar}</div>}
+      {/* The bar sits on the text column, Bold's icon over the text's left edge (minus the button's own padding). */}
+      {!isMobileView && (
+        <div className="border-b border-border py-1">
+          <div className="mx-auto w-full max-w-3xl px-4 md:px-8">
+            <div className="-ml-[8px] touch:-ml-[14px]">{formatBar}</div>
+          </div>
+        </div>
+      )}
 
       <div
         className="min-h-0 flex-1 overflow-y-auto"
