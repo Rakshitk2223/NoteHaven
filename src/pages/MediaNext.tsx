@@ -68,6 +68,7 @@ const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
 // Ported from the old page (C1), loaded only when opened.
 const WrongCovers = lazy(() => import('@/components/media/WrongCovers'));
 const HistoryView = lazy(() => import('@/components/media/HistoryView').then((m) => ({ default: m.HistoryView })));
+const CatchUp = lazy(() => import('@/components/media/catchup/CatchUp'));
 const LibraryStatsDialog = lazy(() => import('@/components/media/LibraryStatsDialog').then((m) => ({ default: m.LibraryStatsDialog })));
 const NO_META = new Map();
 
@@ -125,6 +126,7 @@ export default function MediaNext() {
   const [wrongOpen, setWrongOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [catchUpOpen, setCatchUpOpen] = useState(false);
   // The ⋯ menu renders in two places (desktop header, phone header): each has its own open
   // state, or opening one opens both (the hidden one pinned top-left over the page).
   const [menuAt, setMenuAt] = useState<'desk' | 'phone' | null>(null);
@@ -585,14 +587,14 @@ export default function MediaNext() {
         </section>
       </div>
       <UpNextRail entries={upNextList?.entries ?? []} withNew={upNextList?.withNew ?? 0} loading={!upNextList && status === 'loading'}
-        top={<WeekInMedia onOpenTitle={setOpenId} />} onStep={onStep} onSet={onSet} onOpen={onOpen} />
+        top={<WeekInMedia onOpenTitle={setOpenId} />} onCatchUp={() => setCatchUpOpen(true)} onStep={onStep} onSet={onSet} onOpen={onOpen} />
       </div>
       {/* A sheet open on a phone or iPad: toasts go to the top, so an Undo toast never sits on the
           sheet's −, Catch up or Set place (a tap there landed on the toast and was lost). */}
       <style>{`@media (max-width: 1023px) { body:has([role="dialog"][data-state="open"]) [data-toast-viewport] { top: 0; bottom: auto; padding-top: calc(1rem + env(safe-area-inset-top)); padding-bottom: 1rem; } }`}</style>
       {/* The wall's last row is never under the tray. */}
       <div aria-hidden="true" className="lg:hidden" style={{ height: trayH }} />
-      {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} top={<WeekInMedia onOpenTitle={setOpenId} />} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
+      {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} top={<WeekInMedia onOpenTitle={setOpenId} />} onCatchUp={() => setCatchUpOpen(true)} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
 
       {/* A run searches the sources once per title, so it starts only on a second, named tap (like every heavy tool). */}
       <AlertDialog open={confirmLink} onOpenChange={setConfirmLink}>
@@ -656,6 +658,11 @@ export default function MediaNext() {
             </div>
           </DialogContent>
         </Dialog>
+      )}
+      {catchUpOpen && upNextList && (
+        <Suspense fallback={null}>
+          <CatchUp items={upNextList.entries.map((e) => e.item)} onClose={() => setCatchUpOpen(false)} />
+        </Suspense>
       )}
       {statsOpen && (
         <Suspense fallback={null}>

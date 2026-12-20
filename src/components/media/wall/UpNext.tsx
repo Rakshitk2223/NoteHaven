@@ -4,7 +4,7 @@
 // Every +1 goes through onStep: the same queued compare-and-swap and Undo toast as
 // anywhere else, and it is never disabled (fast taps queue).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Play } from 'lucide-react';
+import { ChevronDown, ChevronUp, FastForward, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
@@ -68,14 +68,25 @@ function Row({ entry, first, big, side, onOpen, ...act }: { entry: StripEntry<Me
   );
 }
 
+/** Opens Catch up (one card at a time through Up next). Quiet: Up next's first +1 stays the one filled button. */
+function CatchUpButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="ml-auto flex h-[36px] shrink-0 items-center gap-1 self-center rounded-sm px-2 text-label font-medium text-primary hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch:h-[44px]">
+      <FastForward className="h-4 w-4" aria-hidden="true" /> Catch up
+    </button>
+  );
+}
+
 /** The laptop's right rail (lg and up). Always there from lg, so the wall never reflows when it fills. */
-export function UpNextRail({ entries, withNew, loading, top, ...rest }: UpNextProps & { loading?: boolean; top?: ReactNode }) {
+export function UpNextRail({ entries, withNew, loading, top, onCatchUp, ...rest }: UpNextProps & { loading?: boolean; top?: ReactNode; onCatchUp?: () => void }) {
   const [head, ...tail] = entries;
   return (
     <aside aria-labelledby="up-next-rail" className="sticky top-8 hidden max-h-[calc(100dvh-4rem)] flex-col gap-4 overflow-y-auto border-l border-border pl-6 lg:flex">
       <div className="flex items-baseline gap-2">
         <h2 id="up-next-rail" className="text-h2 text-foreground">Up next</h2>
         {!loading && head && <span className="text-caption text-muted-foreground">{withNew > 0 ? `${withNew.toLocaleString()} new this week` : entries.length}</span>}
+        {!loading && head && onCatchUp && <CatchUpButton onClick={onCatchUp} />}
       </div>
       {top}
       {loading ? (
@@ -104,7 +115,7 @@ export function UpNextRail({ entries, withNew, loading, top, ...rest }: UpNextPr
  * height so the wall's last row is never under it. Hidden while he types (the search box,
  * or any field: that's when the keyboard is up).
  */
-export function UpNextTray({ entries, withNew, onHeight, top, ...rest }: UpNextProps & { onHeight: (px: number) => void; top?: ReactNode }) {
+export function UpNextTray({ entries, withNew, onHeight, top, onCatchUp, ...rest }: UpNextProps & { onHeight: (px: number) => void; top?: ReactNode; onCatchUp?: () => void }) {
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -143,8 +154,9 @@ export function UpNextTray({ entries, withNew, onHeight, top, ...rest }: UpNextP
         <div className="flex items-center gap-2">
           <h2 id="up-next-tray" className="text-base font-bold text-foreground">Up next</h2>
           {withNew > 0 && <span className="truncate text-caption text-muted-foreground">{withNew.toLocaleString()} new this week</span>}
+          {onCatchUp && <CatchUpButton onClick={onCatchUp} />}
           <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-            className="ml-auto flex h-[44px] shrink-0 items-center gap-1 rounded-sm px-2 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className={cn(onCatchUp ? '' : 'ml-auto', 'flex h-[44px] shrink-0 items-center gap-1 rounded-sm px-2 text-label font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}>
             {open ? <><ChevronDown className="h-4 w-4" aria-hidden="true" /> Close</> : <><ChevronUp className="h-4 w-4" aria-hidden="true" /> See all</>}
           </button>
         </div>

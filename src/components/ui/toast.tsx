@@ -17,6 +17,9 @@ const ToastViewport = React.forwardRef<
     className={cn(
       // Bottom on every size: at the top on a phone they covered the search bar.
       "fixed bottom-0 z-[100] flex max-h-screen w-full flex-col p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:right-0 md:max-w-[420px]",
+      // A full-screen view with its actions at the bottom (Media's Catch up) sets
+      // html[data-toasts-top]: below lg the toasts move to the top, clear of his thumb.
+      "max-lg:[html[data-toasts-top]_&]:bottom-auto max-lg:[html[data-toasts-top]_&]:top-0 max-lg:[html[data-toasts-top]_&]:pb-4 max-lg:[html[data-toasts-top]_&]:pt-[calc(1rem+env(safe-area-inset-top))]",
       className
     )}
     {...props}

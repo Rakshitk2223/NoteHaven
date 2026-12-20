@@ -121,7 +121,9 @@ items appended automatically.
   2026-12-02 and its address redirects to `/media`). Pick A: the wall is for looking, updating happens in
   one place. Hero = the title he updated last (`wall/hero-pick.ts`); Up next (`wall/UpNext.tsx`: a rail on
   a laptop, a bottom tray on a phone / iPad; `next-up.ts` `upNext`, its "N new this week" is `newThisWeek`,
-  the same count as the Dashboard door); category chips ("All" pinned), status and sort named once
+  the same count as the Dashboard door); Catch up mode (`catchup/CatchUp.tsx`; queue and totals are pure in
+  `catchup/session.ts`) walks the Up next titles one card at a time (+1, +5, Caught up, Skip; swipe on
+  touch, keys on a laptop) through `useQuickLog`, then a Done screen whose Undo all takes the session back; category chips ("All" pinned), status and sort named once
   ("Reading · 287", "Last read"); poster cards are one tap target (`wall/WallPoster.tsx`); search with
   typo-tolerant close matches. A title opens `wall/TitleSheet` (+1, Catch up, Set place, status,
   category, History by day, Next through Up next; ⋯: Edit details, cover, link, remove). The page ⋯ menu:
