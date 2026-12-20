@@ -99,7 +99,7 @@ describe('addEntry', () => {
     expect(r).toEqual({ kind: 'added', id: 100, title: 'Solo Leveling', linking: true });
     expect(db.rows).toHaveLength(1);
     expect(m.getLinkJob(100)).toMatchObject({ state: 'linking', title: 'Solo Leveling' });
-    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true, coverBehind: true });
     expect(reloadHolds.has('media-add-link-100')).toBe(true);
 
     const linked = vi.fn();
@@ -215,7 +215,7 @@ describe('jobs across a reload', () => {
     linkEntry.mockResolvedValue({ ok: true, detail: {}, undo: async () => true });
     const later = Date.now() + m.LINK_STALE_MS + 1;
     expect(await m.resumeLinkJobs(later, () => {})).toBe(1);
-    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true, coverBehind: true });
     expect(m.getLinkJob(100)).toBeUndefined();
   });
 
@@ -274,7 +274,7 @@ describe('a collapsed show: art link and season structure in one add', () => {
     fetchSourceDetail.mockResolvedValue({ seasons: [] });
     await m.addEntry({ title: 'Show', type: 'Anime', candidate: show() });
     await settle();
-    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true });
+    expect(linkEntry).toHaveBeenCalledWith(100, expect.objectContaining({ source_id: '42' }), { isNew: true, fromProposal: true, coverBehind: true });
     expect(setStructure).toHaveBeenCalledWith(100, { source: 'tmdb', source_id: '900' });
     expect(fetchSourceDetail).toHaveBeenCalledWith('tmdb', '900', 'Series');
     expect(m.getLinkJob(100)).toBeUndefined();
@@ -318,11 +318,11 @@ describe('linkExisting ("Can’t update · tap to link")', () => {
   it('links a title he already has, not as new; a failure retries the same way', async () => {
     linkEntry.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'boom' });
     await m.linkExisting(55, '[audit] Old Title', cand());
-    expect(linkEntry).toHaveBeenCalledWith(55, expect.objectContaining({ source_id: '42' }), { isNew: false, fromProposal: true });
+    expect(linkEntry).toHaveBeenCalledWith(55, expect.objectContaining({ source_id: '42' }), { isNew: false, fromProposal: true, coverBehind: true });
     expect(m.getLinkJob(55)).toMatchObject({ state: 'failed', existing: true, title: '[audit] Old Title' });
     linkEntry.mockResolvedValueOnce({ ok: true, detail: { description: 'd' }, undo: async () => true });
     await m.retryLink(55);
-    expect(linkEntry).toHaveBeenLastCalledWith(55, expect.anything(), { isNew: false, fromProposal: true });
+    expect(linkEntry).toHaveBeenLastCalledWith(55, expect.anything(), { isNew: false, fromProposal: true, coverBehind: true });
     expect(m.getLinkJob(55)).toBeUndefined();
     expect(db.rows).toHaveLength(0); // no row inserted: it's his existing title
   });

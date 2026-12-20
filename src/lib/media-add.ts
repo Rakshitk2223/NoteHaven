@@ -233,7 +233,7 @@ async function runLinkNow(id: number, title: string, candidate: AddableCandidate
     } else {
       // Linked from the result he tapped, with no source call first (the fromProposal path): the poster
       // flips in one write instead of waiting 2–4 s for the source's details. Counts and seasons follow.
-      const r = await linkEntry(id, candidate, { isNew: !existing, fromProposal: true });
+      const r = await linkEntry(id, candidate, { isNew: !existing, fromProposal: true, coverBehind: true });
       if (r.ok === false) {
         if (r.reason === 'not-found') { setJob(id, null); return; } // the row is gone (Undo): nothing to show
         setJob(id, { ...base, state: 'failed', message: failureText(r.reason, r.message), at: Date.now() });
@@ -243,6 +243,8 @@ async function runLinkNow(id: number, title: string, candidate: AddableCandidate
       setJob(id, null);
       for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } }
       onLinked?.();
+      // The cover is copied right behind the link: the poster picks it up when it lands.
+      void r.coverBehind?.then((landed) => { if (landed) for (const fn of linkedSubs) { try { fn(id); } catch { /* ignore */ } } });
       // Behind it: the source's details by id (latest chapter, the shared meta) and a show's season list.
       const [detail, shape] = await Promise.all([refreshLinked(id).catch(() => null), linkStructure(id, candidate.structure)]);
       if (!linkUndos.has(id)) { await shape.undo?.().catch(() => false); return; } // he took the link off meanwhile

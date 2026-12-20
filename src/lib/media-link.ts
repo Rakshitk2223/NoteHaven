@@ -197,8 +197,12 @@ export async function linkEntry(
     fromProposal?: boolean;
     /** The row as just read (bulk Approve reads them in one query); skips the per-title read. */
     before?: TrackerLinkRow;
+    /** A single tapped link (not with `expect`): write the link at once and copy the cover right
+     * behind it (the copy is an edge round-trip that held the link write ~2 s). Same rule, guarded
+     * on the cover he saw; `coverBehind` says whether it landed, and `undo` takes back both. */
+    coverBehind?: boolean;
   } = {},
-): Promise<LinkOutcome<{ detail: SourceDetail | null; coverChanged: boolean; before: TrackerLinkRow; written: Partial<LinkFields> }>> {
+): Promise<LinkOutcome<{ detail: SourceDetail | null; coverChanged: boolean; before: TrackerLinkRow; written: Partial<LinkFields>; coverBehind?: Promise<boolean> }>> {
   const before = opts.before ?? await readLinkRow(trackerId);
   if (typeof before === 'string') return { ok: false, reason: before };
   const x = opts.expect;
@@ -243,22 +247,33 @@ export async function linkEntry(
     const v = coverVerdict(url, type, (origin ?? null) as never);
     return v !== 'wrong-medium' && v !== 'blocked';
   };
-  if (!opts.keepCover && !pinned && newCover && (copyOnly || loads(newCover, 'source')) && newCover !== before.cover_image) {
-    const currentBad = !before.cover_image || !loads(before.cover_image, before.cover_origin);
-    if (opts.useNewCover || opts.isNew || currentBad) {
-      const { copyCover } = await import('@/lib/media-cover'); // dynamic: media-cover imports this module
-      const to = await urlToSave(copyCover, trackerId, newCover, { copyOnly });
-      if (!('reason' in to) && loads(to.url, 'source')) {
-        patch.cover_image = to.url;
-        patch.cover_origin = 'source';
-        coverChanged = true;
-      }
+  const wantsCover = !opts.keepCover && !pinned && !!newCover && (copyOnly || loads(newCover, 'source')) && newCover !== before.cover_image
+    && (opts.useNewCover || opts.isNew || !before.cover_image || !loads(before.cover_image, before.cover_origin));
+  const behind = wantsCover && !!opts.coverBehind && !x;
+  if (wantsCover && !behind && newCover) {
+    const { copyCover } = await import('@/lib/media-cover'); // dynamic: media-cover imports this module
+    const to = await urlToSave(copyCover, trackerId, newCover, { copyOnly });
+    if (!('reason' in to) && loads(to.url, 'source')) {
+      patch.cover_image = to.url;
+      patch.cover_origin = 'source';
+      coverChanged = true;
     }
   }
 
   if (!x) {
     const res = await writeWithUndo(trackerId, before, patch);
     if (res.ok === false) return res;
+    if (behind && newCover) {
+      let undone = false; // an Undo before the copy lands: the cover is never written
+      const cover = coverAfterLink(trackerId, before, candidate, newCover, copyOnly, (u) => loads(u, 'source'), () => !undone).catch(() => null);
+      const undo = async () => {
+        undone = true;
+        const back = await cover; // the cover first, then the link
+        const okCover = back ? await back() : true;
+        return (await res.undo()) && okCover;
+      };
+      return { ok: true, undo, detail, coverChanged, before, written: patch, coverBehind: cover.then((u) => !!u) };
+    }
     return { ...res, detail, coverChanged, before, written: patch };
   }
 
@@ -274,6 +289,31 @@ export async function linkEntry(
   }
   if (res.ok === false) return res;
   return { ...res, detail, coverChanged, before, written };
+}
+
+/**
+ * linkEntry's cover rule, run right after a single link landed: copy the source's art into his
+ * storage, then save it only while the title is still linked to this work, unpinned and showing
+ * the cover he saw. Resolves with its own undo (guarded on the cover it wrote), or null.
+ */
+async function coverAfterLink(
+  trackerId: number, before: TrackerLinkRow, candidate: Candidate, newCover: string, copyOnly: boolean, loads: (url: string) => boolean,
+  wanted: () => boolean,
+): Promise<(() => Promise<boolean>) | null> {
+  const { copyCover } = await import('@/lib/media-cover'); // dynamic: media-cover imports this module
+  const to = await urlToSave(copyCover, trackerId, newCover, { copyOnly });
+  if ('reason' in to || !loads(to.url) || !wanted()) return null;
+  let q = supabase.from('media_tracker').update({ cover_image: to.url, cover_origin: 'source' } as TablesUpdate<'media_tracker'>)
+    .eq('id', trackerId).eq('source', candidate.source).eq('source_id', candidate.source_id).eq('cover_pinned', false);
+  q = (before.cover_image == null ? q.is('cover_image', null) : q.eq('cover_image', before.cover_image)) as typeof q;
+  const { data, error } = await q.select('id');
+  if (error || !data?.length) return null;
+  return async () => {
+    const { error: e } = await supabase.from('media_tracker')
+      .update({ cover_image: before.cover_image, cover_origin: before.cover_origin } as TablesUpdate<'media_tracker'>)
+      .eq('id', trackerId).eq('cover_image', to.url);
+    return !e;
+  };
 }
 
 function linkStatusOk(current: string | null, x: LinkExpect): boolean {
