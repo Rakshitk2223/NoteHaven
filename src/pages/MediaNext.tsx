@@ -33,6 +33,7 @@ import { WallHero } from '@/components/media/wall/WallHero';
 import { upNext } from '@/components/media/next-up';
 import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
 import { WeekInMedia } from '@/components/media/stats/WeekInMedia';
+import { TidyNudge } from '@/components/media/nudges/TidyNudge';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
@@ -518,6 +519,7 @@ export default function MediaNext() {
               </SelectContent>
             </Select>
           </div>
+          {loaded && <TidyNudge items={items} wide />}
 
           {!loaded ? (
             status !== 'loading' ? null :
