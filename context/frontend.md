@@ -282,7 +282,7 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
   `match-signals.ts` (pure). `stats/`: `WeekInMedia` (the "This week" line atop Up next, opening Week / Month / Year
   stats; read-only from `media_progress_log`), `useMediaStats`, `week-stats.ts` (pure). Gone with the old page (2026-12-02): `MediaTracker`, `LibraryGrid`,
   `MediaDetailView`/`Panel`, `MediaEditForm`, `LogSheet`, `SourcePicker`, `UpdatesView`, the rails, `sniff`.
-- **`recipes/`:** `DictateParse`, `PantryPanel`. **`settings/`:** `primitives.tsx`.
+- **`recipes/`:** `DictateParse`, `PantryPanel`, `CookMode` (full-screen, one step at a time), `cook-steps.ts` (pure). **`settings/`:** `primitives.tsx`.
 - **`vault/`:** `VaultFileCard`, `VaultFolderCard`, `FilePreviewModal`, `MoveToFolderDialog`, `DuplicateResolveDialog`.
 - **`work/`:** `ProjectCard`, `ProjectTable`, `PeopleInput`.
 - **`ui/`:** a trimmed shadcn set (alert-dialog, badge, button, card, checkbox, command, dialog,

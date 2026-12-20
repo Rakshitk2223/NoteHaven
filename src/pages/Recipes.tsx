@@ -40,6 +40,8 @@ import {
 import { matchPantry, comparePantryMatches, type PantryMatch } from '@/lib/pantry-match';
 import { PantryPanel } from '@/components/recipes/PantryPanel';
 import { DictateParse } from '@/components/recipes/DictateParse';
+import { CookMode } from '@/components/recipes/CookMode';
+import { cookSteps } from '@/components/recipes/cook-steps';
 import type { ParsedRecipe } from '@/lib/recipe-parse';
 import { quoted } from '@/components/confirm-copy';
 import { withScheme } from '@/lib/url';
@@ -53,7 +55,7 @@ const PANTRY_KEY = 'recipesPantry';
 const fmtTime = (mins: number) => (mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60 ? `${mins % 60}m` : ''}`.trim() : `${mins}m`);
 const difficultyOf = (r: Recipe) => DIFFICULTY_META[(r.difficulty as Difficulty) || 'easy'];
 
-/** Ingredient checklist shared by the detail sheet and cook mode: 44 px rows, a real checkbox role. */
+/** Ingredient checklist in the detail sheet: 44 px rows, a real checkbox role (cook mode draws its own, same ticks). */
 function IngredientList({ items, checked, onToggle }: { items: string[]; checked: Set<number>; onToggle: (i: number) => void }) {
   return (
     <ul className="space-y-1">
@@ -77,13 +79,13 @@ function IngredientList({ items, checked, onToggle }: { items: string[]; checked
   );
 }
 
-function Steps({ steps, large }: { steps: string[]; large?: boolean }) {
+function Steps({ steps }: { steps: string[] }) {
   return (
-    <ol className={large ? 'space-y-4' : 'space-y-3'}>
+    <ol className="space-y-3">
       {steps.map((step, i) => (
         <li key={i} className="flex gap-3">
           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-secondary text-caption tabular-nums text-foreground">{i + 1}</span>
-          <span className={cn('leading-relaxed', large ? 'text-base' : 'text-sm')}>{step}</span>
+          <span className="text-sm leading-relaxed">{step}</span>
         </li>
       ))}
     </ol>
@@ -346,7 +348,7 @@ const Recipes = () => {
   };
 
   const cookbookEmpty = !loading && !isError && recipes.length === 0;
-  const detailSteps = detail ? toSteps(detail.instructions) : [];
+  const detailSteps = detail ? cookSteps(toSteps(detail.instructions)) : [];
 
   return (
     <PageShell
@@ -563,28 +565,16 @@ const Recipes = () => {
       </Sheet>
 
       {/* Cook mode */}
-      <Dialog open={cookMode && detail !== null} onOpenChange={(o) => setCookMode(o)}>
-        <DialogContent className="sm:max-w-2xl">
-          {detail && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{detail.title}</DialogTitle>
-                <DialogDescription>Tick ingredients as you prep, then follow the steps.</DialogDescription>
-              </DialogHeader>
-              <div className="grid max-h-[70vh] gap-6 overflow-y-auto sm:grid-cols-[1fr_1.4fr]">
-                <section aria-labelledby="cook-ingredients">
-                  <h3 id="cook-ingredients" className="mb-2 text-label text-muted-foreground">Ingredients</h3>
-                  <IngredientList items={detail.ingredients} checked={checked} onToggle={toggleChecked} />
-                </section>
-                <section aria-labelledby="cook-steps">
-                  <h3 id="cook-steps" className="mb-2 text-label text-muted-foreground">Steps</h3>
-                  <Steps steps={detailSteps} large />
-                </section>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <CookMode
+        open={cookMode && detail !== null}
+        recipeKey={detailId}
+        title={detail?.title ?? ''}
+        steps={detailSteps}
+        ingredients={detail?.ingredients ?? []}
+        checked={checked}
+        onToggle={toggleChecked}
+        onExit={() => setCookMode(false)}
+      />
 
       {/* Import */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
