@@ -7,6 +7,10 @@
 // own last-read time). Never updated_at, latest_changed_at or a check time: the
 // update pass, a link refresh or a cover move must never choose the hero.
 // The Dashboard door keeps next-up.ts; this is the wall's hero only.
+//
+// Only a title he's going through leads (2026-12-20): Reading / Watching, or Completed with
+// something new. A status change bumps last_activity_at too, so without this a title he
+// just paused, dropped, finished or put back to Plan to … became the hero.
 import { wallSignal, type WallItem } from '@/lib/media-wall';
 import { behindCount } from '../progress-view';
 import type { MediaItem } from '../types';
@@ -20,16 +24,18 @@ const ms = (s: string | null | undefined): number => {
 
 /** His last-updated title, or null. `suspects`: probably-wrong links (never the hero). */
 export function lastUpdatedHero<T extends WallItem>(items: readonly T[], suspects: ReadonlySet<number> = new Set(), now = Date.now()): HeroPick<T> | null {
+  const signal = (i: T) => wallSignal(i, { now, behindOf: (x) => behindCount(x as unknown as MediaItem, null) });
+  const inPlay = (i: T) => i.status === 'Reading' || i.status === 'Watching' || (i.status === 'Completed' && signal(i) === 'returned');
   let best: T | null = null;
   let bestAt = 0;
   for (const i of items) {
-    if (suspects.has(i.id)) continue;
+    if (suspects.has(i.id) || !inPlay(i)) continue;
     const at = ms(i.last_activity_at);
     if (at <= 0) continue;
     // Same instant (one import stamp): the newer row wins, so the pick never flips between loads.
     if (at > bestAt || (at === bestAt && best && i.id > best.id)) { best = i; bestAt = at; }
   }
   if (!best) return null;
-  const reason = wallSignal(best, { now, behindOf: (i) => behindCount(i as unknown as MediaItem, null) }) ?? 'recent';
+  const reason = signal(best) ?? 'recent';
   return { item: best, reason };
 }

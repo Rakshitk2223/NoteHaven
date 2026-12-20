@@ -28,9 +28,19 @@ describe('lastUpdatedHero (the wall hero = the title he updated last)', () => {
     expect(lastUpdatedHero(items, undefined, NOW)?.item.id).toBe(1);
   });
 
-  it('any status counts: a title he just finished leads', () => {
-    const items = [comic(1, { last_activity_at: ago(2) }), comic(2, { status: 'Completed', last_activity_at: ago(1) })];
-    expect(lastUpdatedHero(items, undefined, NOW)?.item.id).toBe(2);
+  it('a status change never makes the hero: paused, dropped, back to Plan, or finished with nothing new', () => {
+    for (const status of ['On Hold', 'Dropped', 'Plan to Read', 'Plan to Watch', 'Completed']) {
+      const items = [comic(1, { last_activity_at: ago(2) }), comic(2, { status, last_activity_at: ago(0.1) })];
+      expect(lastUpdatedHero(items, undefined, NOW)?.item.id).toBe(1);
+    }
+    expect(lastUpdatedHero([comic(2, { status: 'On Hold', last_activity_at: ago(0.1) })], undefined, NOW)).toBeNull();
+  });
+
+  it('Watching leads, and a Completed title with something new still can', () => {
+    const show = comic(3, { type: 'Series', status: 'Watching', last_activity_at: ago(0.5) } as Partial<Row>);
+    expect(lastUpdatedHero([comic(1, { last_activity_at: ago(2) }), show], undefined, NOW)?.item.id).toBe(3);
+    const grew = comic(2, { status: 'Completed', last_activity_at: ago(0.1), last_known_latest_chapter: 14, latest_changed_at: ago(1) });
+    expect(lastUpdatedHero([comic(1, { last_activity_at: ago(2) }), grew], undefined, NOW)).toMatchObject({ item: { id: 2 }, reason: 'returned' });
   });
 
   it('carries the growth reason when his last title has something new', () => {
