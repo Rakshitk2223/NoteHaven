@@ -11,6 +11,8 @@
 //                               Undo = "Undo last bulk change" (undoBatch).
 //   coversDryRun(ids) / coversApply(ids, confirm)   outside covers → his storage (setCovers,
 //                               journaled 'cover'; a pinned cover stays pinned: same picture).
+//   coverPassDryRun(relinked) / coverPassApply(relinked, confirm)   linked titles with a guessed
+//                               cover get their linked work's cover (pinned never), one batch.
 //
 // `confirm` must be the exact phrase the dry run printed, so nothing runs by accident.
 import { supabase } from '@/integrations/supabase/client';
@@ -21,9 +23,9 @@ import { journalReachable, newBatchId, restoreEntries, writeJournal, type Journa
 import { linkEntry, readLinkRows, readSourceMetaBatch, type TrackerLinkRow } from '@/lib/media-link';
 import { fetchSourceDetail, type Candidate, type MediaSource, type SourceDetail, type TrackerType } from '@/lib/media-sources';
 import { SOURCE_TRAFFIC_LOCK } from '@/lib/media-resolve';
-import { copyCovers, setCovers } from '@/lib/media-cover';
+import { copyCovers, setCovers, sourceCoverUrl } from '@/lib/media-cover';
 import { isOffHost } from '@/lib/cover-move';
-import type { CoverOrigin } from '@/lib/cover-medium';
+import { coverVerdict, type CoverOrigin } from '@/lib/cover-medium';
 import {
   journalFor, planReview, planSummary, RELEASE_FIELDS,
   type ReviewItem, type ReviewPlan, type ReviewRow, type ReviewStep,
@@ -244,7 +246,7 @@ export async function coversApply(ids: number[], confirm: string) {
   try {
     const got = await copyCovers(rows.map((r) => ({ mediaId: r.id, url: r.cover_image! })));
     const changes = rows.flatMap((r, k) => (got[k]?.url ? [{ id: r.id, url: got[k].url!, origin: (r.cover_origin ?? null) as CoverOrigin, expect: r.cover_image, pinned: !!r.cover_pinned }] : []));
-    const failed = rows.filter((_, k) => !got[k]?.url).map((r, k) => ({ id: r.id, reason: (got[k] as { reason?: string } | undefined)?.reason ?? 'unknown' }));
+    const failed = rows.flatMap((r, k) => (got[k]?.url ? [] : [{ id: r.id, reason: (got[k] as { reason?: string } | undefined)?.reason ?? 'unknown' }]));
     // One batch: the unpinned ones as setCovers always writes them, the pinned one(s) with keepPin.
     const batchId = newBatchId();
     const free = changes.filter((c) => !c.pinned);
@@ -256,6 +258,89 @@ export async function coversApply(ids: number[], confirm: string) {
     return out;
   } finally {
     holdReload('cover-move-dev', false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The cover pass (his yes, 2026-12-20): linked titles whose cover was a guess (no
+// cover_origin), plus the titles the link review relinked, get their linked work's
+// cover. Pinned covers are never touched. Copy-first (copyCovers, 10 per edge call),
+// written by setCovers (compare-and-swap on the cover he had, journaled in chunks of
+// 5) under ONE batch id, so "Undo last bulk change" takes the whole pass back. Every
+// new copy gets its 400 px thumbnail from the page's thumbnail queue.
+// ---------------------------------------------------------------------------
+
+interface PassRow {
+  id: number; title: string; type: string | null; cover_image: string | null; cover_origin: string | null;
+  cover_pinned: boolean | null; source: string | null; source_id: string | null;
+}
+
+async function passPlan(relinked: number[]) {
+  const userId = await uid();
+  const rows = await fetchAllRows<PassRow>(() => supabase.from('media_tracker')
+    .select('id, title, type, cover_image, cover_origin, cover_pinned, source, source_id')
+    .eq('user_id', userId).eq('link_status', 'linked').order('id') as never);
+  const extra = new Set(relinked);
+  const linked = rows.filter((r) => r.source && r.source_id);
+  const pinned = linked.filter((r) => r.cover_pinned && (r.cover_origin == null || extra.has(r.id)));
+  const scope = linked.filter((r) => !r.cover_pinned && (r.cover_origin == null || extra.has(r.id)));
+  const meta = await readSourceMetaBatch(scope.map((r) => ({ source: r.source as MediaSource, source_id: r.source_id! })));
+  const todo: Array<{ row: PassRow; url: string }> = [];
+  let noCover = 0, wrongMedium = 0, already = 0;
+  for (const r of scope) {
+    const url = sourceCoverUrl(meta.get(`${r.source}:${r.source_id}`));
+    if (!url) { noCover += 1; continue; }
+    if (coverVerdict(url, r.type, 'source') === 'wrong-medium') { wrongMedium += 1; continue; }
+    if (r.cover_image === url) { already += 1; continue; }
+    todo.push({ row: r, url });
+  }
+  return { todo, counts: { inScope: scope.length, willCopy: todo.length, sourceHasNoCover: noCover, wrongMedium, alreadyThatCover: already, pinnedSkipped: pinned.length } };
+}
+
+const passPhrase = (n: number) => `GIVE ${n} COVERS`;
+
+export async function coverPassDryRun(relinked: number[] = []) {
+  const { counts } = await passPlan(relinked);
+  const out = { ...counts, confirm: passPhrase(counts.willCopy) };
+  console.info('[cover pass] dry run', out);
+  return out;
+}
+
+export async function coverPassApply(relinked: number[], confirm: string) {
+  const t0 = Date.now();
+  const { todo } = await passPlan(relinked);
+  if (confirm !== passPhrase(todo.length)) throw new Error(`Confirm with "${passPhrase(todo.length)}". Run coverPassDryRun again.`);
+  holdReload('cover-pass-dev', true);
+  const batchId = newBatchId();
+  const out = { batchId, written: 0, unchanged: 0, skipped: {} as Record<string, number>, copyFailed: {} as Record<string, number>, stopped: null as string | null, seconds: 0 };
+  try {
+    for (let i = 0; i < todo.length; i += 10) {
+      const step = todo.slice(i, i + 10);
+      const got = await copyCovers(step.map((t) => ({ mediaId: t.row.id, url: t.url })));
+      const changes = step.flatMap((t, k) => (got[k]?.url ? [{ id: t.row.id, url: got[k].url!, origin: 'source' as CoverOrigin, expect: t.row.cover_image }] : []));
+      step.forEach((_, k) => { const g = got[k]; if (!g?.url) { const why = (g as { reason?: string } | undefined)?.reason ?? 'unknown'; out.copyFailed[why] = (out.copyFailed[why] ?? 0) + 1; } });
+      if (Object.keys(out.copyFailed).some((r) => r === 'not_enabled' || r === 'unavailable')) { out.stopped = 'copying unavailable'; break; }
+      if (changes.length) {
+        try {
+          const r = await setCovers(changes, { batchId, kind: 'cover' });
+          out.written += r.written.length;
+          out.unchanged += r.unchanged.length;
+          for (const why of Object.values(r.skipped)) out.skipped[why] = (out.skipped[why] ?? 0) + 1;
+        } catch (e) {
+          out.stopped = e instanceof Error ? e.message : 'journal failed';
+          break;
+        }
+      }
+      if ((i / 10) % 10 === 0) console.info(`[cover pass] ${Math.min(i + 10, todo.length)} / ${todo.length}`);
+    }
+    // The thumbnails the copies queued: wait until the page has made and posted them all.
+    const { thumbsPending } = await import('@/lib/cover-thumb-make');
+    for (let w = 0; thumbsPending() && w < 30 * 60; w++) await sleep(1000);
+    out.seconds = Math.round((Date.now() - t0) / 1000);
+    console.info('[cover pass] done', out);
+    return out;
+  } finally {
+    holdReload('cover-pass-dev', false);
   }
 }
 

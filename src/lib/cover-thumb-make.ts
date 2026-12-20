@@ -96,6 +96,9 @@ export function queueThumbs(urls: string[]): void {
   if (!running) void drain();
 }
 
+/** Thumbnails still being made or posted (a bulk run waits for this before it reports done). */
+export const thumbsPending = (): boolean => running || queue.length > 0;
+
 async function drain(): Promise<void> {
   running = true;
   try {
