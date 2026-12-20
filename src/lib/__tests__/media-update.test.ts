@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} })); // the pass gets injected deps only
 
@@ -134,6 +134,18 @@ describe('groupUpdates (the Updates tab)', () => {
 });
 
 // ---- the pass, on stubs ---------------------------------------------------------
+// A pass holds the shared source lock (src/test/web-locks.ts stands in for Web Locks). A test that
+// stopped waiting on a fixed timer while its pass still ran (a busy machine) left the lock held, and
+// every later test's run() found it busy: wait for the pass itself, then for the lock to be free.
+const { SOURCE_TRAFFIC_LOCK } = await import('../media-resolve');
+const lockFree = () => (navigator as Navigator & { locks: LockManager }).locks.request(SOURCE_TRAFFIC_LOCK, () => undefined);
+/** Until the updater's pass has ended (done or failed) and its lock is released. */
+async function idle(u: { getProgress: () => { state: string } }) {
+  await vi.waitFor(() => { if (!['done', 'failed'].includes(u.getProgress().state)) throw new Error('still running'); }, { timeout: 4000, interval: 1 });
+  await lockFree();
+}
+afterEach(async () => { await lockFree(); });
+
 function harness(rows: UpdateRow[], over: Partial<UpdateDeps> = {}) {
   const writes: Array<{ id: number; patch: Record<string, unknown> }> = [];
   const fetched: number[] = [];
@@ -333,7 +345,7 @@ describe('checkSoon', () => {
     const states: string[] = [];
     h.updater.subscribe((p) => states.push(`${p.state}:${p.current ?? ''}`));
     h.updater.checkSoon([a.id]);
-    await new Promise((r) => setTimeout(r, 20));
+    await idle(h.updater);
     expect(h.fetched).toEqual([21]);
     expect(states).toContain(`running:${a.id}`);
     expect(h.updater.getProgress()).toMatchObject({ state: 'done', urgent: [], current: null });
@@ -355,7 +367,7 @@ describe('checkSoon', () => {
     const r = row({ source_id: '41', link_status: 'unlinked' });
     const h = harness([r]);
     h.updater.checkSoon([r.id, 99999]);
-    await new Promise((res) => setTimeout(res, 20));
+    await idle(h.updater);
     expect(h.fetched).toEqual([]);
     expect(h.updater.getProgress().state).toBe('done');
   });
@@ -367,7 +379,7 @@ describe('checkSoon', () => {
     const seen: string[] = [];
     h.updater.subscribe((p) => seen.push(`${p.state}:${p.waitingFor ?? ''}`));
     h.updater.checkSoon([r.id]);
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(seen).toContain('waiting:search');
     expect(h.fetched).toEqual([51]);
   });
@@ -525,7 +537,7 @@ describe('walkPartsSoon (a show opened without its parts)', () => {
     const tv = row({ type: 'Series', status: 'Watching', source: 'tvmaze', source_id: '9', structure_source: 'tmdb', structure_id: '800', latest_checked_at: NOW });
     const h = harness([st, tv], { fetchDetail: async (s, id) => { fetched.push(`${s}:${id}`); return detail(); } });
     h.updater.walkPartsSoon([st.id, tv.id]);
-    await new Promise((r) => setTimeout(r, 30));
+    await idle(h.updater);
     expect(fetched).toEqual(['anilist:71', 'tmdb:800']);
     expect(h.writes).toEqual([]); // a parts walk writes no latest: the edge stores the parts
     expect(h.updater.getProgress()).toMatchObject({ state: 'done', urgent: [] });
@@ -537,7 +549,7 @@ describe('walkPartsSoon (a show opened without its parts)', () => {
     const r = row({ type: 'Anime', status: 'Watching', source: null as never, source_id: null as never, link_status: 'unlinked' as never, latest_checked_at: NOW });
     const h = harness([r], { fetchDetail: async () => detail() });
     h.updater.walkPartsSoon([r.id]);
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(h.updater.getProgress()).toMatchObject({ urgent: [], walked: [r.id] });
     h.updater.walkPartsSoon([r.id]); // asking again: in flight again until it ends
     expect(h.updater.getProgress().walked).toEqual([]);
@@ -550,14 +562,14 @@ describe('a walk that ended is not rerun on every open', () => {
     const r = row({ type: 'Anime', status: 'Watching', source: 'anilist', source_id: '73', latest_checked_at: NOW });
     const h = harness([r], { fetchDetail: async () => { calls += 1; return detail(); } });
     h.updater.walkPartsSoon([r.id]);
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(calls).toBe(1);
     h.updater.walkPartsSoon([r.id]); // he reopened the title
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(calls).toBe(1);
     expect(h.updater.getProgress().walked).toEqual([r.id]);
     h.updater.walkPartsSoon([r.id], { force: true });
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(calls).toBe(2);
   });
 });
@@ -569,14 +581,14 @@ describe('a failed parts walk is reported once, never retried in a loop', () => 
     const r = row({ type: 'Donghua', status: 'Watching', source: 'anilist', source_id: '72', latest_checked_at: NOW });
     const h = harness([r], { fetchDetail: async () => { calls += 1; return answer; } });
     h.updater.walkPartsSoon([r.id]);
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(calls).toBe(1);
     expect(h.updater.getProgress()).toMatchObject({ state: 'done', walkFailed: [r.id] });
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(calls).toBe(1); // nothing re-queues it by itself
     answer = detail();
     h.updater.walkPartsSoon([r.id]); // Retry on tap
-    await new Promise((res) => setTimeout(res, 30));
+    await idle(h.updater);
     expect(calls).toBe(2);
     expect(h.updater.getProgress().walkFailed).toEqual([]);
   });
