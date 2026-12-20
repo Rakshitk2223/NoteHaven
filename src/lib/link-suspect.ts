@@ -63,42 +63,92 @@ export const SUSPECT_NEW = 30;
 
 const STOP = new Set(['the', 'a', 'an', 'of', 'to', 'in', 'and', 'no', 'wa', 'ga', 'wo', 'on', 'at', 'season', 'part']);
 
+// Two reusable rows for editDistance: it runs for every linked title × every name its source has on each
+// Media open (hundreds × dozens), and fresh arrays per row made it the wall's biggest first-render cost.
+let edPrev = new Uint32Array(64);
+let edCur = new Uint32Array(64);
+
 function editDistance(a: string, b: string): number {
   const m = a.length, n = b.length;
   if (!m || !n) return Math.max(m, n);
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  if (edPrev.length < n + 1) { edPrev = new Uint32Array(n + 1); edCur = new Uint32Array(n + 1); }
+  let prev = edPrev, cur = edCur;
+  for (let j = 0; j <= n; j++) prev[j] = j;
   for (let i = 1; i <= m; i++) {
-    const cur = [i];
-    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
+    cur[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const del = prev[j] + 1, ins = cur[j - 1] + 1, sub = prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1);
+      cur[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+    }
+    const t = prev; prev = cur; cur = t;
   }
   return prev[n];
 }
 
 const words = (s: string) => new Set(s.split(' ').filter((w) => w && !STOP.has(w)));
 
+/** The word-overlap and containment parts of pairScore (no edit distance). */
+function cheapScore(a: string, b: string): number {
+  const A = words(a), B = words(b);
+  let inter = 0;
+  for (const w of A) if (B.has(w)) inter++;
+  const jac = A.size && B.size ? inter / (A.size + B.size - inter) : 0;
+  const contains = (a.length >= 4 && b.includes(a)) || (b.length >= 4 && a.includes(b)) ? 0.9 : 0;
+  return Math.max(jac, contains);
+}
+
+/**
+ * pairScore(a, b) when it could be above `floor`; otherwise some value ≤ floor (pure). The edit
+ * distance is skipped when even its best case (1 − length gap / longer length) can't beat what's known.
+ */
+function pairScoreAbove(a: string, b: string, floor: number): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const cheap = cheapScore(a, b);
+  const best = Math.max(floor, cheap);
+  const longer = Math.max(a.length, b.length);
+  if (1 - Math.abs(a.length - b.length) / longer <= best) return cheap;
+  return Math.max(1 - editDistance(a, b) / longer, cheap);
+}
+
 /** max(1 − edit distance / longer length, word Jaccard without stop words, 0.9 when one contains the other at ≥ 4 chars). */
 export function pairScore(a: string, b: string): number {
-  if (!a || !b) return 0;
-  const ed = 1 - editDistance(a, b) / Math.max(a.length, b.length);
-  const A = words(a), B = words(b);
-  const inter = [...A].filter((w) => B.has(w)).length;
-  const jac = A.size && B.size ? inter / new Set([...A, ...B]).size : 0;
-  const contains = (a.length >= 4 && b.includes(a)) || (b.length >= 4 && a.includes(b)) ? 0.9 : 0;
-  return Math.max(ed, jac, contains);
+  return pairScoreAbove(a, b, -1);
+}
+
+// normalizeTitle runs a Unicode regex; the same source names come back on every open.
+const normCache = new Map<string, string>();
+function norm(s: string | null | undefined): string {
+  if (!s) return '';
+  let v = normCache.get(s);
+  if (v === undefined) {
+    if (normCache.size > 20_000) normCache.clear(); // shortcut: a flat cap, not LRU; fine while his sources hold < 20k names
+    v = normalizeTitle(s);
+    normCache.set(s, v);
+  }
+  return v;
+}
+
+/** The best pairScore of `mine` against normalised names (pure; exact and order-independent). */
+function bestScore(mine: string, theirs: string[]): number {
+  let best = -1;
+  for (const t of theirs) if (t === mine) return 1;
+  for (const t of theirs) { best = Math.max(best, pairScoreAbove(mine, t, best)); if (best >= 1) break; }
+  return best;
 }
 
 /** His title against every name the source has (main + alternatives), normalised; null if either side is empty. */
 export function titleScore(title: string | null | undefined, meta: Pick<SuspectMeta, 'title' | 'alt_titles'>): number | null {
-  const mine = normalizeTitle(title);
-  const theirs = [meta.title, ...(meta.alt_titles ?? [])].map(normalizeTitle).filter(Boolean);
+  const mine = norm(title);
+  const theirs = [meta.title, ...(meta.alt_titles ?? [])].map(norm).filter(Boolean);
   if (!mine || !theirs.length) return null;
-  return Math.max(...theirs.map((t) => pairScore(mine, t)));
+  return bestScore(mine, theirs);
 }
 
 /** His title against the source's main name only; null if either is empty. */
 export function mainScore(title: string | null | undefined, meta: Pick<SuspectMeta, 'title'>): number | null {
-  const mine = normalizeTitle(title), theirs = normalizeTitle(meta.title);
+  const mine = norm(title), theirs = norm(meta.title);
   return mine && theirs ? pairScore(mine, theirs) : null;
 }
 

@@ -57,6 +57,22 @@ const uidNow = async (): Promise<string | null> => {
   }
 };
 
+/**
+ * The signed-in user's id read straight from the session supabase-js keeps in localStorage (no await).
+ * getSession() reads the same entry, but its promise waits behind the app's first render, which held the
+ * restore (and the wall) back ~250 ms on a phone. null when there's no stored session: then uidNow() decides.
+ */
+const storedUid = (): string | null => {
+  try {
+    const key = (supabase.auth as unknown as { storageKey?: string }).storageKey;
+    const raw = key ? localStorage.getItem(key) : null;
+    const id = raw ? (JSON.parse(raw) as { user?: { id?: unknown } } | null)?.user?.id : null;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+};
+
 /** IndexedDB, best-effort: a private window or blocked storage just means no saved copy. */
 export function createWallPersister(): Persister {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -77,7 +93,7 @@ export function createWallPersister(): Persister {
     },
     restoreClient: async () => {
       try {
-        const [saved, uid] = await Promise.all([get(PERSIST_KEY), uidNow()]);
+        const [saved, uid] = await Promise.all([get(PERSIST_KEY), storedUid() ?? uidNow()]);
         return ownedBy(saved, uid);
       } catch {
         return undefined;

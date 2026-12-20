@@ -263,8 +263,14 @@ export default function MediaNext() {
   // The selected chip is always in view (the row scrolls sideways on a phone).
   const chipRow = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const el = chipRow.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-    try { el?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } catch { /* old browsers */ }
+    // "All" is the row's first chip, already in view. Any other: scrolled to in the next frame, where the
+    // layout it needs is the frame's own (called here it forced a full layout mid-render, ~50 ms at 4× CPU).
+    if (filter.category === 'all') return;
+    const raf = requestAnimationFrame(() => {
+      const el = chipRow.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+      try { el?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } catch { /* old browsers */ }
+    });
+    return () => cancelAnimationFrame(raf);
   }, [filter.category, loaded]);
   const statusCount = useMemo(() => {
     const inCat = filter.category === 'all' ? items : items.filter((i) => i.type.trim().toLowerCase() === filter.category.toLowerCase());
