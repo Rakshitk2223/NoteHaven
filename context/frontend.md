@@ -150,6 +150,9 @@ items appended automatically.
   imported); `MoveToFolderDialog` excludes the folder's own subtree. No share links. The open folder is
   in the URL (`/vault?folder=<id>`, so Back goes up a folder); a Starred pill lists starred files from every
   folder, and starred files sort first. Deletes wait 8 s with Undo; only a folder delete asks first.
+  On a phone the open file is in the URL too (`&file=<id>`, so Back closes it), and the top level leads with
+  a sideways "Starred & recent" strip (`vault/VaultPhoneTop`, pure picks in `lib/vault-quick.ts`) over all
+  folders folded into one row; the iPad and laptop layouts don't change.
 - **Recipes:** folders, favourites, a cook mode, TheMealDB search and import, Openverse image
   suggestions, dictate-or-paste parsing (`DictateParse` → `lib/recipe-parse.ts`), and a pantry matcher
   (`PantryPanel` → `lib/pantry-match.ts`; the pantry lives in `localStorage.recipesPantry`, not in a table).
@@ -353,6 +356,8 @@ before an automatic update reload so the toast shows once).
 | `recipesPantry` | `Recipes` |
 | `notesLast:v1` / `notesNotebook:v1` | `Notes` (the last opened note id and the chosen notebook chip; this device only) |
 | `vault-view` | `Vault`, `settings/BehaviorSection` |
+| `vaultRecent:v1` | `Vault` (phone "Starred & recent" strip: the files he opened last on this device; `lib/vault-quick.ts`) |
+| `vaultFoldersOpen:v1` | `Vault` (phone top level: the folded Folders row open or closed) |
 | `sb-<project-ref>-auth-token` | the Supabase client (session) |
 
 ## Window events

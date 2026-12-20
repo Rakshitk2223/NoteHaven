@@ -18,6 +18,7 @@ tokens in `src/index.css` and `src/lib/themes.ts` (same names, Dark and Light mo
 | Media · round 3 (stripped) | Two ideas from audit media-2 (2026-12-19), wall and title sheet at 428 / 820 / 1440: **A** the wall is for looking (cards carry no buttons; every +1 in one Up next tray or rail), **B** each card updates itself quietly (one small +1 under the art; − and Catch up in the sheet). A shared rules panel holds the state vocabulary, the 4-row ⋯ menu and the colour rule |
 | Media · round 4 (smart) | Automatic linking, in his words: **1** "Is this the same?" (pick A: one quiet "3 titles to check" line in Up next opens a queue, sheet at 428 / side panel at 1440; B: the question waits inside that title's sheet), **2** Add search with his list first, results filling in by kind, "Did you mean", **3** the toast after the automatic pass |
 | Media · C Your week | "Your week in media" (picked 2026-12-20): a one-line 44 px summary at the top of the Up next rail (1440) and the tray's See all (428); tap → stats sheet (428) / 480 panel (820, 1440). Week · Month · Year; chapters and episodes on separate charts |
+| Vault · phone landing | A file above the fold at 390 (2026-12-20): one Starred & recent strip (6 files, scrolls sideways) above the folders. **A** folders as a 2-col grid showing 6 + "Show all 13 folders"; **B** all folders folded into one row, opened in place (B2) |
 | Dashboard | Round-1 Dashboard directions, parked until they're redone in the poster wall's language |
 
 Every title is invented. Covers are Figma AI images, not real series art.

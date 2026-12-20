@@ -80,11 +80,16 @@ import {
 } from "@/lib/vault";
 import { VaultFolderCard } from "@/components/vault/VaultFolderCard";
 import { VaultFileCard } from "@/components/vault/VaultFileCard";
+import { VaultFoldersFold, VaultQuickStrip } from "@/components/vault/VaultPhoneTop";
+import { parseRecents, pushRecent, quickPicks, type RecentOpen } from "@/lib/vault-quick";
 import { FilePreviewModal, FilePreviewPane } from "@/components/vault/FilePreviewModal";
 import { MoveToFolderDialog } from "@/components/vault/MoveToFolderDialog";
 import { DuplicateResolveDialog } from "@/components/vault/DuplicateResolveDialog";
 
 const VIEW_KEY = "vault-view";
+// Phone top level: the files he opened last (the "Starred & recent" strip) and whether the folders row is open.
+const RECENT_KEY = "vaultRecent:v1";
+const FOLDERS_OPEN_KEY = "vaultFoldersOpen:v1";
 const VAULT_FOLDERS_KEY = ['vault', 'folders'] as const;
 const VAULT_FILES_KEY = ['vault', 'files'] as const;
 
@@ -169,7 +174,21 @@ const Vault = () => {
   const navigate = useNavigate();
   const fileParam = searchParams.get("file");
   const pushedFile = useRef(false);
+  const [recents, setRecents] = useState<RecentOpen[]>(() => {
+    try { return parseRecents(JSON.parse(localStorage.getItem(RECENT_KEY) || "[]")); } catch { return []; }
+  });
+  const [foldersOpen, setFoldersOpen] = useState(() => {
+    try { return localStorage.getItem(FOLDERS_OPEN_KEY) === "1"; } catch { return false; }
+  });
+  const toggleFolders = () => {
+    const next = !foldersOpen;
+    setFoldersOpen(next);
+    try { localStorage.setItem(FOLDERS_OPEN_KEY, next ? "1" : "0"); } catch { /* private mode */ }
+  };
   const showFile = (file: VaultFile) => {
+    const nextRecents = pushRecent(recents, file.id, Date.now());
+    setRecents(nextRecents);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(nextRecents)); } catch { /* private mode */ }
     setPreviewFile(file);
     if (wide || pushedFile.current) return;
     pushedFile.current = true;
@@ -302,6 +321,9 @@ const Vault = () => {
     return [...list].sort((a, b) => Number(!!b.is_starred) - Number(!!a.is_starred));
   }, [files, currentFolderId, q, searching, starredOnly]);
   const hasStarred = useMemo(() => files.some((f) => f.is_starred), [files]);
+  // Phone, top level, nothing filtered: the strip + the folded folders row (Figma pick B).
+  const phoneTop = !wide && currentFolderId === null && !searching && !starredOnly;
+  const picks = useMemo(() => (phoneTop ? quickPicks(files, recents) : []), [phoneTop, files, recents]);
 
   // A folder link that no longer exists (deleted here or elsewhere) goes back to the top.
   useEffect(() => {
@@ -937,7 +959,14 @@ const Vault = () => {
             )
           ) : (
             <div key={`${currentFolderId}-${searching}-${starredOnly}`} className="space-y-6">
-              {shownFolders.length > 0 && (
+              {phoneTop && picks.length > 0 && <VaultQuickStrip picks={picks} onOpen={showFile} />}
+              {phoneTop && shownFolders.length > 0 ? (
+                <VaultFoldersFold names={shownFolders.map((f) => f.name)} open={foldersOpen} onToggle={toggleFolders}>
+                  {shownFolders.map((f) => (
+                    <VaultFolderCard key={f.id} view="list" {...folderProps(f)} />
+                  ))}
+                </VaultFoldersFold>
+              ) : shownFolders.length > 0 && (
                 <section aria-labelledby="vault-folders-h">
                   <h2 id="vault-folders-h" className="mb-2 text-label text-muted-foreground">
                     Folders <span className="tabular-nums">{shownFolders.length}</span>
