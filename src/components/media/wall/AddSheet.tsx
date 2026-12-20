@@ -7,6 +7,8 @@
 //     category (no source) only offers this.
 //   · Link mode ("Can't update · tap to link"): the same box, prefilled with his
 //     title; a pick LINKS that title (linkExisting) instead of adding a new one.
+//     A work another of his titles holds says "Already on your “x”" and offers
+//     Move it here (one batch, Undo puts both back).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, PencilLine, Plus, RotateCcw, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -57,7 +59,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const scoped = target ? searchScopeOf(target) : 'all';
   const searchable = scoped !== null;
   const box = useAddSearch(library, scoped ?? 'all');
-  const { addPicked, addBare, undo, linkTo, unlink } = useAddEntry();
+  const { addPicked, addBare, undo, linkTo, unlink, moveHere, undoMove } = useAddEntry();
   const [openParts, setOpenParts] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   // Link mode on a linked show: the parts its title sheet already knows (the same cached query).
@@ -100,8 +102,33 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
     });
   };
 
+  /** Link mode: another of his titles already holds this work (one work, one title). */
+  const holderOf = (c: AddCandidate): MediaItem | null => (!linkItem ? null
+    : library.find((r) => r.id !== linkItem.id && r.link_status === 'linked' && r.source === c.source && r.source_id === c.source_id) ?? null);
+
+  /** "Move it here": the holder lets go, this title takes it; Undo puts both back. */
+  const moveAndTell = (holder: MediaItem, c: AddCandidate) => {
+    if (!linkItem) return;
+    const me = linkItem;
+    void moveHere(me.id, holder.id, c).then((r) => {
+      if (r.ok === true) {
+        const batchId = r.batchId;
+        toast({
+          title: `Moved to ${me.title}`, description: `${holder.title} keeps its progress and cover.`,
+          action: <ToastAction altText="Undo" onClick={() => { void undoMove(batchId).then((ok) => { if (!ok) toast({ title: 'Couldn’t undo all of it', description: 'One of them changed since.', variant: 'destructive' }); }); }}>Undo</ToastAction>,
+        });
+      } else if (r.reason === 'not-held') {
+        linkAndTell(me.id, me.title, c); // it was let go meanwhile: an ordinary pick
+      } else {
+        toast({ title: 'Couldn’t move it', description: r.reason === 'changed' ? 'One of them changed meanwhile. Nothing was changed.' : 'Nothing was changed. Try again.', variant: 'destructive' });
+      }
+    });
+  };
+
   const pick = async (c: AddCandidate) => {
     if (c.inLibraryId != null) { onOpenTitle(c.inLibraryId); return; }
+    const holder = holderOf(c);
+    if (holder) { moveAndTell(holder, c); onClose(); return; }
     const key = `${c.source}:${c.source_id}`;
     setSaving(key);
     try {
@@ -192,6 +219,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
             <p className="truncate text-xs text-faint">{SOURCE_LABEL[c.source]}{c.alsoOn?.length ? ` · also on ${c.alsoOn.map((x) => SOURCE_LABEL[x]).join(', ')}` : ''}</p>
             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list{inListType(c.inLibraryId) ? ` · ${inListType(c.inLibraryId)}` : ''}</p>}
             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
+            {holderOf(c) && <p className="truncate text-xs font-semibold text-warning">Already on your “{holderOf(c)!.title}”</p>}
             {(c.parts?.length ?? 0) >= 2 && (
               <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
@@ -203,7 +231,7 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
           </div>
           <Button type="button" className={cn('h-11 shrink-0', c.inLibraryId == null && 'border border-primary/55 bg-primary/25 text-primary hover:bg-primary/35')}
             variant={c.inLibraryId != null ? 'outline' : 'default'} disabled={saving != null} onClick={() => void pick(c)}>
-            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : linkItem ? 'Link' : c.linkToId != null ? 'Link to yours' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
+            {saving === key ? <Loader2 className="h-4 w-4 animate-spin" /> : c.inLibraryId != null ? 'Open' : holderOf(c) ? 'Move it here' : linkItem ? 'Link' : c.linkToId != null ? 'Link to yours' : <><Plus className="h-4 w-4" aria-hidden="true" /> Add</>}
           </Button>
         </div>
         {partsOpen && (

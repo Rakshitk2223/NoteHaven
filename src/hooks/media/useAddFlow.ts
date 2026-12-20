@@ -95,7 +95,23 @@ export function useAddEntry() {
     return ok;
   }, [refresh]);
 
-  return { add, addPicked, addBare, undo, linkTo, unlink };
+  /** "Move it here": the work another of his titles holds goes to this one (one batch; Undo puts both back). */
+  const moveHere = useCallback(async (toId: number, fromId: number, c: AddCandidate) => {
+    const { moveLinkHere } = await import('@/components/media/link/move-link');
+    const r = await moveLinkHere(toId, fromId, c);
+    refresh();
+    // Its details and counts follow behind the move, as after any pick.
+    if (r.ok) void import('@/lib/media-link').then(({ refreshLinked }) => refreshLinked(toId)).then(refresh, () => {});
+    return r;
+  }, [refresh]);
+  const undoMove = useCallback(async (batchId: string) => {
+    const { undoBatch } = await import('@/lib/media-bulk');
+    const r = await undoBatch(batchId).catch(() => null);
+    refresh();
+    return !!r && r.failed === 0 && r.skipped === 0;
+  }, [refresh]);
+
+  return { add, addPicked, addBare, undo, linkTo, unlink, moveHere, undoMove };
 }
 
 /** One title's background link, or undefined when there's nothing to show. */
