@@ -7,7 +7,7 @@
 // and the add flow / update pass invalidate like the other Media lists.
 
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/fetch-all';
 import { loadCategories, toTypeDefs, type MediaCategory } from '@/lib/media-categories';
@@ -126,6 +126,17 @@ function useOnline(): boolean {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
   return online;
+}
+
+/**
+ * Warm the wall before he gets there (route-prefetch, on a /media hover or focus): the same keys,
+ * fetchers and options as useWallLibrary, so the page finds them in the cache. A fresh copy is reused.
+ */
+export function prefetchWall(qc: QueryClient): Promise<void> {
+  return Promise.all([
+    qc.prefetchQuery({ queryKey: WALL_KEY, queryFn: loadWall, retry: wallRetry, networkMode: 'offlineFirst' }),
+    qc.prefetchQuery({ queryKey: CATEGORIES_KEY, queryFn: loadCategories, staleTime: 10 * 60_000, retry: 0 }),
+  ]).then(() => undefined);
 }
 
 export function useWallLibrary() {
