@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import type { MediaItem } from '@/components/media/types';
 import { cardLine } from './wall-view';
+import { withAiring } from '@/components/media/airing/airing';
+import { useAiringFor } from '@/components/media/airing/useAiring';
 
 export interface WallPosterProps {
   item: MediaItem;
@@ -18,14 +20,16 @@ export interface WallPosterProps {
 }
 
 function WallPosterImpl({ item, onOpen, size = 'wall' }: WallPosterProps) {
-  const line = cardLine(item);
+  // B1: a Watching title that's airing says when its next episode comes, when nothing is new yet.
+  const air = useAiringFor(item);
+  const line = withAiring(cardLine(item), air?.caption ?? null);
   // A link in flight or one that failed says so in the line (Link itself lives in the sheet's ⋯).
   const job = useLinkJob(item.id);
   const jobText = job ? (job.state === 'linking' ? 'Linking…' : job.state === 'failed' ? 'Couldn’t link' : 'No details yet') : null;
 
   return (
     <button type="button" onClick={() => onOpen(item)}
-      aria-label={`${item.title}, ${jobText ?? [line.main, line.extra].filter(Boolean).join(', ')}`}
+      aria-label={`${item.title}, ${jobText ?? [line.main, line.extra, line.airingSpoken].filter(Boolean).join(', ')}`}
       // On the wall, a card off screen skips style and layout (content-visibility): opening a sheet
       // recalculates styles, and 84+ cards' worth made the first frame late on a phone.
       className={cn(
@@ -41,6 +45,7 @@ function WallPosterImpl({ item, onOpen, size = 'wall' }: WallPosterProps) {
           {jobText ?? <>
             {line.main}
             {line.extra && <> · <span className="font-semibold text-foreground">{line.extra}</span></>}
+            {line.airing && <> · <span className="text-foreground">{line.airing}</span></>}
           </>}
         </span>
       </span>

@@ -27,6 +27,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { latestOf } from '@/components/media/progress-view';
+import { AiringLine } from '@/components/media/airing/AiringLine';
 import { cleanResumeUrl, isReadable, isWatchable, statusOptionsFor, type MediaItem } from '@/components/media/types';
 import { collapseRuns, dayRows, historyLines, isMissingColumn, STATUS_COLS } from '@/components/media/history-labels';
 import { PositionEditor } from './PositionEditor';
@@ -360,6 +361,7 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
                 {line.main}{ofLatest}{line.extra && <> · <span className="font-semibold text-foreground">{line.extra}</span></>}
               </p>
             )}
+            <AiringLine item={item} />
             <DialogDescription asChild>
               <div className={cn('flex items-center gap-2 text-caption', truth.canLink ? 'text-warning' : 'text-muted-foreground')}>
                 {truth.kind === 'checking' ? <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />

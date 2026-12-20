@@ -34,6 +34,7 @@ import { upNext } from '@/components/media/next-up';
 import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
 import { WeekInMedia } from '@/components/media/stats/WeekInMedia';
 import { NeverStartedOffer } from '@/components/media/nudges/NeverStartedOffer';
+import { useAiringData } from '@/components/media/airing/useAiring';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
@@ -108,6 +109,8 @@ export default function MediaNext() {
   const { toast } = useToast();
   const tabletUp = useMediaQuery('(min-width: 768px)');
   const { items, loaded: hasLoaded, fresh, fetching, error, refetch, categories, categoriesLoaded, ownNames, status } = useWallLibrary();
+  // The airing countdown (B1): one read of next_airing per open; posters and the sheet look it up.
+  useAiringData(items);
   // His list is on screen (fresh, or the saved copy while offline): counts are true.
   const loaded = hasLoaded || status === 'offline-cached';
   const [filter, setFilter] = useState<WallFilter>(readFilter);
