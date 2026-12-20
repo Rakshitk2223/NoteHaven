@@ -152,7 +152,7 @@ items appended automatically.
   suggestions, dictate-or-paste parsing (`DictateParse` → `lib/recipe-parse.ts`), and a pantry matcher
   (`PantryPanel` → `lib/pantry-match.ts`; the pantry lives in `localStorage.recipesPantry`, not in a table).
 - **Work:** a projects log (card or table view) with people helped (`PeopleInput` → `helped TEXT[]`),
-  month, duration, hours, team, link and status; summary tiles. The "People" tab is a disabled placeholder.
+  month, duration, hours, team, link and status; summary tiles.
 - **Birthdays:** hero "next birthday", This month, and All (soonest first); cards show turning-age,
   days-until and zodiac. One shared add/edit dialog with cascading year → month → day selects.
 - **Bucket List:** items with a category and a status (dreaming / planned / achieved), a target date and

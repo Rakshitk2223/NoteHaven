@@ -28,8 +28,7 @@ and polish to existing features are always in scope.
 - 🔲 **One server-state strategy** (deferred on purpose). Media (the wall), Library and the Commands tab use
   React Query; the other pages use hand-rolled `useState` / `useEffect` loading. Migrate list pages
   incrementally for instant cached back-navigation.
-- 🔲 **Work "People" tab.** A disabled "People — later" tab is already visible on `/work`; it isn't built.
-  Intended as a rollup of `work_projects.helped` (an `unnest` + `GROUP BY`).
+- ❌ **Work "People" tab.** Dropped (2026-12-20, his call): the disabled tab was removed; Work is one page of projects.
 - 🔲 **Two dashboard-only security steps** (from the footer of `22_security_lint.sql`; SQL can't do
   them): turn on leaked-password protection (Authentication → Sign In / Providers → Passwords) and apply
   the pending Postgres security patch (Settings → Infrastructure). Not confirmed done.

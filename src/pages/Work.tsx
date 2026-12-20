@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Briefcase, Plus, Trash2, Users, Pencil, ExternalLink } from 'lucide-react';
+import { Briefcase, Plus, Trash2, Pencil, ExternalLink } from 'lucide-react';
 import { PageShell } from '@/components/PageShell';
 import { StatTile } from '@/components/StatTile';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,6 @@ import { Label } from '@/components/ui/label';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -143,9 +142,6 @@ const Work = () => {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-
-  // Projects is the only live tab today (People is a placeholder, see docs/BACKLOG.md).
-  const [activeTab, setActiveTab] = useState<string>('projects');
 
   const {
     data: projects, setData: setProjects, isPending: loading, isError, error, refetch,
@@ -299,7 +295,7 @@ const Work = () => {
       ? `${stats.hoursThisMonth >= stats.hoursPrevMonth ? 'Up' : 'Down'} from ${stats.hoursPrevMonth} last month`
       : 'Hours logged on this month’s projects';
 
-  const logEmpty = !loading && !isError && stats.count === 0 && activeTab === 'projects';
+  const logEmpty = !loading && !isError && stats.count === 0;
   const since = months.length > 0 ? formatMonth(months[months.length - 1]) : null;
 
   const menuFor = (p: Project): MenuAction[] => {
@@ -324,109 +320,97 @@ const Work = () => {
         <Button size="icon" onClick={openAdd} aria-label="New project"><Plus className="h-5 w-5" aria-hidden /></Button>
       )}
     >
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6">
-          <TabsTrigger value="projects">Projects</TabsTrigger>
-          {/* Where this route is heading: see docs/BACKLOG.md. */}
-          <TabsTrigger value="people" disabled className="gap-2">
-            <Users className="h-4 w-4" aria-hidden />
-            People
-            <span className="text-caption">(later)</span>
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="projects" className="space-y-6">
-          {stats.count > 0 && (
-            <div className="grid grid-cols-2 gap-3">
-              <StatTile
-                label="People helped"
-                value={stats.people}
-                hint={stats.teams > 0 ? `Across ${stats.teams} ${stats.teams === 1 ? 'team' : 'teams'}` : 'Everyone you logged'}
-              />
-              <StatTile
-                label={`Hours in ${formatMonth(currentMonth()).split(' ')[0]}`}
-                value={noHoursYet ? '—' : stats.hoursThisMonth}
-                hint={hoursNote}
-              />
-            </div>
-          )}
-
-          {stats.count > 0 && (
-            <ListToolbar<SortKey>
-              search={search}
-              onSearch={setSearch}
-              searchLabel="Search projects and people"
-              pillsLabel="Filter by status"
-              pills={statusFilters.map((f) => (
-                <Pill key={f.key} active={status === f.key} onClick={() => setStatus(f.key)} count={f.count}>{f.label}</Pill>
-              ))}
-              trailing={(
-                <Select value={month} onValueChange={setMonth}>
-                  <SelectTrigger className="min-w-0 flex-1 sm:w-40 sm:flex-none" aria-label="Month"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All months</SelectItem>
-                    {months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              )}
-              sort={{ value: sort, onChange: setSort, options: SORT_OPTIONS }}
+      <div className="space-y-6">
+        {stats.count > 0 && (
+          <div className="grid grid-cols-2 gap-3">
+            <StatTile
+              label="People helped"
+              value={stats.people}
+              hint={stats.teams > 0 ? `Across ${stats.teams} ${stats.teams === 1 ? 'team' : 'teams'}` : 'Everyone you logged'}
             />
-          )}
-
-          {loading ? (
-            <ListSkeleton variant="rows" />
-          ) : missingTable ? (
-            <SetupNeeded what="Work" migration="23_work_projects.sql" onRetry={() => void refetch()} />
-          ) : isError ? (
-            <LoadError what="your work log" onRetry={() => void refetch()} />
-          ) : stats.count === 0 ? (
-            <EmptyState
-              icon={Briefcase}
-              title="No projects yet"
-              description="Log what you built or fixed, and who you did it for."
-              action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />New project</Button>}
+            <StatTile
+              label={`Hours in ${formatMonth(currentMonth()).split(' ')[0]}`}
+              value={noHoursYet ? '—' : stats.hoursThisMonth}
+              hint={hoursNote}
             />
-          ) : filtered.length === 0 ? (
-            <NoMatches noun="projects" onClear={clearFilters} />
-          ) : (
-            <ListRows label="Projects">
-              {filtered.map((p) => {
-                const meta = STATUS_META[p.status as WorkStatus] ?? STATUS_META.active;
-                return (
-                  <ListRow
-                    key={p.id}
-                    onOpen={() => openEdit(p)}
-                    title={p.name}
-                    meta={(
-                      <>
-                        {helpedLine(p)}
-                        {p.tags.length > 0 && (
-                          <span className="ml-2 hidden gap-1 align-middle md:inline-flex">
-                            {p.tags.slice(0, 3).map((t) => <TagBadge key={t.id} tag={t} size="sm" />)}
-                          </span>
-                        )}
-                      </>
-                    )}
-                    aside={(
-                      <>
-                        <span className="flex items-center justify-end gap-2 text-caption text-muted-foreground">
-                          <span className={cn('h-2 w-2 rounded-full', meta.dot)} aria-hidden />
-                          {meta.label}
+          </div>
+        )}
+
+        {stats.count > 0 && (
+          <ListToolbar<SortKey>
+            search={search}
+            onSearch={setSearch}
+            searchLabel="Search projects and people"
+            pillsLabel="Filter by status"
+            pills={statusFilters.map((f) => (
+              <Pill key={f.key} active={status === f.key} onClick={() => setStatus(f.key)} count={f.count}>{f.label}</Pill>
+            ))}
+            trailing={(
+              <Select value={month} onValueChange={setMonth}>
+                <SelectTrigger className="min-w-0 flex-1 sm:w-40 sm:flex-none" aria-label="Month"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All months</SelectItem>
+                  {months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )}
+            sort={{ value: sort, onChange: setSort, options: SORT_OPTIONS }}
+          />
+        )}
+
+        {loading ? (
+          <ListSkeleton variant="rows" />
+        ) : missingTable ? (
+          <SetupNeeded what="Work" migration="23_work_projects.sql" onRetry={() => void refetch()} />
+        ) : isError ? (
+          <LoadError what="your work log" onRetry={() => void refetch()} />
+        ) : stats.count === 0 ? (
+          <EmptyState
+            icon={Briefcase}
+            title="No projects yet"
+            description="Log what you built or fixed, and who you did it for."
+            action={<Button onClick={openAdd}><Plus className="h-4 w-4" aria-hidden />New project</Button>}
+          />
+        ) : filtered.length === 0 ? (
+          <NoMatches noun="projects" onClear={clearFilters} />
+        ) : (
+          <ListRows label="Projects">
+            {filtered.map((p) => {
+              const meta = STATUS_META[p.status as WorkStatus] ?? STATUS_META.active;
+              return (
+                <ListRow
+                  key={p.id}
+                  onOpen={() => openEdit(p)}
+                  title={p.name}
+                  meta={(
+                    <>
+                      {helpedLine(p)}
+                      {p.tags.length > 0 && (
+                        <span className="ml-2 hidden gap-1 align-middle md:inline-flex">
+                          {p.tags.slice(0, 3).map((t) => <TagBadge key={t.id} tag={t} size="sm" />)}
                         </span>
-                        <span className="mt-1 block text-caption tabular-nums text-muted-foreground">
-                          {formatMonth(p.month)}
-                          <span className="hidden sm:inline"> · {formatDuration(p)}</span>
-                        </span>
-                      </>
-                    )}
-                    actions={<RowMenu name={p.name} actions={menuFor(p)} />}
-                  />
-                );
-              })}
-            </ListRows>
-          )}
-        </TabsContent>
-      </Tabs>
+                      )}
+                    </>
+                  )}
+                  aside={(
+                    <>
+                      <span className="flex items-center justify-end gap-2 text-caption text-muted-foreground">
+                        <span className={cn('h-2 w-2 rounded-full', meta.dot)} aria-hidden />
+                        {meta.label}
+                      </span>
+                      <span className="mt-1 block text-caption tabular-nums text-muted-foreground">
+                        {formatMonth(p.month)}
+                        <span className="hidden sm:inline"> · {formatDuration(p)}</span>
+                      </span>
+                    </>
+                  )}
+                  actions={<RowMenu name={p.name} actions={menuFor(p)} />}
+                />
+              );
+            })}
+          </ListRows>
+        )}
+      </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-xl">
