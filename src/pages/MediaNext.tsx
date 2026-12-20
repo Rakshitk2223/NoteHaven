@@ -46,7 +46,7 @@ import { MoveSheet } from '@/components/media/wall/MoveSheet';
 import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
 import { CoverRestoreSheet } from '@/components/media/wall/CoverRestoreSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
-import { latestUndoableBatch, undoBatch, undoPrompt, undoSummary } from '@/lib/media-bulk';
+import { latestUndoableBatch, undoBatch, undoMenuLabel, undoPrompt, undoSummary } from '@/lib/media-bulk';
 import { format } from 'date-fns';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { undoCategoryRename } from '@/lib/media-categories';
@@ -398,7 +398,7 @@ export default function MediaNext() {
   // A side menu needs room beside the ⋯ menu; below that it's a plain group at the bottom.
   // Media ⋯ (pick A, rules #10): four rows at most, nothing disabled. The once-in-a-while jobs live in
   // Library tools; Reader import and New category stay on the page (the toolbar button, "+ Category").
-  const undoLabel = bulk.data ? `Undo last ${bulk.data.kind === 'import' ? 'import' : bulk.data.kind === 'link' ? 'linking' : bulk.data.kind === 'cover' ? 'cover change' : 'category move'} · ${bulk.data.rows.toLocaleString()} title${bulk.data.rows === 1 ? '' : 's'}` : null;
+  const undoLabel = bulk.data ? undoMenuLabel(bulk.data.kind, bulk.data.rows) : null;
   const menu = (where: 'desk' | 'phone') => (
     <DropdownMenu open={menuAt === where} onOpenChange={(o) => setMenuAt(o ? where : null)}>
       <DropdownMenuTrigger asChild>

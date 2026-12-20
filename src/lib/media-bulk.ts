@@ -390,6 +390,11 @@ export async function undoBatch(batchId: string): Promise<UndoOutcome> {
 
 const KIND_LABEL: Record<BulkKind, string> = { import: 'Reader import', link: 'Linking', cover: 'Cover change', category: 'Category move', merge: 'Merge', status: 'Status change' };
 
+/** The Media ⋯ row for the batch Undo would take back: "Undo last status change · 230 titles" (pure). */
+export function undoMenuLabel(kind: BulkKind, rows: number): string {
+  return `Undo last ${KIND_LABEL[kind].toLowerCase()} · ${rows.toLocaleString()} title${rows === 1 ? '' : 's'}`;
+}
+
 export interface UndoPrompt {
   title: string;
   body: string;

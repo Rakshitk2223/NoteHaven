@@ -265,6 +265,16 @@ describe('undoPrompt names the batch (G12: no silent fall-through)', () => {
   });
 });
 
+describe('the ⋯ Undo row names the batch it takes back', () => {
+  it('a status move reads as one, never as a category move', async () => {
+    const { undoMenuLabel } = await import('@/lib/media-bulk');
+    expect(undoMenuLabel('status', 230)).toBe('Undo last status change · 230 titles');
+    expect(undoMenuLabel('category', 1)).toBe('Undo last category move · 1 title');
+    expect(undoMenuLabel('link', 1214)).toBe('Undo last linking · 1,214 titles');
+    expect(undoMenuLabel('merge', 2)).toBe('Undo last merge · 2 titles');
+  });
+});
+
 describe('"Restore previous cover" (one title, one entry)', () => {
   const entry = (id: number, after: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
     ({ id, kind: 'cover', op: 'update', media_id: 7, before: { cover_image: 'old', cover_origin: null, cover_pinned: false }, after, created_at: `t${id}`, ...extra }) as never;
