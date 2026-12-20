@@ -44,6 +44,10 @@ export function scoreItem(query: string, item: Rankable): number | null {
   // Every query word starts a title word ("dev api" → "run backend dev:api").
   if (qWords.length > 0 && qWords.every(w => titleWords.some(t => t.startsWith(w)))) return 700;
   if (q.length >= 2 && title.includes(q)) return 500;
+  // Project + title ("indemom logs" → "logs - backend" in Indemom): each word starts a title word or a keyword,
+  // and at least one is on the title.
+  if (qWords.length > 1 && qWords.some(w => titleWords.some(t => t.startsWith(w)))
+    && qWords.every(w => titleWords.some(t => t.startsWith(w)) || kwWords.some(k => k.startsWith(w)))) return 400;
   if (qWords.length > 0 && qWords.every(w => kwWords.some(k => k.startsWith(w)))) return 300;
   if (q.length >= 3 && kw.includes(q)) return 200;
   if (compactSubsequence(q, title)) return 100;

@@ -506,8 +506,12 @@ const PromptsTab = ({ focusId, onOpenCommands }: { focusId: number | null; onOpe
     let list: Prompt[];
     if (searchQuery.trim()) {
       // Search looks in every folder, the projects' ones included (the title says so).
-      const q = searchQuery.toLowerCase();
-      list = prompts.filter(p => p.title.toLowerCase().includes(q) || p.prompt_text.toLowerCase().includes(q));
+      // Every word, anywhere in the title, text or folder ("financedb tail" finds tail 300).
+      const qWords = searchQuery.trim().toLowerCase().split(/\s+/);
+      list = prompts.filter(p => {
+        const hay = `${p.title}\n${p.prompt_text}\n${p.category ?? ''}`.toLowerCase();
+        return qWords.every(w => hay.includes(w));
+      });
     } else {
       list = ownPrompts;
       if (activeFilter !== 'All') list = list.filter(p => (p.category?.trim() || '') === activeFilter);
@@ -1007,7 +1011,7 @@ const SnippetsTab = ({ focusId }: { focusId: number | null }) => {
       });
     }
     const q = searchQuery.trim().toLowerCase();
-    if (q) list = list.filter(s => (haystacks.get(s.id) || '').includes(q));
+    if (q) { const qWords = q.split(/\s+/); list = list.filter(s => qWords.every(w => (haystacks.get(s.id) || '').includes(w))); }
     return list;
   }, [snippets, searchQuery, haystacks, favOnly, selectedTags]);
 

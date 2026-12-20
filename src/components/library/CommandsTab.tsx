@@ -192,10 +192,13 @@ export const CommandsTab = () => {
   const scoped = useMemo(() => {
     let list: ProjectItem[];
     if (searching) {
+      // Every word, anywhere: "indemom logs" finds Indemom's logs line.
+      const qWords = q.split(/\s+/);
       list = items.filter(it => {
         const cmd = it.kind === 'command' ? commandsById.get(it.id) : undefined;
-        return [it.title, it.text, it.projectName, cmd?.category || '', cmd?.description || '']
-          .join('\n').toLowerCase().includes(q);
+        const hay = [it.title, it.text, it.projectName, cmd?.category || '', cmd?.description || '']
+          .join('\n').toLowerCase();
+        return qWords.every(w => hay.includes(w));
       });
     } else {
       list = current ? items.filter(it => it.projectId === current.id) : [];
@@ -222,7 +225,10 @@ export const CommandsTab = () => {
     command: scoped.filter(it => it.kind === 'command').length,
     text: scoped.filter(it => it.kind === 'text').length,
   }), [scoped]);
-  const visible = kindFilter === 'all' ? scoped : scoped.filter(it => it.kind === kindFilter);
+  // The All / Commands / Saved text chips only when the list holds both kinds ("Commands 0" is noise).
+  const mixed = counts.command > 0 && counts.text > 0;
+  const shownKind: KindFilter = mixed ? kindFilter : 'all';
+  const visible = shownKind === 'all' ? scoped : scoped.filter(it => it.kind === shownKind);
 
   // The project's commands in "Your order", for Move up / Move down.
   const projectCommandsInOrder = useMemo(
@@ -425,7 +431,7 @@ export const CommandsTab = () => {
           aria-current={selected ? 'true' : undefined}
           className={cn(
             'flex w-full items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            inSheet ? 'h-14' : 'h-10',
+            inSheet ? 'h-14' : 'h-[40px] touch:min-h-[44px]',
             selected ? 'bg-primary/10 font-semibold text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
           )}
         >
@@ -455,7 +461,7 @@ export const CommandsTab = () => {
       type="button"
       onClick={() => setShowEmpty(v => !v)}
       aria-expanded={showEmpty}
-      className="mt-1 flex h-10 w-full items-center rounded-sm px-3 text-left text-caption text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="mt-1 flex h-[40px] w-full items-center rounded-sm px-3 text-left text-caption touch:min-h-[44px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {showEmpty
         ? `Hide empty project${hiddenCount === 1 ? '' : 's'}`
@@ -575,7 +581,7 @@ export const CommandsTab = () => {
               </DropdownMenu>
             </div>
 
-            <div className="mb-3 flex gap-2 overflow-x-auto" role="group" aria-label="Show">
+            {mixed && <div className="mb-3 flex gap-2 overflow-x-auto" role="group" aria-label="Show">
               {([['all', 'All'], ['command', 'Commands'], ['text', 'Saved text']] as const).map(([k, label]) => (
                 <button
                   key={k}
@@ -587,20 +593,20 @@ export const CommandsTab = () => {
                   {label} <span className="tabular-nums text-muted-foreground">{counts[k]}</span>
                 </button>
               ))}
-            </div>
+            </div>}
 
             {visible.length === 0 ? (
               <div className="rounded-md border border-border bg-card px-4 py-8 text-center">
                 <p className="text-sm text-muted-foreground">
                   {searching
                     ? `Nothing matches ${quoted(searchQuery)}.`
-                    : kindFilter === 'text'
+                    : shownKind === 'text'
                       ? `No saved text for this project. Items in a Saved text folder named ${quoted(current?.name)} show up here.`
                       : 'No commands in this project yet.'}
                 </p>
                 {searching ? (
                   <Button variant="outline" className="mt-4" onClick={() => setSearchQuery('')}>Clear search</Button>
-                ) : kindFilter !== 'text' && (
+                ) : shownKind !== 'text' && (
                   <Button variant="outline" className="mt-4" onClick={() => openCreate(createTarget)}>
                     <Plus className="h-4 w-4" /> Add command
                   </Button>

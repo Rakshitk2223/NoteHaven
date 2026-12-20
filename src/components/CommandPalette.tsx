@@ -227,7 +227,8 @@ export function CommandPalette() {
   const promptHits: Hit[] = !q ? [] : rankItems(q, (promptsQ.data ?? []).map((p) => ({
     key: `p${p.id}`,
     title: p.title,
-    keywords: p.category ?? "",
+    // Its text too, like a command's ("az account" finds the subscription lines). Matching only: rows show title + folder.
+    keywords: [p.category, (p.prompt_text ?? "").slice(0, 300)].filter(Boolean).join(" "),
     meta: p.category ?? undefined,
     perform: () => copy(p.prompt_text, "Text"),
     recent: { kind: "prompt" as const, id: p.id },

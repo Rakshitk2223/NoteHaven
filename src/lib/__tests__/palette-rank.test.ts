@@ -39,6 +39,17 @@ describe('palette ranking', () => {
     expect(rankItems('indebot', cmds).map(c => c.title)).toEqual(['tail 300']);
   });
 
+  it('finds "project title" across the title and the keywords, above a keyword-only match', () => {
+    const items = [
+      { title: 'tail 300', keywords: 'Indemom az containerapp logs show' },
+      { title: 'logs - backend', keywords: 'Indemom' },
+      { title: 'logs', keywords: 'Indebot' },
+    ];
+    expect(scoreItem('indemom logs', items[1])).toBe(400);
+    expect(scoreItem('indemom', { title: 'logs', keywords: 'Indemom' })).toBe(300); // one word stays keyword-only
+    expect(rankItems('indemom logs', items).map(i => i.title)).toEqual(['logs - backend', 'tail 300']);
+  });
+
   it('allows a compact typo-ish subsequence on the title only', () => {
     expect(scoreItem('ldgr', { title: 'Money Ledger' })).toBe(100);
     expect(scoreItem('ldgr', { title: 'Lists', keywords: 'ledger' })).toBeNull();
