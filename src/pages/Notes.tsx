@@ -31,7 +31,7 @@ import { useListQuery } from "@/hooks/use-list-query";
 import { fetchUserTags, fetchNoteTags, setNoteTags, createTag, type Tag } from "@/lib/tags";
 import { fetchNoteRows, NOTES_KEY, UNSAVED_KEY } from "@/lib/notes-data";
 import {
-  groupNotes, noteDateLabel, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
+  groupNotes, orderNotes, noteDateLabel, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
   NOTE_COLOURS,
 } from "@/lib/notes-view";
 // Removed markdown rendering libraries; now storing & rendering raw HTML
@@ -406,18 +406,8 @@ const Notes = () => {
         }
       }
 
-      // 3. Separate inbox from others explicitly
-      const otherNotes = loaded.filter(n => n.id !== inboxNote?.id);
-
-      // 4. Sort remaining notes: pinned first, then by updated_at desc
-      otherNotes.sort((a,b) => {
-        if (a.is_pinned && !b.is_pinned) return -1;
-        if (b.is_pinned && !a.is_pinned) return 1;
-        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-      });
-
-      // 5. Compose final list ensuring Inbox is always at index 0
-      const finalList = inboxNote ? [inboxNote, ...otherNotes] : otherNotes;
+      // 3. Inbox at index 0, then pinned, then newest (orderNotes: the warm-up uses the same order)
+      const finalList = orderNotes(loaded, inboxNote);
       sortStampRef.current = new Map(finalList.map(n => [n.id, n.updated_at]));
       applyServerCopyToOpenNote(finalList);
       return finalList;

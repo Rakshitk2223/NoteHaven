@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { htmlToPlain, wordCountOf, notebooksOf, groupNotes, bodyLines, rowText, isPlaceholderTitle, daysAgoLocal, noteDateLabel } from '../notes-view';
+import { htmlToPlain, wordCountOf, notebooksOf, groupNotes, orderNotes, bodyLines, rowText, isPlaceholderTitle, daysAgoLocal, noteDateLabel } from '../notes-view';
 
 const NOW = new Date('2026-12-19T12:00:00Z').getTime();
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -95,5 +95,26 @@ describe('rowText', () => {
   it('uses the first body line for a placeholder title, and nothing for an empty note', () => {
     expect(rowText({ title: 'New Note', content: '<p>Groceries</p><p>milk</p>' })).toEqual({ title: 'Groceries', derived: true, preview: 'milk' });
     expect(rowText({ title: '', content: '<p></p>' })).toEqual({ title: null, derived: true, preview: '' });
+  });
+});
+
+describe('orderNotes', () => {
+  it('puts Inbox first, then pinned, then newest, whatever order the server sent', () => {
+    const rows = [
+      note(1, { is_pinned: true, updated_at: daysAgo(5) }),
+      note(2, { updated_at: daysAgo(0) }),
+      note(3, { title: 'Inbox', updated_at: daysAgo(9) }),
+      note(4, { is_pinned: true, updated_at: daysAgo(1) }),
+      note(5, { updated_at: daysAgo(3) }),
+    ];
+    expect(orderNotes(rows).map((n) => n.id)).toEqual([3, 4, 1, 2, 5]);
+  });
+  it('uses the Inbox it is given and leaves the input alone', () => {
+    const rows = [note(1, { updated_at: daysAgo(2) }), note(2, { updated_at: daysAgo(1) })];
+    expect(orderNotes(rows, rows[0]).map((n) => n.id)).toEqual([1, 2]);
+    expect(rows.map((n) => n.id)).toEqual([1, 2]);
+  });
+  it('with no Inbox is just pinned then newest', () => {
+    expect(orderNotes([note(1, { updated_at: daysAgo(2) }), note(2, { updated_at: daysAgo(1) })]).map((n) => n.id)).toEqual([2, 1]);
   });
 });

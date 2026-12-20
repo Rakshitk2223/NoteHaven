@@ -100,6 +100,21 @@ export function noteDateLabel(iso: string, now: number = Date.now(), locale?: st
   return d.toLocaleDateString(locale, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** The list order: Inbox first, then pinned, then most recently edited. Pure; `inbox` defaults to the
+ *  note titled exactly "Inbox". Shared by the page's read and the route warm-up, so both open the same note. */
+export function orderNotes<N extends Pick<NoteLike, 'id' | 'title' | 'updated_at' | 'is_pinned'>>(
+  notes: N[],
+  inbox: N | undefined = notes.find((n) => (n.title || '') === 'Inbox'),
+): N[] {
+  const others = notes.filter((n) => n.id !== inbox?.id);
+  others.sort((a, b) => {
+    if (a.is_pinned && !b.is_pinned) return -1;
+    if (b.is_pinned && !a.is_pinned) return 1;
+    return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+  });
+  return inbox ? [inbox, ...others] : others;
+}
+
 /**
  * Split notes into Pinned / Today / This week / Earlier (calendar days, his local time),
  * keeping the order they arrive in.

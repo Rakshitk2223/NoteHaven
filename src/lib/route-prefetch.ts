@@ -46,9 +46,8 @@ const dataWarmers: Record<string, (qc: QueryClient) => Promise<unknown>> = {
     qc.prefetchQuery({ queryKey: ["snippetFolders"], queryFn: fetchFolders }),
     qc.prefetchQuery({ queryKey: PROJECT_PROMPTS_KEY, queryFn: fetchProjectPrompts }),
   ]),
-  // Not while a failed save is parked: the page's own read re-applies it, a warm copy wouldn't.
-  "/notes": (qc) => import("@/lib/notes-data").then((n) => (n.hasParkedNoteSaves() ? undefined
-    : qc.prefetchQuery({ queryKey: n.NOTES_KEY, queryFn: () => n.fetchNoteRows(), retry: 0 }))),
+  // In the page's order; skipped while a failed save is parked (the page's own read re-applies it).
+  "/notes": (qc) => import("@/lib/notes-data").then((n) => n.warmNoteList(qc)),
 };
 
 const warmed = new Set<string>();

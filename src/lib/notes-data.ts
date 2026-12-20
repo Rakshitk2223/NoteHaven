@@ -1,6 +1,8 @@
 // The Notes list's read, shared by the Notes page and the route warm-up (lib/route-prefetch).
 // Memory only: the warm-up fills the same query key the page reads, never anything on disk.
+import type { QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { orderNotes } from '@/lib/notes-view';
 import type { Tag } from '@/lib/tags';
 
 /** The Notes list in the query cache (one key; nothing persisted to disk). */
@@ -37,4 +39,15 @@ export async function fetchNoteRows<N>(): Promise<N[]> {
       .map((nt) => nt.tags)
       .filter((t): t is Tag => !!t),
   })) as unknown as N[];
+}
+
+/** The route warm-up: the list in the page's own order (Inbox first), so a first visit opens what the
+ *  page would. Leaves the cache alone while a failed save is parked, when a copy is already there, or
+ *  when there's no Inbox yet (the page's read creates it; a warm-up never writes). */
+export async function warmNoteList(qc: QueryClient): Promise<void> {
+  if (hasParkedNoteSaves() || qc.getQueryData(NOTES_KEY)) return;
+  const rows = await fetchNoteRows<{ id: number; title: string; updated_at: string; is_pinned?: boolean }>();
+  const inbox = rows.find((n) => (n.title || '') === 'Inbox');
+  if (!inbox || qc.getQueryData(NOTES_KEY)) return;
+  qc.setQueryData(NOTES_KEY, orderNotes(rows, inbox));
 }
