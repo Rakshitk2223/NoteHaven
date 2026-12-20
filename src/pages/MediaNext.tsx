@@ -632,7 +632,8 @@ export default function MediaNext() {
       </AlertDialog>
       <TitleSheet item={openItem} checking={checking} busy={openItem ? updatingIds.has(openItem.id) : false}
         onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink}
-        upNext={sheetUpNext} onNext={(next) => setOpenId(next.id)} />
+        upNext={sheetUpNext} onNext={(next) => setOpenId(next.id)}
+        onAddRelated={(title) => { setOpenId(null); setAddSeed(title); setAddOpen(true); }} />
       <AddSheet open={addOpen || !!linkItem} category={filter.category} linkItem={linkItem} library={items} seed={linkItem ? '' : addSeed}
         onClose={() => { setAddOpen(false); setLinkItem(null); }}
         onOpenTitle={(id) => { setAddOpen(false); setLinkItem(null); setOpenId(id); }}

@@ -5,6 +5,7 @@ import { handleV2 } from './v2.ts';
 import { createSourceFetch } from './source-fetch.ts';
 import { COVER_BUCKET, copyCovers, coverCopyAllowed, MAX_ITEMS as MAX_COVER_ITEMS, type CopyDeps } from './cover-copy.ts';
 import { MAX_THUMB_ITEMS, storeThumbs, type ThumbDeps } from './cover-thumb.ts';
+import { handleRelated } from './related.ts';
 
 // CORS. Set ALLOWED_ORIGINS to a comma-separated allow-list (e.g.
 // "https://notehaven.example,http://localhost:8080"). Unset falls back to '*'
@@ -189,6 +190,18 @@ Deno.serve(async (req) => {
     const url = new URL(req.url);
     const action = url.searchParams.get('action');
     const v2Deps = { supabase, pacedFetch, env: (k: string) => Deno.env.get(k) || '', cacheWrites: CACHE_WRITES, signal: req.signal, waitUntil: inBackground };
+    // GET ?action=related&source&id — "More like this" (related.ts): read-only, only for a work he has linked.
+    if (action === 'related') {
+      return await handleRelated(url, corsHeaders, {
+        userId: userIdOf(req),
+        pacedFetch,
+        owns: async (uid, source, id) => {
+          const { data, error } = await supabase.from('media_tracker').select('id')
+            .eq('user_id', uid).eq('source', source).eq('source_id', id).limit(1);
+          return !error && !!data?.length;
+        },
+      });
+    }
     if (action) return await handleV2(action, url, corsHeaders, v2Deps);
 
     // POST { action: 'cover_copy' | 'cover_thumb' | 'search_batch', … }

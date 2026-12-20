@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, ExternalLink, FolderInput, History as HistoryIcon, ImageIcon, ImageOff, Link2, Minus, MoreHorizontal, Pencil, Pin, Play, Plus, RefreshCw, Trash2, Unlink, Upload } from 'lucide-react';
 import { removeAdded } from '@/lib/media-add';
 import { moveTitles } from '@/lib/media-category-move';
+import { MoreLikeThis } from '@/components/media/related/MoreLikeThis';
 import { kindOf, typeNames } from '@/lib/media-types';
 import { logStatusChange } from '@/lib/media-progress-write';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -63,6 +64,8 @@ interface TitleSheetProps {
   /** Where this title sits in Up next ("Up next · 2 of 7"), and the one after it ("Next: …"). */
   upNext?: { pos: number | null; total: number; next: MediaItem | null };
   onNext?: (item: MediaItem) => void;
+  /** "More like this" (F): a pick opens Add with its title in the box. */
+  onAddRelated?: (title: string) => void;
 }
 
 function NextLine({ item }: { item: MediaItem }) {
@@ -73,7 +76,7 @@ function NextLine({ item }: { item: MediaItem }) {
 interface LogRow { id: number; field: string; from_value: number | null; to_value: number | null; season: number | null; kind: string; origin?: string | null; from_status?: string | null; to_status?: string | null; created_at: string }
 
 
-export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink, upNext, onNext }: TitleSheetProps) {
+export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLink, upNext, onNext, onAddRelated }: TitleSheetProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const id = item?.id;
@@ -558,6 +561,8 @@ export function TitleSheet({ item, checking, busy, onClose, onStep, onSet, onLin
             </>
           )}
         </section>
+
+        {onAddRelated && <MoreLikeThis item={item} onAdd={onAddRelated} />}
 
         {upNext?.next && onNext && (
           // Steps through Up next without closing: the next title opens in place of this one.
