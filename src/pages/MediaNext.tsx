@@ -216,7 +216,8 @@ export default function MediaNext() {
     rememberTop(topWidth, 'hero', hero ? heroRef.current?.offsetHeight ?? null : null);
   }, [topDecided, filter.query, topWidth, hero]);
 
-  const chips = useMemo(() => categoryChips(items, ownNames), [items, ownNames]);
+  // The chip he's on stays even at 0 (Novel, opened from New category before his first novel).
+  const chips = useMemo(() => categoryChips(items, ownNames, filter.category), [items, ownNames, filter.category]);
   // Once his library and categories are in: a saved category that no longer exists (deleted,
   // renamed elsewhere) falls back to All, and the stored filter is corrected with it. Once per
   // load, so a category he just created isn't dropped before the lists refetch.
@@ -383,7 +384,6 @@ export default function MediaNext() {
           c.own && loaded && c.count === 0 && !on && 'opacity-60 hover:opacity-100', // his empty category: dim, still reachable (Edit / Delete in ⋯)
         )}>
         {c.label}
-        {c.own && <span aria-label="your category" className="h-1.5 w-1.5 rounded-full bg-accent-2" />}
         {loaded && <span className={cn('text-xs', on ? 'text-background/70' : 'text-faint')}>{c.count.toLocaleString()}</span>}
       </button>
     );
@@ -591,7 +591,8 @@ export default function MediaNext() {
         <CategorySheet editing={categoryEdit === 'new' ? null : categories.find((c) => c.id === categoryEdit) ?? null}
           ownNames={ownNames} library={items} onClose={() => setCategoryEdit(null)}
           onRenamed={(from, to) => setFilter((f) => followCategory(f, from, to))}
-          onDeleted={(name) => setFilter((f) => followCategory(f, name, null))} />
+          onDeleted={(name) => setFilter((f) => followCategory(f, name, null))}
+          onOpenBuiltin={(name) => set('category', name)} />
       )}
       {autoOpen && (
         <Suspense fallback={null}><AutoMatched open={autoOpen} onOpenChange={setAutoOpen} run={linkRun} phone={!tabletUp} /></Suspense>

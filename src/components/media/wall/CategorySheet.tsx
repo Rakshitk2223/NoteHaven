@@ -18,7 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
-import { createCategory, deleteCategory, nameProblem, renameCategory, undoCategoryRename, type MediaCategory } from '@/lib/media-categories';
+import { builtinNamed, createCategory, deleteCategory, nameProblem, renameCategory, undoCategoryRename, type MediaCategory } from '@/lib/media-categories';
 import { undoBatch } from '@/lib/media-bulk';
 import { ToastAction } from '@/components/ui/toast';
 import type { TypeFamily, TypeKind } from '@/lib/media-types';
@@ -52,11 +52,13 @@ interface CategorySheetProps {
   /** A rename landed (or its Undo did): a selection on the old name follows. */
   onRenamed?: (from: string, to: string) => void;
   onDeleted?: (name: string) => void;
+  /** New category named like a built-in ("Novel"): open that chip instead of an error. */
+  onOpenBuiltin?: (name: string) => void;
 }
 
 const option = 'flex h-12 w-full items-center gap-3 rounded-xl border px-4 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-export function CategorySheet({ editing, ownNames, library, onClose, onCreated, onRenamed, onDeleted }: CategorySheetProps) {
+export function CategorySheet({ editing, ownNames, library, onClose, onCreated, onRenamed, onDeleted, onOpenBuiltin }: CategorySheetProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [name, setName] = useState(editing?.name ?? '');
@@ -65,7 +67,10 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated, 
   const [origin, setOrigin] = useState<string>(editing?.origin?.[0] ?? 'any');
   const [busy, setBusy] = useState(false);
   const inIt = editing ? library.filter((i) => i.type.trim().toLowerCase() === editing.name.toLowerCase()) : [];
-  const problem = name.trim() ? nameProblem(name, ownNames, editing?.name) : null;
+  // A new one named like a built-in already exists: the button opens it (only a rename onto one is refused).
+  const builtin = !editing && onOpenBuiltin ? builtinNamed(name) : null;
+  const problem = name.trim() && !builtin ? nameProblem(name, ownNames, editing?.name) : null;
+  const openBuiltin = () => { if (builtin) { onOpenBuiltin?.(builtin); onClose(); } };
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: CATEGORIES_KEY });
@@ -131,15 +136,16 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated, 
       <DialogContent {...keepOpenOnToast}>
         <DialogTitle className="pr-12 text-xl font-bold text-foreground">{editing ? `Edit ${editing.name}` : 'New category'}</DialogTitle>
         <DialogDescription className="sr-only">Name it, say how it counts, and where its details come from.</DialogDescription>
-        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (!problem && name.trim()) void save(); }}>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (builtin) openBuiltin(); else if (!problem && name.trim()) void save(); }}>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="cat-name" className="text-xs font-semibold text-muted-foreground">Name</Label>
             <Input id="cat-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={40}
               className="h-12 rounded-xl border-primary/60 text-base" aria-invalid={!!problem} />
             {problem && <p className="text-xs text-destructive">{problem}</p>}
+            {builtin && <p className="text-xs text-muted-foreground">{builtin} is already a category. Open it to add titles.</p>}
           </div>
 
-          {!editing ? (
+          {builtin ? null : !editing ? (
             <>
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-1.5 text-xs font-semibold text-muted-foreground">Counts by</legend>
@@ -185,7 +191,7 @@ export function CategorySheet({ editing, ownNames, library, onClose, onCreated, 
               </Button>
             )}
             <Button type="submit" className="h-12 flex-1 text-base" disabled={busy || !!problem || !name.trim()}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : editing ? 'Save name' : <><Plus className="h-4 w-4" aria-hidden="true" /> Create category</>}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : editing ? 'Save name' : builtin ? `Open ${builtin}` : <><Plus className="h-4 w-4" aria-hidden="true" /> Create category</>}
             </Button>
           </div>
         </form>

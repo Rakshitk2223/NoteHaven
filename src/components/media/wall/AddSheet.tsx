@@ -19,7 +19,7 @@ import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
-import { landingCategory, searchScopeOf, typeNames } from '@/lib/media-types';
+import { landingCategory, otherLandings, searchScopeOf, typeNames } from '@/lib/media-types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { addScopeLine, enterAction, linkModeRows, matchedAlias, orderResults, preferOrigin, splitLibraryHits, workLabel, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
@@ -58,7 +58,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   const target = linkItem ? linkItem.type : category === 'all' ? null : category;
   const scoped = target ? searchScopeOf(target) : 'all';
   const searchable = scoped !== null;
-  const box = useAddSearch(library, scoped ?? 'all');
+  // From a category: every kind, its own kind first (novels too, last). Link mode stays on its title's kind.
+  const box = useAddSearch(library, linkItem ? scoped ?? 'all' : 'all');
   const { addPicked, addBare, undo, linkTo, unlink, moveHere, undoMove } = useAddEntry();
   const [openParts, setOpenParts] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -126,7 +127,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
     });
   };
 
-  const pick = async (c: AddCandidate) => {
+  /** `into`: one of his categories he chose on the row instead of where it lands ("Add to Donghua instead"). */
+  const pick = async (c: AddCandidate, into?: string) => {
     if (c.inLibraryId != null) { onOpenTitle(c.inLibraryId); return; }
     const holder = holderOf(c);
     if (holder) { moveAndTell(holder, c); onClose(); return; }
@@ -145,10 +147,11 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
         onClose();
         return;
       }
-      const r = await addPicked(c, { type: landIn(c) });
+      const type = into ?? landIn(c);
+      const r = await addPicked(c, { type });
       if (r.kind === 'exists') { onOpenTitle(r.id); return; }
       toast({
-        title: `Added to ${landIn(c) ?? 'your list'}`,
+        title: `Added to ${type ?? 'your list'}`,
         description: r.title,
         action: <ToastAction altText="Undo" onClick={() => { void undo(r.id); }}>Undo</ToastAction>,
       });
@@ -185,7 +188,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
   // His exact title first (the edge marks it), across kinds; then close matches (the edge's relaxed
   // search: a typo, a half-remembered title) under their own heading; then the rest.
   // Under a category made for a country (KDrama, his Donghua…), works made there first.
-  const results = useMemo(() => preferOrigin(orderResults(box.groups), target), [box.groups, target]);
+  const ownKind = target ? searchScopeOf(target) : null;
+  const results = useMemo(() => preferOrigin(orderResults(box.groups, ownKind && ownKind !== 'all' ? ownKind : null), target), [box.groups, target, ownKind]);
   // Link mode is about ONE title: only source results, each with Link; a single exact match of its kind first.
   const linkView = useMemo(() => (linkItem ? linkModeRows(results, linkItem.type) : null), [results, linkItem]);
   const shownGroups = linkView ? linkView.groups : results;
@@ -223,6 +227,23 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
             {c.inLibraryId != null && <p className="text-xs font-semibold text-accent-2">In your list{inListType(c.inLibraryId) ? ` · ${inListType(c.inLibraryId)}` : ''}</p>}
             {c.inLibraryId == null && c.linkToId != null && !linkItem && <p className="text-xs font-semibold text-warning">You have this, not linked yet</p>}
             {holderOf(c) && <p className="truncate text-xs font-semibold text-warning">Already on your “{holderOf(c)!.title}”</p>}
+            {(() => {
+              if (linkItem || c.inLibraryId != null || c.linkToId != null) return null;
+              const lands = landIn(c);
+              const elsewhere = !!target && !!lands && lands.toLowerCase() !== target.toLowerCase();
+              const others = otherLandings(c, lands);
+              return (<>
+                {/* On a category, a row of another kind says where it goes (a novel under Donghua → Novel). */}
+                {elsewhere && <p className="truncate text-xs text-muted-foreground">Goes to {lands}</p>}
+                {/* His own category made where this was (Donghua for a Chinese anime): one tap, never chosen for him. */}
+                {others.map((o) => (
+                  <button key={o} type="button" disabled={saving != null} onClick={() => void pick(c, o)}
+                    className="mt-0.5 flex min-h-[32px] items-center self-start rounded-md text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 touch:min-h-[44px]">
+                    Add to {o} instead
+                  </button>
+                ))}
+              </>);
+            })()}
             {(c.parts?.length ?? 0) >= 2 && (
               <button type="button" onClick={() => setOpenParts(partsOpen ? null : key)} aria-expanded={partsOpen}
                 className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-primary">
@@ -254,10 +275,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
       </div>
     );
   };
-  // Widened to every kind from a category: a pick may land elsewhere, so the heading stops promising "Add to <it>".
-  const own = target ? searchScopeOf(target) : null;
-  const widened = !!target && own != null && own !== 'all' && box.scope === 'all';
-  const heading = linkItem ? `Linking: ${linkItem.title} · ${linkItem.type}` : target && !widened ? `Add to ${target}` : 'Add a title';
+  // On a category its own kind leads (and lands there); a row of another kind says where it goes.
+  const heading = linkItem ? `Linking: ${linkItem.title} · ${linkItem.type}` : target ? `Add to ${target}` : 'Add a title';
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>

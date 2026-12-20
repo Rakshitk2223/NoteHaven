@@ -23,7 +23,8 @@ import { holdSourcesForSearch } from '@/lib/source-yield';
 export const MIN_CHARS = 2;
 export const SEARCH_DEBOUNCE_MS = 400;
 export const LIBRARY_HITS_MAX = 6;
-const ALL_LEGS: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film'];
+// Novels last, in every search (his ask, 2026-12-20): a work's manhua, donghua and novel side by side.
+const ALL_LEGS: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film', 'novel'];
 
 /** Where the box searches: the family of the category he's standing in, or everything (one tap). */
 export type SearchScope = 'all' | SearchFamily;
@@ -32,7 +33,6 @@ const LEGS_OF: Record<SearchScope, readonly SearchLeg[]> = {
   comic: ['comic'],
   anime: ['anime'],
   screen: ['tv', 'film'],
-  // Novels on their own only: never inside "every kind", so a manhua's novel never mixes in.
   novel: ['novel'],
 };
 const FAMILY_OF_LEG: Record<SearchLeg, SearchFamily> = { comic: 'comic', anime: 'anime', tv: 'screen', film: 'screen', novel: 'novel' };
@@ -531,7 +531,7 @@ export function enterAction(x: { query: string; rowsListed: number; linkMode: bo
  * first, and inside each kind exact rows, then the rest in the source's order,
  * then close matches (never an exact row) under their own heading.
  */
-export function orderResults(groups: readonly ResultGroup[]): ResultGroup[] {
+export function orderResults(groups: readonly ResultGroup[], first: SearchFamily | null = null): ResultGroup[] {
   // A close match exists only when the search found nothing near his text first time
   // (the edge's relaxed pass): then it's likelier what he meant than the other rows.
   const rank = (c: AddCandidate) => (c.exact ? 0 : c.close ? 1 : 2);
@@ -541,7 +541,10 @@ export function orderResults(groups: readonly ResultGroup[]): ResultGroup[] {
       .map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c),
   }));
   const hasExact = (g: ResultGroup) => g.results.some((c) => c.exact);
-  return out.map((g, i) => ({ g, i })).sort((a, b) => Number(hasExact(b.g)) - Number(hasExact(a.g)) || a.i - b.i).map((x) => x.g);
+  // The kind of the category he's on leads; novels close the list (unless that's where he is).
+  const place = (g: ResultGroup) => (g.family === first ? 0 : g.family === 'novel' ? 2 : 1);
+  return out.map((g, i) => ({ g, i }))
+    .sort((a, b) => place(a.g) - place(b.g) || Number(hasExact(b.g)) - Number(hasExact(a.g)) || a.i - b.i).map((x) => x.g);
 }
 
 /** A picked result is saved under the name on the row he tapped (or a name he chose); never the text he typed to find it. */
@@ -608,15 +611,15 @@ const SCOPE_WORDS: Record<SearchFamily, string> = { comic: 'comics', anime: 'ani
 export function addScopeLine(target: string | null, scope: SearchScope, own: SearchScope | null):
   { adds: string; searching: string; switchTo: SearchScope | null; switchLabel: string | null } {
   if (!target) {
-    // Novels are never in "every kind" (their comic and anime adaptations would mix in): one switch away.
+    // Every kind includes novels (last): no second switch to find them.
     return scope === 'novel'
       ? { adds: 'Adds to Novel', searching: 'Searching novels only', switchTo: 'all', switchLabel: 'Search every kind' }
-      : { adds: 'Adds to the category each result shows', searching: 'Searching every kind', switchTo: 'novel', switchLabel: 'Novels instead' };
+      : { adds: 'Adds to the category each result shows', searching: 'Searching every kind', switchTo: null, switchLabel: null };
   }
   if (!own) return { adds: `Adds to ${target}`, searching: 'Nothing to search for this category: saved as you type it', switchTo: null, switchLabel: null };
   if (own === 'all') return { adds: `Adds to ${target}`, searching: 'Searching every kind', switchTo: null, switchLabel: null };
   if (scope === 'all') {
-    return { adds: 'Each result shows where it goes', searching: 'Searching every kind', switchTo: own, switchLabel: `Only ${SCOPE_WORDS[own]}` };
+    return { adds: `Adds to ${target}`, searching: `Searching every kind, ${SCOPE_WORDS[own]} first`, switchTo: own, switchLabel: `Only ${SCOPE_WORDS[own]}` };
   }
   return { adds: `Adds to ${target}`, searching: `Searching ${SCOPE_WORDS[scope as SearchFamily] ?? 'every kind'} only`, switchTo: 'all', switchLabel: 'Search every kind' };
 }

@@ -57,6 +57,12 @@ export function toTypeDefs(rows: readonly MediaCategory[]): MediaTypeDef[] {
 
 const BUILTIN = new Set(BUILTIN_TYPE_NAMES.map((n) => n.toLowerCase()));
 
+/** The built-in a typed name is ("novel" → "Novel"), else null (pure): New category opens it instead. */
+export function builtinNamed(name: string): string | null {
+  const k = name.trim().replace(/\s+/g, ' ').toLowerCase();
+  return BUILTIN_TYPE_NAMES.find((n) => n.toLowerCase() === k) ?? null;
+}
+
 /** Why a name can't be used, in his words; null when it's fine (pure). */
 export function nameProblem(name: string, existing: readonly string[], except?: string): string | null {
   const n = name.trim().replace(/\s+/g, ' ');

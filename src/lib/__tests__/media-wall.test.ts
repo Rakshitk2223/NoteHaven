@@ -119,6 +119,11 @@ describe('categoryChips', () => {
       { name: 'Comics', count: 1 },
     ]);
   });
+  it('the built-in he is on shows at 0 (Novel opened from New category before his first novel)', () => {
+    const lib = [item('[audit] 1', { type: 'Anime' })];
+    expect(categoryChips(lib, [], 'novel')).toEqual([{ name: 'Anime', count: 1 }, { name: 'Novel', count: 0 }]);
+    expect(categoryChips(lib, [])).toEqual([{ name: 'Anime', count: 1 }]);
+  });
 });
 
 describe('the saved filter never hides his library', () => {

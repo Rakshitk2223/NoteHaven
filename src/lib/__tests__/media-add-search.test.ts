@@ -55,7 +55,7 @@ const cand = (over: Partial<Candidate>): Omit<Candidate, 'fit'> => ({
 const ok = (candidates: Array<Omit<Candidate, 'fit'>>, sources: Array<[MediaSource, 'ok' | 'empty' | 'error' | 'rate_limited' | 'unavailable']>): LegOutcome =>
   ({ ok: true, candidates, sources: sources.map(([source, state]) => ({ source, state, count: candidates.filter((c) => c.source === source).length })) });
 const answerAllEmpty = (h: ReturnType<typeof harness>, q?: string) => {
-  for (const leg of ['comic', 'anime', 'tv', 'film'] as SearchLeg[]) {
+  for (const leg of ['comic', 'anime', 'tv', 'film', 'novel'] as SearchLeg[]) {
     h.leg(leg, q).answer(ok([], SOURCES[leg].map((src) => [src, 'empty'])));
   }
 };
@@ -101,10 +101,11 @@ describe('createAddSearch', () => {
     expect(h.s.getState().phase).toBe('searching');
     expect(h.s.getState().lanes.map((l) => l.id)).toEqual([
       'comic:anilist', 'comic:mangaupdates', 'comic:mangadex', 'anime:anilist', 'anime:tmdb', 'tv:tmdb', 'tv:tvmaze', 'film:tmdb',
+      'novel:anilist', 'novel:mangaupdates',
     ]);
     expect(h.s.getState().lanes.every((l) => l.status === 'searching')).toBe(true);
     h.flush();
-    expect(h.calls.map((c) => c.leg).sort()).toEqual(['anime', 'comic', 'film', 'tv']);
+    expect(h.calls.map((c) => c.leg).sort()).toEqual(['anime', 'comic', 'film', 'novel', 'tv']);
   });
 
   it('a pause only fires for the last thing typed', () => {
@@ -112,7 +113,7 @@ describe('createAddSearch', () => {
     h.s.setQuery('so'); h.s.setQuery('sol'); h.s.setQuery('solo');
     h.flush();
     expect(new Set(h.calls.map((c) => c.q))).toEqual(new Set(['solo']));
-    expect(h.calls).toHaveLength(4);
+    expect(h.calls).toHaveLength(5);
   });
 
   it('holds the sources from the first keystroke until every lane answered', () => {
@@ -139,6 +140,7 @@ describe('createAddSearch', () => {
     h.leg('anime').answer(ok([cand({ source: 'anilist', source_id: '20', medium: 'anime', format: 'ONA', country: 'CN' })], [['anilist', 'ok'], ['tmdb', 'error']]));
     h.leg('tv').answer({ ok: false, reason: 'timeout' });
     h.leg('film').answer({ ok: false, reason: 'rate_limited', retryAfterMs: 9000 });
+    h.leg('novel').answer(ok([], [['anilist', 'empty'], ['mangaupdates', 'empty']]));
     const st = h.s.getState();
     const lane = (id: string) => st.lanes.find((l) => l.id === id)!;
     expect(lane('comic:anilist')).toMatchObject({ status: 'found', count: 1 });
@@ -172,7 +174,7 @@ describe('createAddSearch', () => {
     st = h.s.getState();
     expect(lane('comic:anilist')).toMatchObject({ status: 'found', count: 1 });
     expect(st.results.map((r) => r.source_id).sort()).toEqual(['a1', 'm1']);
-    for (const leg of ['anime', 'tv', 'film'] as SearchLeg[]) h.leg(leg).answer(ok([], SOURCES[leg].map((src) => [src, 'empty'])));
+    for (const leg of ['anime', 'tv', 'film', 'novel'] as SearchLeg[]) h.leg(leg).answer(ok([], SOURCES[leg].map((src) => [src, 'empty'])));
     expect(h.s.getState().phase).toBe('settled');
     expect(h.holds()).toBe(0);
   });
@@ -226,6 +228,7 @@ describe('createAddSearch', () => {
     h.leg('anime').answer(ok([], [['anilist', 'empty'], ['tmdb', 'empty']]));
     h.leg('tv').answer({ ok: false, reason: 'timeout' });
     h.leg('film').answer(ok([], [['tmdb', 'empty']]));
+    h.leg('novel').answer(ok([], [['anilist', 'empty'], ['mangaupdates', 'empty']]));
     expect(h.s.getState().canRetry).toBe(true);
     const before = h.calls.length;
     h.s.retry();
@@ -252,10 +255,10 @@ describe('createAddSearch', () => {
     const h = harness();
     h.s.setQuery('solo'); h.flush();
     h.s.retry();
-    expect(h.calls).toHaveLength(4);
+    expect(h.calls).toHaveLength(5);
     answerAllEmpty(h);
     h.s.retry();
-    expect(h.calls).toHaveLength(4);
+    expect(h.calls).toHaveLength(5);
   });
 
   it('a result he already has opens it; a same-named title of his that isn\'t linked is offered "Link to yours"', () => {
@@ -314,7 +317,7 @@ describe('createAddSearch', () => {
     h.s.dispose();
     expect(h.s.getState()).toMatchObject({ query: '', phase: 'idle', results: [], lanes: [] });
     h.s.setQuery('frieren'); h.flush();
-    expect(h.calls.filter((c) => c.q === 'frieren')).toHaveLength(4);
+    expect(h.calls.filter((c) => c.q === 'frieren')).toHaveLength(5);
     expect(seen.at(-1)).toBe('searching');
   });
 
@@ -329,24 +332,24 @@ describe('createAddSearch', () => {
     expect(old.signal.aborted).toBe(true);
     expect(h.s.getState()).toMatchObject({ scope: 'all', phase: 'searching', results: [] });
     h.flush();
-    expect(h.calls.filter((c) => !c.signal.aborted).map((c) => c.leg).sort()).toEqual(['anime', 'comic', 'film', 'tv']);
+    expect(h.calls.filter((c) => !c.signal.aborted).map((c) => c.leg).sort()).toEqual(['anime', 'comic', 'film', 'novel', 'tv']);
   });
 
-  it('groups results by kind in a fixed order: comics, anime, then TV and film together', () => {
+  it('groups results by kind in a fixed order: comics, anime, TV and film together, novels last', () => {
     const h = harness();
     h.s.setQuery('solo'); h.flush();
     h.leg('film').answer(ok([cand({ source: 'tmdb', source_id: 'f', medium: 'screen', format: 'Movie' })], [['tmdb', 'ok']]));
     h.leg('comic').answer(ok([cand({ source_id: 'c' })], [['anilist', 'ok'], ['mangaupdates', 'empty'], ['mangadex', 'empty']]));
     h.leg('tv').answer(ok([cand({ source: 'tvmaze', source_id: 't', medium: 'screen', format: 'TV' })], [['tmdb', 'empty'], ['tvmaze', 'ok']]));
     const g = h.s.getState().groups;
-    expect(g.map((x) => [x.family, x.results.map((r) => r.source_id)])).toEqual([['comic', ['c']], ['anime', []], ['screen', ['t', 'f']]]);
+    expect(g.map((x) => [x.family, x.results.map((r) => r.source_id)])).toEqual([['comic', ['c']], ['anime', []], ['screen', ['t', 'f']], ['novel', []]]);
   });
 
   it('asks the adapter ONCE per run for every leg (find answers them together)', () => {
     const h = harness();
     h.s.setQuery('solo'); h.flush();
     expect(h.searches()).toBe(1);
-    expect(h.calls).toHaveLength(4);
+    expect(h.calls).toHaveLength(5);
     expect(new Set(h.calls.map((c) => c.signal)).size).toBe(1);
   });
 
@@ -356,6 +359,7 @@ describe('createAddSearch', () => {
       ['anime', ok([], [['anilist', 'empty'], ['tmdb', 'empty']])],
       ['tv', ok([], [['tmdb', 'empty'], ['tvmaze', 'empty']])],
       ['film', ok([], [['tmdb', 'empty']])],
+      ['novel', ok([], [['anilist', 'empty'], ['mangaupdates', 'empty']])],
     ]);
     const h = harness({ peek: (q) => (q === 'solo' ? answer : null) });
     const phases: string[] = [];
@@ -376,7 +380,7 @@ describe('createAddSearch', () => {
     const h = harness({ peek: () => known });
     h.s.setQuery('dark');
     expect(h.s.getState().phase).toBe('searching');
-    known = new Map((['comic', 'anime', 'tv', 'film'] as SearchLeg[]).map((leg) => [leg, ok([], SOURCES[leg].map((src) => [src, 'empty']))]));
+    known = new Map((['comic', 'anime', 'tv', 'film', 'novel'] as SearchLeg[]).map((leg) => [leg, ok([], SOURCES[leg].map((src) => [src, 'empty']))]));
     h.flush();
     expect(h.searches()).toBe(0);
     expect(h.s.getState().phase).toBe('settled');
@@ -461,6 +465,17 @@ describe('A6 and exact titles', async () => {
     // A close match only exists when nothing near his text was found first time: it beats the unrelated rows.
     expect(out[1].results.map((c) => c.title)).toEqual(['[audit] c2', '[audit] c1']);
   });
+
+  it('every kind: novels last even with an exact title; on a category its own kind leads', () => {
+    const groups = [
+      { family: 'comic' as const, results: [row('[audit] c1')] },
+      { family: 'anime' as const, results: [row('[audit] a1')] },
+      { family: 'novel' as const, results: [row('[audit] Exact', { exact: true })] },
+    ];
+    expect(orderResults(groups).map((g) => g.family)).toEqual(['comic', 'anime', 'novel']);
+    expect(orderResults(groups, 'anime').map((g) => g.family)).toEqual(['anime', 'comic', 'novel']);
+    expect(orderResults(groups, 'novel').map((g) => g.family)).toEqual(['novel', 'comic', 'anime']);
+  });
 });
 
 describe('link mode: the sheet is about one title', async () => {
@@ -518,10 +533,10 @@ describe('Add says where a pick lands and what it searches', async () => {
   const { addScopeLine } = await import('@/lib/media-add-search');
   it('standing in a category: adds there, searches its kind, one switch to every kind (and back)', () => {
     expect(addScopeLine('Manhwa', 'comic', 'comic')).toEqual({ adds: 'Adds to Manhwa', searching: 'Searching comics only', switchTo: 'all', switchLabel: 'Search every kind' });
-    expect(addScopeLine('Manhwa', 'all', 'comic')).toMatchObject({ adds: 'Each result shows where it goes', searching: 'Searching every kind', switchTo: 'comic', switchLabel: 'Only comics' });
+    expect(addScopeLine('Manhwa', 'all', 'comic')).toMatchObject({ adds: 'Adds to Manhwa', searching: 'Searching every kind, comics first', switchTo: 'comic', switchLabel: 'Only comics' });
   });
-  it('on All: each result says where it lands, novels one switch away; a by-name category has nothing to search', () => {
-    expect(addScopeLine(null, 'all', null)).toMatchObject({ adds: 'Adds to the category each result shows', switchTo: 'novel', switchLabel: 'Novels instead' });
+  it('on All: each result says where it lands, novels included (no second switch); a by-name category has nothing to search', () => {
+    expect(addScopeLine(null, 'all', null)).toMatchObject({ adds: 'Adds to the category each result shows', searching: 'Searching every kind', switchTo: null });
     expect(addScopeLine(null, 'novel', null)).toMatchObject({ adds: 'Adds to Novel', searching: 'Searching novels only', switchTo: 'all' });
     expect(addScopeLine('zz Novels', 'all', null)).toMatchObject({ adds: 'Adds to zz Novels', switchTo: null });
   });

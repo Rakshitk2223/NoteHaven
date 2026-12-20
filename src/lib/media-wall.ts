@@ -297,7 +297,7 @@ export interface CategoryChip { name: string; count: number }
  * hold a title, then all of his own, even empty), then any stray type a row
  * carries that nothing defines (so no title is unreachable).
  */
-export function categoryChips(items: readonly WallItem[], custom: readonly string[] = []): CategoryChip[] {
+export function categoryChips(items: readonly WallItem[], custom: readonly string[] = [], selected?: string): CategoryChip[] {
   const counts = new Map<string, { name: string; count: number }>();
   for (const i of items) {
     const k = i.type.trim().toLowerCase();
@@ -305,12 +305,14 @@ export function categoryChips(items: readonly WallItem[], custom: readonly strin
     if (c) c.count += 1; else counts.set(k, { name: i.type.trim(), count: 1 });
   }
   const own = new Set(custom.map((n) => n.trim().toLowerCase()));
+  // The chip he's on shows even with nothing in it yet (Novel opened from New category, before his first novel).
+  const on = (selected ?? '').trim().toLowerCase();
   const out: CategoryChip[] = [];
   const used = new Set<string>();
   for (const name of typeNames()) {
     const k = name.toLowerCase();
     const n = counts.get(k)?.count ?? 0;
-    if (n > 0 || own.has(k)) { out.push({ name, count: n }); used.add(k); }
+    if (n > 0 || own.has(k) || k === on) { out.push({ name, count: n }); used.add(k); }
   }
   for (const [k, c] of counts) if (!used.has(k)) out.push(c);
   return out;

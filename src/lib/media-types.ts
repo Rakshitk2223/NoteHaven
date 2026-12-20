@@ -238,3 +238,25 @@ export function inferType(c: InferInput): string | null {
   }
   return best?.name ?? null;
 }
+
+/** A name of his that says where its works are made, when he set no "Made in" (offered only, never routed to). */
+const NAMED_ORIGIN: Record<string, readonly string[]> = { donghua: ['CN'] };
+
+/**
+ * His own categories a result could go in instead of `landed`: same family and
+ * kind (a film only into a single-count one), made where the result was made
+ * (his "Made in", else a name that says it: Donghua = CN). A one-tap choice on
+ * the row ("→ Donghua"); the default landing never changes (pure).
+ */
+export function otherLandings(c: InferInput, landed: string | null | undefined): string[] {
+  const family = MEDIUM_FAMILY[c.medium];
+  const country = (c.country ?? '').trim().toUpperCase();
+  if (!family || !country) return [];
+  const film = (c.format ?? '').trim().toLowerCase() === 'movie';
+  return defs.filter((d) => {
+    if (isBuiltin(d.name) || d.family !== family || key(d.name) === key(landed)) return false;
+    if (family === 'screen' && film !== (d.kind === 'one-shot')) return false;
+    const made = d.origin?.length ? d.origin : NAMED_ORIGIN[key(d.name)] ?? [];
+    return made.some((o) => o.toUpperCase() === country);
+  }).map((d) => d.name);
+}
