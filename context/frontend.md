@@ -344,6 +344,7 @@ before an automatic update reload so the toast shows once).
 | `notehaven.wallTop:v1` | `media/wall/top-reserve.ts` (per width class: the px height the hero took last time, reserved on the next load) |
 | `mediaNudgeSnooze:v1` | `media/nudges/nudges.ts` (title id → until when "Keep it" snoozes it: 90 days) |
 | `mediaNudgeBatch:v1` | `media/nudges/nudges.ts` (this week's tidy-up batch: ids, done, closed) |
+| `mediaNeverStartedOffer:v1` | `media/nudges/useNeverStartedOffer.ts` (the one-shot "never started → Plan to Watch" offer: done or dismissed) |
 | `notehaven.queryCache` (IndexedDB, not localStorage) | `lib/query-persist.ts` (the Media wall's queries between visits: listed keys only, tied to his user id, deleted on sign-out, dropped when `PERSIST_SHAPE` changes) |
 | `mediaImportCategoryMap:v1` | `media/import/import-inputs.ts` (reader shelf → status; device-only, never synced) |
 | `mediaImportShelfRules:v1` / `mediaImportTies:v1` | `media/import/import-inputs.ts` (weekly import: each shelf's rule — category / list / don't sync, plus a status for new titles — and remembered skips; device-only) |

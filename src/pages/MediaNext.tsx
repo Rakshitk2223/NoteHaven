@@ -33,6 +33,7 @@ import { WallHero } from '@/components/media/wall/WallHero';
 import { upNext } from '@/components/media/next-up';
 import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
 import { WeekInMedia } from '@/components/media/stats/WeekInMedia';
+import { NeverStartedOffer } from '@/components/media/nudges/NeverStartedOffer';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
@@ -519,6 +520,7 @@ export default function MediaNext() {
             </Select>
           </div>
           {/* TidyNudge (components/media/nudges) unmounted 2026-12-20 per owner; re-mount on his 'nudges on'. */}
+          {loaded && <NeverStartedOffer items={items} />}
 
           {!loaded ? (
             status !== 'loading' ? null :
