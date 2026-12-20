@@ -182,7 +182,7 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
   `lib/restore.ts`. A table from a migration that may not be pasted yet goes in `NOT_YET_MIGRATED` too.
 - **Pure modules** (`media-insights`, `media-progress`, `media-match`, `cover-medium`, `title-match`,
   `tachimanga/plan`, `tachimanga/types`, `components/media/progress-view`, `components/media/import/selection`,
-  `components/media/link/match-signals`, `components/media/wall/wall-view`, `position-edit` and `hero-pick`, `components/media/next-up`, `components/media/history-labels`, `cover-thumb`, `subscription-row`, `project-items`, `notes-view`, `secret-mask`, `recipe-parse`, `pantry-match`)
+  `components/media/link/match-signals`, `components/media/wall/wall-view`, `position-edit` and `hero-pick`, `components/media/next-up`, `components/media/history-labels`, `cover-thumb`, `subscription-row`, `project-items`, `notes-view`, `secret-mask`, `recipe-parse`, `pantry-match`, `components/media/stats/week-stats`, `components/media/catchup/session`, `tag-merge`, `components/recipes/cook-steps`)
   must not import the Supabase client — it pulls in `import.meta.env` and breaks the `tsx` test.
 - **localStorage** holds UI preferences; guard every access in try/catch. Key list: `context/frontend.md`.
 - **Big pages** (MediaNext, Library, Notes) mix fetching, state and JSX: extract when making
@@ -212,8 +212,7 @@ deploy-edge-function.sh   links the project, deploys media-search, sets its secr
    (`isMissingTableError` in `lib/work.ts` detects PostgREST `PGRST205` / Postgres `42P01`; Wishlist
    does the same). `helped` is a real `TEXT[]` so "people helped" is an `unnest` + `GROUP BY` — don't
    flatten it. Duration is two columns (`duration_value` + `duration_unit`) so it can sort, and `hours`
-   is separate from duration (a six-week project can be forty hours). The "People" tab is a disabled
-   placeholder.
+   is separate from duration (a six-week project can be forty hours).
 8. **`/prompts`** is a working alias that renders Library, same as `/library`.
 9. **`ledger_buckets` is gone** (dropped by migration 20). Nothing references it; don't bring it back.
 10. **Media tags:** the tag filter was removed because `media_tags` never held a row and genres cover the
