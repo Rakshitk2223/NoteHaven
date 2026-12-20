@@ -3,7 +3,16 @@
 // useLinkSuspects takes the started read if it's recent; anything else (the function isn't pasted
 // yet, an error, nothing started) means it reads the facts the old way. No write, no cache of its own.
 import { supabase } from '@/integrations/supabase/client';
-import type { LinkSourceFacts } from '@/components/media/wall/CheckLinksSheet';
+
+/** What the linked source says about the work (media_source_meta), as much as is known. */
+export interface LinkSourceFacts {
+  title: string | null;
+  alt_titles?: string[] | null;
+  country?: string | null;
+  format?: string | null;
+  medium?: string | null;
+  latest_chapter?: number | null;
+}
 
 export type WallFactRow = LinkSourceFacts & { source: string; source_id: string };
 

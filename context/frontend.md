@@ -127,10 +127,10 @@ items appended automatically.
   ("Reading · 287", "Last read"); poster cards are one tap target (`wall/WallPoster.tsx`); search with
   typo-tolerant close matches. A title opens `wall/TitleSheet` (+1, Catch up, Set place, status,
   category, History by day, Next through Up next; ⋯: Edit details, cover, link, remove). The page ⋯ menu:
-  History · Categories (`wall/CategoriesList.tsx`) · Library tools (`wall/LibraryTools.tsx`: links,
-  covers, category moves, stats, Undo) · "Undo last import" when there is one. The wall's queries persist on the device
-  (`lib/query-persist.ts`); link proposals and the bulk-undo lookup load only when the menu or a link
-  sheet opens; lazy covers load near the screen only (`media/near-viewport.ts`).
+  History · Categories (`wall/CategoriesList.tsx`) · "Undo last import" when there is one. Undo of any
+  bulk change is in Settings → Data (`media/UndoLastBulk.tsx`, which also holds the ⋯ row's confirm). The
+  wall's queries persist on the device (`lib/query-persist.ts`); link proposals load only when a link sheet
+  opens or a run finishes, the bulk-undo lookup a few seconds after load or when the menu opens; lazy covers load near the screen only (`media/near-viewport.ts`).
 - **Calendar:** Month, Week and Agenda (rolling 30 days, phone-first) views over `get_calendar_events`,
   filtered client-side (filters in `localStorage.calendar_filters`). `DayDetailModal` → `DayDetail` deep
   links to the source rows; `QuickAddDialog` creates tasks, birthdays or countdowns.
@@ -255,7 +255,7 @@ Other Media query keys: `['mediaRails']` (150 active rows by activity, 60 s), `[
 (type / status counts, paged, 30 s), `['sourceMeta', source, id]` (linked detail, 10 min),
 `['mediaHistory']` (History, infinite, 30 s), `['mediaTitleIndex']` (every title, paged, only while Browse or
 Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest undoable bulk batch), `['mediaUpdates']` (the Updates feed),
-`['mediaWrongCovers']` (the review and its count), `['mediaStatsAll']` (Library stats over every row). Covers and legacy metadata are `useState` maps, not queries.
+Covers and legacy metadata are `useState` maps, not queries.
 
 ## Components
 
@@ -276,8 +276,7 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
 - **`ledger/`:** `AccountsManager`, `LedgerCharts`, `LedgerEntryForm`.
 - **`library/`:** `CommandsTab` (+ `MoveToCommandsDialog`).
 - **`media/`:** the wall `wall/*` (`TitleSheet`, `WallPoster`, `WallHero`, `AddSheet`, `ImportSheet`,
-  `EditDetailsSheet`, `CheckLinksSheet`, `MoveSheet`, `CategorySheet`, `CoverMoveSheet`, `CoverRestoreSheet`,
-  `ShowParts`, `PositionEditor`); `HistoryView`, `LibraryStatsDialog`; covers `ChangeCover`, `WrongCovers`,
+  `EditDetailsSheet`, `CategorySheet`, `ShowParts`, `PositionEditor`); `HistoryView`, `UndoLastBulk`; covers `ChangeCover`,
   `CoverArt` (image with the letter-tile fallback; lazy covers via `near-viewport.ts`), `cover-row.ts`; review
   `ReviewCard` (the link queue); helpers `types.ts`, `progress-view.ts` (pure), `source-meta.ts`,
   `history-labels.ts` (pure), `picker-utils.ts`. `import/`: `apply.ts`, `weekly-apply.ts`, `import-inputs.ts`,
@@ -344,7 +343,6 @@ before an automatic update reload so the toast shows once).
 | `calendar_filters` | `hooks/useCalendar.ts` |
 | `library-active-tab` | `Library`, `settings/BehaviorSection` |
 | `mediaLinkRun:v1` (`running` / `paused`) | `media/link/useLinkRun.ts` (this device's Link-your-library intent; the progress itself is on the server) |
-| `mediaCoverCopyFailed:v1` | `media/copy-failures.ts` (image URLs whose cover copy failed for a lasting reason, 7 days) |
 | `notehaven.wallTop:v1` | `media/wall/top-reserve.ts` (per width class: the px height the hero took last time, reserved on the next load) |
 | `mediaNudgeSnooze:v1` | `media/nudges/nudges.ts` (title id → until when "Keep it" snoozes it: 90 days) |
 | `mediaNudgeBatch:v1` | `media/nudges/nudges.ts` (this week's tidy-up batch: ids, done, closed) |

@@ -11,6 +11,7 @@ import { IMAGE_CACHE_PREFIXES } from '@/lib/image-cache';
 import { restoreBackup } from '@/lib/restore';
 import { runFullExport } from '@/lib/full-export';
 import { SettingsSection, SettingRow } from '@/components/settings/primitives';
+import { UndoLastBulkSetting } from '@/components/media/UndoLastBulk';
 
 // The export itself (table lists, paging, the download, the "exported this
 // session" flag for bulk-change gates) lives in lib/full-export.ts. Restore
@@ -143,6 +144,8 @@ export function DataSection() {
           <Download className="h-4 w-4 mr-2" /> {exporting ? 'Exporting…' : 'Export'}
         </Button>
       </SettingRow>
+
+      <UndoLastBulkSetting />
 
       <SettingRow
         label="Import from backup"

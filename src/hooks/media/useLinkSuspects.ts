@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { linkSuspect } from '@/lib/link-suspect';
 import { addKeep, isKeptIn, readKeeps, writeSuspectIds } from '@/lib/link-keep';
-import type { LinkSourceFacts } from '@/components/media/wall/CheckLinksSheet';
+import type { LinkSourceFacts } from '@/lib/wall-facts';
 import { takeWallFacts } from '@/lib/wall-facts';
 import type { MediaItem } from '@/components/media/types';
 

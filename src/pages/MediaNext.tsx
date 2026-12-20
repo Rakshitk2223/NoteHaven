@@ -10,7 +10,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, MoreHorizontal, Plus, Search, Tags, Undo2, Upload, Wrench, X, Loader2 } from 'lucide-react';
+import { Clock, MoreHorizontal, Plus, Search, Tags, Undo2, Upload, X, Loader2 } from 'lucide-react';
 import PageShell from '@/components/PageShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,21 +41,12 @@ import { PositionEditor } from '@/components/media/wall/PositionEditor';
 import { AddSheet } from '@/components/media/wall/AddSheet';
 import { CategorySheet } from '@/components/media/wall/CategorySheet';
 import { CategoriesList } from '@/components/media/wall/CategoriesList';
-import { LibraryTools } from '@/components/media/wall/LibraryTools';
 import { ImportSheet } from '@/components/media/wall/ImportSheet';
-import { MoveSheet } from '@/components/media/wall/MoveSheet';
-import { CoverMoveSheet } from '@/components/media/wall/CoverMoveSheet';
-import { CoverRestoreSheet } from '@/components/media/wall/CoverRestoreSheet';
 import { useLinkRun } from '@/components/media/link/useLinkRun';
-import { latestUndoableBatch, undoBatch, undoMenuLabel, undoPrompt, undoSummary } from '@/lib/media-bulk';
-import { format } from 'date-fns';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { undoCategoryRename } from '@/lib/media-categories';
+import { latestUndoableBatch, undoMenuLabel } from '@/lib/media-bulk';
+import { UndoBulkDialog } from '@/components/media/UndoLastBulk';
 import { useLinkSuspects } from '@/hooks/media/useLinkSuspects';
-import { CheckLinksSheet } from '@/components/media/wall/CheckLinksSheet';
 import { readTopMemo, rememberTop, widthClass } from '@/components/media/wall/top-reserve';
-import { linkSuspect } from '@/lib/link-suspect';
-import { unlinkEntry } from '@/lib/media-link';
 import { watchLinked } from '@/lib/media-add';
 import {
   DEFAULT_WALL_FILTER, WALL_SORTS, WALL_STATUSES, wallSortLabel, wallStatusLabel, TAP_PAUSE_MS, categoryChips, holdOrder, filterOnChips, followCategory, savedWallFilter, wallSearch, CLOSE_SHOWN, wallEmptyReason, statusMatches, wallView,
@@ -67,12 +58,8 @@ import {
 const ghostTrigger = 'w-auto shrink-0 gap-1 border-0 bg-transparent px-2 text-label font-medium text-foreground hover:bg-secondary';
 const LinkQueue = lazy(() => import('@/components/media/link/LinkQueue'));
 const AutoMatched = lazy(() => import('@/components/media/link/AutoMatched'));
-// Ported from the old page (C1), loaded only when opened.
-const WrongCovers = lazy(() => import('@/components/media/WrongCovers'));
 const HistoryView = lazy(() => import('@/components/media/HistoryView').then((m) => ({ default: m.HistoryView })));
 const CatchUp = lazy(() => import('@/components/media/catchup/CatchUp'));
-const LibraryStatsDialog = lazy(() => import('@/components/media/LibraryStatsDialog').then((m) => ({ default: m.LibraryStatsDialog })));
-const NO_META = new Map();
 
 const PAGE = 84; // posters per render step (12 rows of 7 on desktop, 28 rows of 3 on a phone)
 /** Search hits in his other lists shown before "Show more". */
@@ -124,34 +111,24 @@ export default function MediaNext() {
   // "Add “x”" under an empty search opens the Add box with x already in it.
   const [addSeed, setAddSeed] = useState('');
   const [importOpen, setImportOpen] = useState(false);
-  const [moveOpen, setMoveOpen] = useState(false);
-  const [coversOpen, setCoversOpen] = useState(false);
-  const [restoreOpen, setRestoreOpen] = useState(false);
-  const [wrongOpen, setWrongOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [statsOpen, setStatsOpen] = useState(false);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
   // The ⋯ menu renders in two places (desktop header, phone header): each has its own open
   // state, or opening one opens both (the hidden one pinned top-left over the page).
   const [menuAt, setMenuAt] = useState<'desk' | 'phone' | null>(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [catsOpen, setCatsOpen] = useState(false);
-  // The menu or Library tools is open: load what their rows count (link queue, undo, wrong covers).
-  const menuOpen = menuAt !== null || toolsOpen;
+  // The menu is open: load what its Undo row needs.
+  const menuOpen = menuAt !== null;
   const [confirmUndo, setConfirmUndo] = useState(false);
-  const [confirmLink, setConfirmLink] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<'new' | number | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
-  // "Check my links": suspects stay out of the hero / New for you until he says Keep.
-  const [checkOpen, setCheckOpen] = useState(false);
-  const [unlinkRow, setUnlinkRow] = useState<MediaItem | null>(null);
   const [linkPicks, setLinkPicks] = useState<Map<number, number>>(() => new Map());
   const checking = useCheckingIds();
   // A finished run reads the proposals once more before it speaks: 'wait' while they load, then 'ready'.
   const [announce, setAnnounce] = useState<'wait' | 'ready' | null>(null);
-  // His rows are the wall's own list; the proposals (~450 KB) are read only when the ⋯ menu or a link sheet opens.
-  const linkRun = useLinkRun(true, { rows: items as never, load: menuOpen || queueOpen || autoOpen || announce !== null });
+  // His rows are the wall's own list; the proposals (~450 KB) are read only when a link sheet opens or a run finishes.
+  const linkRun = useLinkRun(true, { rows: items as never, load: queueOpen || autoOpen || announce !== null });
   // A link run that finishes in this tab says so, with its picks one tap away. The queue is only
   // built while the proposals are wanted, so the toast waits for a fresh read (it used to say
   // "Nothing more to link" with 16 waiting in Needs a pick).
@@ -170,10 +147,12 @@ export default function MediaNext() {
     setAnnounce(null);
     if (!linkRun.ready) { toast({ title: 'Linking done' }); return; } // the read failed: no counts to give
     const n = linkRun.queue.length;
+    const auto = linkRun.autoMatched.length;
     toast({
       title: 'Linking done',
-      description: n ? `${n.toLocaleString()} need${n === 1 ? 's' : ''} a pick` : linkRun.autoMatched.length ? `${linkRun.autoMatched.length.toLocaleString()} matched for you (in ⋯)` : 'Nothing more to link right now',
-      action: n ? <ToastAction altText="Open Needs a pick" onClick={() => setQueueOpen(true)}>Open</ToastAction> : undefined,
+      description: n ? `${n.toLocaleString()} need${n === 1 ? 's' : ''} a pick` : auto ? `${auto.toLocaleString()} matched for you` : 'Nothing more to link right now',
+      action: n ? <ToastAction altText="Open Needs a pick" onClick={() => setQueueOpen(true)}>Open</ToastAction>
+        : auto ? <ToastAction altText="Open Matched for you" onClick={() => setAutoOpen(true)}>Open</ToastAction> : undefined,
     });
   }, [announce, linkRun.ready, linkRun.queue.length, linkRun.autoMatched.length, toast]);
 
@@ -199,11 +178,6 @@ export default function MediaNext() {
   }, [loaded, bulkWanted]);
   // retry 0 here and below: postgrest-js already retries a failed GET 3 times itself.
   const bulk = useQuery({ queryKey: ['mediaBulkLatest'], queryFn: latestUndoableBatch, staleTime: 30_000, retry: 0, enabled: bulkWanted || menuOpen || confirmUndo });
-  // "Wrong covers · N": counted when the ⋯ menu opens (it reads the whole library), never on load.
-  const wrongCount = useQuery({
-    queryKey: ['mediaWrongCovers', 'count'], enabled: menuOpen, staleTime: 5 * 60_000, retry: 0,
-    queryFn: async () => (await (await import('@/lib/media-cover')).loadWrongCovers()).length,
-  });
 
   const ctx = useMemo(() => ({ behindOf: (i: MediaItem) => behindCount(i, null) }), []);
   const linkCheck = useLinkSuspects(items, loaded && categoriesLoaded);
@@ -291,7 +265,6 @@ export default function MediaNext() {
     const nextId = k >= 0 ? order[k + 1] : order[0];
     return { pos: k >= 0 ? k + 1 : null, total: order.length, next: nextId == null ? null : items.find((i) => i.id === nextId) ?? null };
   }, [sheetOrder, upNextList, openId, items]);
-  const unlinked = linkRun.unlinked;
   useEffect(() => { setShown(PAGE); setHeld(null); }, [filter]);
 
   // Deep link: /media?media=<id> (Calendar, the Dashboard's Media door) opens that title, whatever
@@ -346,30 +319,6 @@ export default function MediaNext() {
   const editItem = useMemo(() => (editPos ? items.find((i) => i.id === editPos.id) ?? null : null), [editPos, items]);
   const editMode = editItem ? (progressFieldOf(editItem) === 'current_chapter' ? 'chapter' : progressFieldOf(editItem) ? 'episode' : null) : null;
 
-  // The Undo confirm names the batch; an Undo earlier this session is remembered so an
-  // OLDER batch that surfaces next (an insert-only batch leaves no rows) is never undone silently.
-  const lastUndoneAt = (() => { try { return sessionStorage.getItem('notehaven.lastUndoneAt'); } catch { return null; } })();
-  const prompt = bulk.data ? undoPrompt(bulk.data, lastUndoneAt, (iso) => format(new Date(iso), 'EEE d MMM, HH:mm')) : null;
-
-  const undoLastBulk = async () => {
-    const b = bulk.data;
-    if (!b) return;
-    try {
-      const u = await undoBatch(b.batch_id);
-      try { sessionStorage.setItem('notehaven.lastUndoneAt', b.created_at); } catch { /* ignore */ }
-      // A category rename: the category's own name goes back too.
-      const renamed = b.kind === 'category' ? await undoCategoryRename(b.batch_id) : null;
-      if (renamed) {
-        setFilter((f) => followCategory(f, renamed.to, renamed.from));
-        void queryClient.invalidateQueries({ queryKey: ['mediaCategories'] });
-      }
-      for (const key of [WALL_KEY[0], 'mediaBulkLatest', 'mediaHistory']) void queryClient.invalidateQueries({ queryKey: [key] });
-      toast({ title: 'Undone', description: undoSummary(u) });
-    } catch (e) {
-      toast({ title: 'Couldn’t undo', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' });
-    }
-  };
-
   const set = <K extends keyof WallFilter>(k: K, v: WallFilter[K]) => setFilter((f) => ({ ...f, [k]: v }));
   const total = items.length;
   const emptyWhy = wallEmptyReason(total, filter);
@@ -400,13 +349,9 @@ export default function MediaNext() {
     </Button>
   );
   const linking = !!linkRun.progress && ['running', 'waiting'].includes(linkRun.progress.state);
-  const startLinking = () => {
-    linkRun.start();
-    toast({ title: `Linking ${unlinked.toLocaleString()} title${unlinked === 1 ? '' : 's'}`, description: 'You can keep using Media; it runs in the background.' });
-  };
   // A side menu needs room beside the ⋯ menu; below that it's a plain group at the bottom.
-  // Media ⋯ (pick A, rules #10): four rows at most, nothing disabled. The once-in-a-while jobs live in
-  // Library tools; Reader import and New category stay on the page (the toolbar button, "+ Category").
+  // Media ⋯ (pick A, rules #10): three rows at most, nothing disabled. The one-time library jobs are gone;
+  // Undo of any bulk change lives in Settings → Data. Reader import and New category stay on the page.
   const undoLabel = bulk.data ? undoMenuLabel(bulk.data.kind, bulk.data.rows) : null;
   const menu = (where: 'desk' | 'phone') => (
     <DropdownMenu open={menuAt === where} onOpenChange={(o) => setMenuAt(o ? where : null)}>
@@ -419,7 +364,6 @@ export default function MediaNext() {
       <DropdownMenuContent align="end" className="w-64 bg-popover">
         <DropdownMenuItem className="min-h-[44px]" onSelect={() => setHistoryOpen(true)}><Clock className="h-4 w-4" /> History</DropdownMenuItem>
         <DropdownMenuItem className="min-h-[44px]" onSelect={() => setCatsOpen(true)}><Tags className="h-4 w-4" /> Categories</DropdownMenuItem>
-        <DropdownMenuItem className="min-h-[44px]" onSelect={() => setToolsOpen(true)}><Wrench className="h-4 w-4" /> Library tools</DropdownMenuItem>
         {/* Only when there is one: the weekly import is the bulk change he undoes most. */}
         {bulk.data?.kind === 'import' && (
           <DropdownMenuItem className="min-h-[44px]" onSelect={() => setConfirmUndo(true)}><Undo2 className="h-4 w-4" /> {undoLabel}</DropdownMenuItem>
@@ -608,34 +552,8 @@ export default function MediaNext() {
       <div aria-hidden="true" className="lg:hidden" style={{ height: trayH }} />
       {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} top={<WeekInMedia onOpenTitle={setOpenId} />} onCatchUp={() => setCatchUpOpen(true)} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
 
-      {/* A run searches the sources once per title, so it starts only on a second, named tap (like every heavy tool). */}
-      <AlertDialog open={confirmLink} onOpenChange={setConfirmLink}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Link {unlinked.toLocaleString()} unlinked title{unlinked === 1 ? '' : 's'}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Each one is looked up in the background, one every few seconds (about {Math.max(1, Math.ceil((unlinked * 2.5) / 60))} min).
-              It only suggests matches: nothing on your list changes until you approve them. You can pause it any time.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Not now</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setConfirmLink(false); startLinking(); }}>Start linking</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog open={confirmUndo && !!prompt} onOpenChange={setConfirmUndo}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{prompt?.title}</AlertDialogTitle>
-            <AlertDialogDescription className={cn(prompt?.older && 'text-warning')}>{prompt?.body}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { setConfirmUndo(false); void undoLastBulk(); }}>{prompt?.older ? 'Undo this older change' : 'Undo'}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <UndoBulkDialog batch={bulk.data} open={confirmUndo} onOpenChange={setConfirmUndo}
+        onRenamed={(r) => setFilter((f) => followCategory(f, r.to, r.from))} />
       <TitleSheet item={openItem} checking={checking} busy={openItem ? updatingIds.has(openItem.id) : false}
         onClose={() => setOpenId(null)} onStep={onStep} onSet={onSet} onLink={onLink}
         upNext={sheetUpNext} onNext={(next) => setOpenId(next.id)}
@@ -649,16 +567,6 @@ export default function MediaNext() {
           onSave={(patch) => onSet(editItem, patch)} onClose={() => setEditPos(null)} />
       )}
       <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} />
-      {moveOpen && <MoveSheet library={items} onClose={() => setMoveOpen(false)} />}
-      {coversOpen && <CoverMoveSheet library={items as never} onClose={() => setCoversOpen(false)} />}
-      {restoreOpen && <CoverRestoreSheet onClose={() => setRestoreOpen(false)} />}
-      {wrongOpen && (
-        <Suspense fallback={null}>
-          {/* "Change cover" on a row opens that title; its ⋯ has Change cover…. */}
-          <WrongCovers open={wrongOpen} onOpenChange={(o) => { setWrongOpen(o); if (!o) void queryClient.invalidateQueries({ queryKey: ['mediaWrongCovers'] }); }} phone={!tabletUp}
-            onChangeCover={(id) => { setWrongOpen(false); setOpenId(id); }} />
-        </Suspense>
-      )}
       {historyOpen && (
         <Dialog open onOpenChange={(o) => { if (!o) setHistoryOpen(false); }}>
           <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-2xl">
@@ -677,20 +585,6 @@ export default function MediaNext() {
           <CatchUp items={upNextList.entries.map((e) => e.item)} onClose={() => setCatchUpOpen(false)} />
         </Suspense>
       )}
-      {statsOpen && (
-        <Suspense fallback={null}>
-          <LibraryStatsDialog open={statsOpen} onOpenChange={setStatsOpen} metaMap={NO_META} onOpenItem={(id) => { setStatsOpen(false); setOpenId(id); }} />
-        </Suspense>
-      )}
-      <LibraryTools open={toolsOpen} onOpenChange={setToolsOpen}
-        unlinked={unlinked} linking={linking ? (linkRun.counts ? { done: linkRun.counts.done, total: linkRun.counts.total } : true) : null}
-        queue={linkRun.queue.length} autoMatched={linkRun.autoMatched.length}
-        suspects={linkCheck.ready && !linkCheck.failed ? linkCheck.suspects.size : null} wrongCovers={wrongCount.data ?? null}
-        undo={undoLabel ? { label: `${undoLabel}…` } : null}
-        onStartLinking={() => setConfirmLink(true)} onPauseLinking={() => linkRun.pause()} onQueue={() => setQueueOpen(true)} onAutoMatched={() => setAutoOpen(true)}
-        onCheckLinks={() => setCheckOpen(true)} onWrongCovers={() => setWrongOpen(true)} onMoveCovers={() => setCoversOpen(true)}
-        onRestoreCovers={() => setRestoreOpen(true)} onCategoryMoves={() => setMoveOpen(true)} onStats={() => setStatsOpen(true)}
-        onUndo={() => setConfirmUndo(true)} />
       <CategoriesList open={catsOpen} onOpenChange={setCatsOpen} chips={chips} own={categories.map((c) => ({ id: c.id, name: c.name }))}
         onEdit={(id) => setCategoryEdit(id)} onNew={() => setCategoryEdit('new')} />
       {categoryEdit != null && (
@@ -699,36 +593,6 @@ export default function MediaNext() {
           onRenamed={(from, to) => setFilter((f) => followCategory(f, from, to))}
           onDeleted={(name) => setFilter((f) => followCategory(f, name, null))} />
       )}
-      {checkOpen && (
-        <CheckLinksSheet open={checkOpen} onOpenChange={setCheckOpen} rows={items} sourceMeta={linkCheck.meta} judge={linkSuspect}
-          state={!linkCheck.ready ? 'loading' : linkCheck.failed ? 'failed' : 'ready'} onRetry={() => { void linkCheck.retry(); }}
-          isKept={linkCheck.isKept} onKeep={linkCheck.keep}
-          onFindRight={(row) => { setCheckOpen(false); onLink(row); }}
-          onUnlink={(row) => setUnlinkRow(row)} />
-      )}
-      <AlertDialog open={!!unlinkRow} onOpenChange={(o) => { if (!o) setUnlinkRow(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{(() => { const n = unlinkRow?.source ? linkCheck.meta.get(`${unlinkRow.source}:${unlinkRow.source_id}`)?.title : null; return n ? `Remove the link to ${n}?` : 'Remove this link?'; })()}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {unlinkRow?.title} stays as you named it, with your progress and cover. It stops updating, and the latest and “new” count from the linked work are cleared. You can undo.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction onClick={() => {
-              const row = unlinkRow!;
-              setUnlinkRow(null);
-              void unlinkEntry(row.id).then((res) => {
-                for (const k of [WALL_KEY[0], 'dashboardMediaDoor']) void queryClient.invalidateQueries({ queryKey: [k] });
-                if (res.ok === false) { toast({ title: 'Couldn’t remove the link', description: 'Nothing changed. Try again.', variant: 'destructive' }); return; }
-                toast({ title: 'Link removed', description: `${row.title} stays as it is and no longer updates.`,
-                  action: <ToastAction altText="Undo" onClick={() => { void res.undo().then((ok) => { void queryClient.invalidateQueries({ queryKey: [WALL_KEY[0]] }); if (!ok) toast({ title: 'Couldn’t undo', variant: 'destructive' }); }); }}>Undo</ToastAction> });
-              });
-            }}>Remove link</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
       {autoOpen && (
         <Suspense fallback={null}><AutoMatched open={autoOpen} onOpenChange={setAutoOpen} run={linkRun} phone={!tabletUp} /></Suspense>
       )}
