@@ -18,7 +18,7 @@ import {
   AlertCircle,
   Star,
 } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { filterPill } from "@/components/ui/filter-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -139,6 +139,7 @@ const Vault = () => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (id == null) next.delete("folder"); else next.set("folder", String(id));
+      next.delete("file");
       return next;
     }, { replace });
   const [starredOnly, setStarredOnly] = useState(false);
@@ -163,6 +164,30 @@ const Vault = () => {
   const [previewFile, setPreviewFile] = useState<VaultFile | null>(null);
   // From the iPad up the open file sits beside the list; on a phone it's a dialog.
   const wide = useMediaQuery("(min-width: 768px)");
+  // On a phone the open file is a history entry (?file=<id>), so Back / swipe-back closes it
+  // instead of leaving the folder. pushedFile says the entry is ours to pop.
+  const navigate = useNavigate();
+  const fileParam = searchParams.get("file");
+  const pushedFile = useRef(false);
+  const showFile = (file: VaultFile) => {
+    setPreviewFile(file);
+    if (wide || pushedFile.current) return;
+    pushedFile.current = true;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("file", String(file.id));
+      return next;
+    });
+  };
+  const closePreview = () => {
+    if (pushedFile.current && fileParam) navigate(-1); // the effect below clears the preview
+    else setPreviewFile(null);
+  };
+  useEffect(() => {
+    if (fileParam || !pushedFile.current) return;
+    pushedFile.current = false;
+    setPreviewFile(null);
+  }, [fileParam]);
 
   // Multi-select: ticking a checkbox starts it; while anything is ticked a tap ticks.
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -217,7 +242,9 @@ const Vault = () => {
   };
 
   const navigateTo = (id: number | null) => {
-    if (id !== currentFolderId) setCurrentFolderId(id);
+    // From an open file (phone), the folder replaces the file's history entry.
+    if (id !== currentFolderId || fileParam) setCurrentFolderId(id, pushedFile.current);
+    pushedFile.current = false;
     setSearch("");
     setStarredOnly(false);
     setPreviewFile(null);
@@ -537,7 +564,7 @@ const Vault = () => {
     };
     pendingDeletes.set(key, { files: toDelete, timer: setTimeout(commit, UNDO_TOAST_MS), commit });
     emitPending();
-    if (previewFile && ids.has(previewFile.id)) setPreviewFile(null);
+    if (previewFile && ids.has(previewFile.id)) closePreview();
     const undo = () => {
       const p = pendingDeletes.get(key);
       if (!p) { showToast({ title: "Already deleted", description: "Undo ran out before this tap." }); return; }
@@ -675,7 +702,7 @@ const Vault = () => {
     active: !selectionActive && wide && openFile?.id === file.id,
     selectionActive,
     onToggleSelect: () => toggleSelect(file.id),
-    onOpen: () => setPreviewFile(file),
+    onOpen: () => showFile(file),
     onDownload: () => handleDownloadFile(file),
     onRename: () => setRenameModal({ open: true, id: file.id, name: file.name }),
     onMove: () => setMoveState({ kind: "file", id: file.id, name: file.name, location: file.folder_id ?? null }),
@@ -697,7 +724,7 @@ const Vault = () => {
   const previewProps = {
     file: openFile,
     folderName: openFile ? folderNameOf(openFile.folder_id) : undefined,
-    onClose: () => setPreviewFile(null),
+    onClose: closePreview,
     onDownload: handleDownloadFile,
     onToggleStar: handleToggleStar,
     onRename: (f: VaultFile) => setRenameModal({ open: true, id: f.id, name: f.name }),
@@ -827,7 +854,7 @@ const Vault = () => {
 
       {/* Selection bar, from the iPad up: above the list, stays in view. */}
       {selectionActive && (
-        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] z-20 mb-4 hidden items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 shadow-sm md:flex lg:top-4">
+        <div className="sticky top-[calc(56px+env(safe-area-inset-top)+0.5rem)] z-20 mb-4 hidden items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 shadow-sm md:flex lg:top-4">
           <Button variant="ghost" size="icon-sm" onClick={clearSelection} aria-label="Clear selection">
             <X className="h-4 w-4" />
           </Button>

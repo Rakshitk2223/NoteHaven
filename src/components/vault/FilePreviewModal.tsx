@@ -197,7 +197,7 @@ export function FilePreviewPane(props: FilePreviewProps) {
   return (
     <aside
       aria-label={`Preview of ${file.name}`}
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+1rem)] flex max-h-[calc(100dvh-3.5rem-env(safe-area-inset-top)-2rem)] flex-col gap-4 overflow-y-auto rounded-md border border-border bg-card p-4 lg:top-6 lg:max-h-[calc(100dvh-3rem)]"
+      className="sticky top-[calc(56px+env(safe-area-inset-top)+1rem)] flex max-h-[calc(100dvh-56px-env(safe-area-inset-top)-2rem)] flex-col gap-4 overflow-y-auto rounded-md border border-border bg-card p-4 lg:top-6 lg:max-h-[calc(100dvh-3rem)]"
     >
       <div className="flex items-start gap-1">
         <h2 className="min-w-0 flex-1 break-words pt-1.5 text-h2 text-foreground">{file.name}</h2>

@@ -72,7 +72,7 @@ export function PageShell({
       <AppSidebar />
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Mobile header — pt/h account for the iOS status bar in installed (standalone) mode */}
-        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b border-border/60 bg-background/70 backdrop-blur-xl">
+        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 h-[calc(56px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b border-border/60 bg-background/70 backdrop-blur-xl">
           <Button variant="ghost" size="icon" onClick={toggle} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </Button>

@@ -174,7 +174,8 @@ export function VaultFileCard({
         checked={selected}
         onCheckedChange={() => onToggleSelect()}
         aria-label={`Select ${file.name}`}
-        className="h-5 w-5 bg-background/80"
+        // Quiet until ticked: on touch it shows on every card, and five accent rings read as five alerts.
+        className="h-[20px] w-[20px] border-muted-foreground/70 bg-background/80 data-[state=checked]:border-primary"
       />
     </label>
   );
