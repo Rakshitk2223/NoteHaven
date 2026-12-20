@@ -10,8 +10,9 @@
 import { supabase } from '@/integrations/supabase/client';
 import { appendProgressLog, posOf, PROGRESS_COLS } from '@/lib/media-progress-write';
 
-/** 'category': a category move or rename (migration 31 widened the journal's CHECK). */
-export type BulkKind = 'link' | 'import' | 'cover' | 'category';
+/** 'category': a category move or rename (migration 31 widened the journal's CHECK).
+ *  'merge' and 'status' (a soft merge; a bulk status change): migration 34. */
+export type BulkKind = 'link' | 'import' | 'cover' | 'category' | 'merge' | 'status';
 
 export interface JournalEntry {
   media_id: number;
@@ -374,7 +375,7 @@ export async function undoBatch(batchId: string): Promise<UndoOutcome> {
 // Naming the batch an Undo will undo (no silent fall-through to an older one)
 // ---------------------------------------------------------------------------
 
-const KIND_LABEL: Record<BulkKind, string> = { import: 'Reader import', link: 'Linking', cover: 'Cover change', category: 'Category move' };
+const KIND_LABEL: Record<BulkKind, string> = { import: 'Reader import', link: 'Linking', cover: 'Cover change', category: 'Category move', merge: 'Merge', status: 'Status change' };
 
 export interface UndoPrompt {
   title: string;

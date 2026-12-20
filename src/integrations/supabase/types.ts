@@ -1071,6 +1071,7 @@ export type Database = {
           latest_checked_at: string | null
           link_status: string
           linked_at: string | null
+          merged_into: number | null
           part_progress: Json | null
           platform: string | null
           rating: number | null
@@ -1109,6 +1110,7 @@ export type Database = {
           latest_checked_at?: string | null
           link_status?: string
           linked_at?: string | null
+          merged_into?: number | null
           part_progress?: Json | null
           platform?: string | null
           rating?: number | null
@@ -1147,6 +1149,7 @@ export type Database = {
           latest_checked_at?: string | null
           link_status?: string
           linked_at?: string | null
+          merged_into?: number | null
           part_progress?: Json | null
           platform?: string | null
           rating?: number | null
@@ -1164,7 +1167,15 @@ export type Database = {
           updated_at?: string | null
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "media_tracker_merged_into_fkey"
+            columns: ["merged_into"]
+            isOneToOne: false
+            referencedRelation: "media_tracker"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       note_tags: {
         Row: {
