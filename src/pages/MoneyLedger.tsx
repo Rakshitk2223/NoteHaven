@@ -97,6 +97,12 @@ const MoneyLedger = () => {
   const setEntries = entriesQ.setData;
   const categories = categoriesQ.data;
   const accounts = accountsQ.data;
+  // How often he uses each category: the Add / Edit form offers his usual ones as chips.
+  const categoryUse = useMemo(() => {
+    const use = new Map<number, number>();
+    for (const e of entries) if (e.category_id != null) use.set(e.category_id, (use.get(e.category_id) ?? 0) + 1);
+    return use;
+  }, [entries]);
   const loading = entriesQ.isPending || categoriesQ.isPending || accountsQ.isPending || subsQ.isLoading;
   const loadFailed = entriesQ.isLoadingError || categoriesQ.isLoadingError || accountsQ.isLoadingError;
   const subs = useMemo<SubscriptionLike[]>(() => (subsQ.data as unknown as Array<Record<string, unknown>>).map((s) => ({
@@ -275,7 +281,8 @@ const MoneyLedger = () => {
       const created = await createLedgerEntry(buildPayload(newEntry));
       // In place: no refetch, no flash.
       setEntries((list) => [created, ...list]);
-      toast({ title: 'Entry added' });
+      // On a phone the toast sits over the Add entry button for a few seconds: it carries the way to the next one.
+      toast({ title: 'Entry added', action: <ToastAction altText="Add another entry" onClick={openAdd}>Add another</ToastAction> });
       if (newEntry.account_id) writeStored(LAST_ACCOUNT_KEY, newEntry.account_id);
       showMonthOf(newEntry.transaction_date);
       setIsAddOpen(false);
@@ -408,10 +415,12 @@ const MoneyLedger = () => {
             {(isAdd ? addBodyReady : editBodyReady) ? (
               <LedgerEntryForm
                 value={isAdd ? newEntry : editForm}
-                onChange={isAdd ? setNewEntry : setEditForm}
+                // A stale "Pick a category." stayed on screen after he picked one.
+                onChange={(f) => { (isAdd ? setNewEntry : setEditForm)(f); setFormError(null); }}
                 categories={categories}
                 accounts={accounts}
                 autoFocusAmount
+                categoryUse={categoryUse}
               />
             ) : <div className="h-[480px]" aria-hidden />}
             {formError && <p className="text-sm text-destructive" role="alert">{formError}</p>}

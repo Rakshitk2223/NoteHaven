@@ -4,6 +4,7 @@ import { Label } from '@/components/ui/label';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Segmented } from '@/components/settings/primitives';
+import { filterPill } from '@/components/ui/filter-pill';
 import { currencySymbol, type LedgerCategory } from '@/lib/ledger';
 import { dateToYMD, parseYMD } from '@/lib/date-utils';
 import type { LedgerAccount } from '@/lib/accounts';
@@ -31,7 +32,11 @@ interface LedgerEntryFormProps {
   accounts?: LedgerAccount[];
   /** Focus the amount field on mount (the Add dialog's first action). */
   autoFocusAmount?: boolean;
+  /** How often each category id has been used: his most-used ones of this type become one-tap chips. */
+  categoryUse?: Map<number, number>;
 }
+
+const QUICK_CATEGORIES = 4;
 
 const NONE = '__none__'; // Radix Select can't use an empty-string item value.
 
@@ -39,7 +44,7 @@ const NONE = '__none__'; // Radix Select can't use an empty-string item value.
  * The fields for adding or editing a ledger entry. It renders inside the dialog's
  * <form>, so Enter in any field saves.
  */
-export function LedgerEntryForm({ value, onChange, categories, accounts = [], autoFocusAmount }: LedgerEntryFormProps) {
+export function LedgerEntryForm({ value, onChange, categories, accounts = [], autoFocusAmount, categoryUse }: LedgerEntryFormProps) {
   const id = useId();
   const set = (patch: Partial<LedgerEntryFormData>) => onChange({ ...value, ...patch });
 
@@ -51,6 +56,12 @@ export function LedgerEntryForm({ value, onChange, categories, accounts = [], au
   };
   const isTransfer = value.type === 'transfer';
   const typeCategories = categories.filter((c) => c.type === value.type);
+  // A 17-item list on every entry: his usual few are one tap away above it.
+  const quick = categoryUse
+    ? typeCategories.filter((c) => (categoryUse.get(c.id) ?? 0) > 0)
+      .sort((a, b) => (categoryUse.get(b.id) ?? 0) - (categoryUse.get(a.id) ?? 0) || a.name.localeCompare(b.name))
+      .slice(0, QUICK_CATEGORIES)
+    : [];
 
   const accountSelect = (which: 'account_id' | 'to_account_id', label: string) => (
     <div className="space-y-2">
@@ -93,6 +104,18 @@ export function LedgerEntryForm({ value, onChange, categories, accounts = [], au
       {!isTransfer && (
         <div className="space-y-2">
           <Label htmlFor={`${id}-category`}>Category</Label>
+          {quick.length > 1 && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Your usual categories">
+              {quick.map((c) => {
+                const on = value.category_id === c.id.toString();
+                return (
+                  <button key={c.id} type="button" aria-pressed={on} className={filterPill(on)} onClick={() => set({ category_id: c.id.toString() })}>
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <Select value={value.category_id} onValueChange={(v) => set({ category_id: v })} disabled={typeCategories.length === 0}>
             <SelectTrigger id={`${id}-category`}>
               <SelectValue placeholder={typeCategories.length === 0 ? 'No categories yet' : 'Pick a category'} />
