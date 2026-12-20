@@ -76,7 +76,7 @@ const SidebarItem = ({ href, icon: Icon, name, isActive, isCollapsed, isExternal
       ? "bg-primary/15 text-foreground font-semibold"
       : "text-muted-foreground hover:text-foreground hover:bg-secondary/70",
     isCollapsed
-      ? "lg:justify-center lg:w-10 lg:h-10 lg:p-0 lg:mx-auto touch:min-h-[44px] touch:min-w-[44px]"
+      ? "lg:justify-center lg:w-[40px] lg:h-[40px] lg:p-0 lg:mx-auto touch:min-h-[44px] touch:min-w-[44px]"
       : "px-3 py-2.5 touch:min-h-[44px]"
   );
 
@@ -246,6 +246,20 @@ const AppSidebar = () => {
   // (On lg+ the collapsed rail is live.) Set by hand: React 18 has no `inert` prop.
   const isDrawerMode = useMediaQuery('(max-width: 1023px)');
   const railRef = useRef<HTMLDivElement>(null);
+  // More pages below the fold (an iPad in landscape, a short laptop): the list fades out at the
+  // bottom, so it reads as "scroll for more" instead of a cut-off icon. Gone at the end.
+  const navRef = useRef<HTMLElement>(null);
+  const [navMore, setNavMore] = useState(false);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const check = () => setNavMore(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    el.addEventListener('scroll', check, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener('scroll', check); };
+  }, [mainNavigation.length, isCollapsed]);
   useEffect(() => {
     railRef.current?.toggleAttribute('inert', isCollapsed && isDrawerMode);
   }, [isCollapsed, isDrawerMode]);
@@ -288,7 +302,7 @@ const AppSidebar = () => {
                 onClick={toggle}
                 aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 aria-expanded={!isCollapsed}
-                className="flex min-w-0 items-center gap-2.5 rounded-lg p-1 -m-1 touch:min-h-[44px] transition-[background-color,transform] duration-fast ease-out-soft hover:bg-secondary/60 active:scale-[0.96] active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-w-0 items-center gap-2.5 rounded-lg p-1 -m-1 touch:min-h-[44px] touch:min-w-[44px] transition-[background-color,transform] duration-fast ease-out-soft hover:bg-secondary/60 active:scale-[0.96] active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <img src="/icon-512.png" alt="" className="h-[36px] w-[36px] flex-shrink-0 rounded-xl object-cover shadow-glow ring-1 ring-white/10" />
                 <span className={cn(
@@ -312,7 +326,7 @@ const AppSidebar = () => {
             title="Search (⌘K)"
             className={cn(
               "group flex items-center rounded-lg border border-sidebar-border bg-secondary/40 text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground hover:bg-secondary/70 w-full touch:min-h-[44px]",
-              isCollapsed ? "lg:justify-center lg:h-[40px] lg:w-[40px] lg:mx-auto lg:p-0" : "gap-2 px-3 py-2"
+              isCollapsed ? "lg:justify-center lg:h-[40px] lg:w-[40px] lg:mx-auto lg:p-0 touch:min-w-[44px]" : "gap-2 px-3 py-2"
             )}
           >
             <Search className="h-4 w-4 flex-shrink-0" />
@@ -327,8 +341,9 @@ const AppSidebar = () => {
         </div>
 
         {/* Main Navigation */}
-        <nav className={cn(
+        <nav ref={navRef} className={cn(
           "flex-1 min-h-0 py-4 overflow-y-auto",
+          navMore && "[mask-image:linear-gradient(to_bottom,black_calc(100%-40px),transparent)]",
           isCollapsed ? "lg:px-2 lg:space-y-2" : "px-3 space-y-1"
         )}>
           {mainNavigation.map((item) => (
@@ -372,7 +387,7 @@ const AppSidebar = () => {
               "flex items-center rounded-lg font-body font-medium transition-all duration-fast w-full relative group touch:min-h-[44px]",
               "text-muted-foreground hover:text-destructive hover:bg-destructive/10",
               isCollapsed
-                ? "lg:justify-center lg:w-10 lg:h-10 lg:p-0 lg:mx-auto"
+                ? "lg:justify-center lg:w-[40px] lg:h-[40px] lg:p-0 lg:mx-auto touch:min-w-[44px]"
                 : "justify-start gap-3 px-3 py-2.5"
             )}
           >
