@@ -24,7 +24,11 @@ export interface HistRow {
   created_at: string;
 }
 
-export type HistLine<T extends HistRow> = T & { fromText: string; toText: string; /** a season + episode pair read as one line */ pair?: boolean };
+export type HistLine<T extends HistRow> = T & {
+  fromText: string; toText: string;
+  /** a season + episode pair read as one line */ pair?: boolean;
+  /** a step into the next season ("S4 · E26 → S5 · E1"): its own line on every view */ crossing?: boolean;
+};
 
 /** Migration 33's status columns, selected when they exist. */
 export const STATUS_COLS = 'from_status, to_status';
@@ -116,7 +120,7 @@ export function collapseRuns<T extends HistRow>(lines: readonly HistLine<T>[]): 
     for (const k of run) used.add(k);
     if (run.length === 1) {
       const from = crossed[i];
-      out.push(from == null ? newest : { ...newest, fromText: logValueText(newest.field, newest.from_value, from) });
+      out.push(from == null ? newest : { ...newest, fromText: logValueText(newest.field, newest.from_value, from), crossing: true });
       continue;
     }
     if ((oldest.from_value ?? 0) === (newest.to_value ?? 0)) continue; // a mis-tap and its fix: nothing happened
@@ -155,7 +159,8 @@ export function dayLabel(ms: number, now = Date.now()): string {
  */
 export function dayRows<T extends HistRow>(lines: readonly HistLine<T>[], now = Date.now()): DayRow[] {
   const out: DayRow[] = [];
-  const steppable = (l: HistLine<T>) => !l.pair && (l.field === 'current_chapter' || l.field === 'current_episode');
+  // A season crossing is never summed with that season's +1s (its from is the OLD season's episode).
+  const steppable = (l: HistLine<T>) => !l.pair && !l.crossing && (l.field === 'current_chapter' || l.field === 'current_episode');
   for (let i = 0; i < lines.length; i++) {
     const newest = lines[i];
     const at = Date.parse(newest.created_at);

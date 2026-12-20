@@ -62,6 +62,14 @@ describe('collapseRuns: History as he would tell it', async () => {
     expect(text([ep(5, 2, 3, 5, 4), ep(4, 1, 2, 5, 3), ep(3, 26, 1, 5, 2), ep(2, 25, 26, 4, 1)]))
       .toEqual(['1: S5 · E1 → S5 · E3', '1: S4 · E26 → S5 · E1', '1: S4 · E25 → S4 · E26']);
   });
+  it('the day view keeps the season crossing apart too: S4 · E26 → S5 · E1, then S5 · E1 → 9', async () => {
+    const { dayRows } = await import('../history-labels');
+    const ep = (id: number, from: number, to: number, season: number, min: number) => ({ ...r(id, 1, from, to, min * 60), field: 'current_episode', season });
+    // One day: S4's last episode, the step into S5, then eight +1s an hour or more apart (separate sittings, so collapseRuns keeps them).
+    const rows = [ep(10, 8, 9, 5, 9), ep(9, 7, 8, 5, 8), ep(8, 6, 7, 5, 7), ep(7, 5, 6, 5, 6), ep(6, 4, 5, 5, 5), ep(5, 3, 4, 5, 4), ep(4, 2, 3, 5, 3), ep(3, 1, 2, 5, 2), ep(2, 26, 1, 5, 1), ep(1, 25, 26, 4, 0)];
+    const out = dayRows(collapseRuns(historyLines(rows)), Date.parse(t(60 * 10)));
+    expect(out.map((d) => [d.text, d.count])).toEqual([['S5 · E1 → S5 · E9', '8 episodes'], ['S4 · E26 → S5 · E1', null], ['S4 · E25 → S4 · E26', '1 episode']]);
+  });
   it('separate sittings, a jump that doesn\'t chain, and import lines stay separate', () => {
     expect(text([r(2, 1, 42, 43, 60 * 5), r(1, 1, 41, 42, 0)])).toEqual(['1: Ch 42 → Ch 43', '1: Ch 41 → Ch 42']);
     expect(text([r(2, 1, 50, 51, 1), r(1, 1, 41, 42, 0)])).toEqual(['1: Ch 50 → Ch 51', '1: Ch 41 → Ch 42']);
