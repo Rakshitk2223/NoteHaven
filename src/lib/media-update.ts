@@ -58,7 +58,7 @@ import { structureOf, type StructureFields } from '@/components/media/source-met
 import type { MediaItem } from '@/components/media/types';
 import type { MediaMeta } from '@/lib/media-metadata';
 import { SOURCE_TRAFFIC_LOCK, onTakeOver } from '@/lib/media-resolve';
-import { isReadingType, isWatchingType } from '@/lib/media-types';
+import { familyOf, isReadingType, isWatchingType } from '@/lib/media-types';
 import { sourcesYielding } from '@/lib/source-yield';
 
 // ---------------------------------------------------------------------------
@@ -273,6 +273,8 @@ export function dueForUpdate(rows: UpdateRow[], nowMs: number, opts: { maxAgeMs?
   const tier = (r: UpdateRow) => (needsFirstLook(r) ? 0 : ahead(r) ? 1 : following(r) ? 2 : 3);
   return rows
     .filter((r) => r.link_status === 'linked' && r.source && r.source_id)
+    // Novels are count-less (MangaUpdates gives no chapter count): nothing to check, he logs by hand.
+    .filter((r) => familyOf(r.type) !== 'novel')
     .filter((r) => needsFirstLook(r) || ahead(r) || following(r) || slow(r))
     .sort((a, b) => tier(a) - tier(b) || checked(a) - checked(b) || a.id - b.id);
 }

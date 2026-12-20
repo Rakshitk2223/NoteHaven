@@ -109,13 +109,13 @@ describe('recentStrip', () => {
 
 describe('categoryChips', () => {
   it('built-ins with a title, his own even when empty, then stray types', () => {
-    setCustomTypes([{ name: 'Donghua', kind: 'episodes', family: 'anime' }, { name: 'Novel', kind: 'chapters', family: 'novel' }]);
+    setCustomTypes([{ name: 'Donghua', kind: 'episodes', family: 'anime' }, { name: 'Books', kind: 'chapters', family: 'novel' }]);
     const lib = [
       item('[audit] 1', { type: 'Anime' }), item('[audit] 2', { type: 'Manhwa' }), item('[audit] 3', { type: 'manhwa' }),
       item('[audit] 4', { type: 'Donghua' }), item('[audit] 5', { type: 'Comics' }),
     ];
-    expect(categoryChips(lib, ['Donghua', 'Novel'])).toEqual([
-      { name: 'Manhwa', count: 2 }, { name: 'Anime', count: 1 }, { name: 'Donghua', count: 1 }, { name: 'Novel', count: 0 },
+    expect(categoryChips(lib, ['Donghua', 'Books'])).toEqual([
+      { name: 'Manhwa', count: 2 }, { name: 'Anime', count: 1 }, { name: 'Donghua', count: 1 }, { name: 'Books', count: 0 },
       { name: 'Comics', count: 1 },
     ]);
   });
@@ -268,8 +268,11 @@ describe('a finished title that came back', () => {
 describe('updateTruth (item 5)', () => {
   const linked = { link_status: 'linked' };
   it('says plainly why a title does or does not update', () => {
-    setCustomTypes([{ name: 'Novel', kind: 'chapters', family: 'novel' }]);
-    expect(updateTruth(item('[audit] N', { type: 'Novel' }), { now: NOW })).toMatchObject({ kind: 'by-name', canLink: false });
+    setCustomTypes([{ name: 'Zines', kind: 'one-shot', family: 'other' }]);
+    expect(updateTruth(item('[audit] Z', { type: 'Zines' }), { now: NOW })).toMatchObject({ kind: 'by-name', canLink: false });
+    // A novel links (its own search), but nothing updates it: the sources give no chapter counts.
+    expect(updateTruth(item('[audit] N', { type: 'Novel' }), { now: NOW })).toMatchObject({ kind: 'unlinked', canLink: true });
+    expect(updateTruth(item('[audit] N2', { type: 'Novel', ...linked }), { now: NOW })).toMatchObject({ kind: 'one-shot', text: 'Linked · you log chapters by hand' });
     expect(updateTruth(item('[audit] U'), { now: NOW })).toMatchObject({ kind: 'unlinked', text: 'Can’t update · tap to link', canLink: true });
     expect(updateTruth(item('[audit] P', linked), { now: NOW })).toMatchObject({ kind: 'pending', text: 'Not checked yet' });
     expect(updateTruth(item('[audit] D', { ...linked, status: 'Dropped', latest_checked_at: day(1) }), { now: NOW }).kind).toBe('dropped');

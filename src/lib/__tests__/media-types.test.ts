@@ -11,15 +11,15 @@ import { normalizeMediaItem, progressFieldOf, type MediaItem } from '@/component
 afterEach(() => setCustomTypes([]));
 
 describe('built-in types', () => {
-  it('are the eight the database knows', () => {
-    expect([...BUILTIN_TYPE_NAMES].sort()).toEqual(['Anime', 'JDrama', 'KDrama', 'Manga', 'Manhua', 'Manhwa', 'Movie', 'Series']);
+  it('are the nine built-ins (Novel since 2026-12-20)', () => {
+    expect([...BUILTIN_TYPE_NAMES].sort()).toEqual(['Anime', 'JDrama', 'KDrama', 'Manga', 'Manhua', 'Manhwa', 'Movie', 'Novel', 'Series']);
   });
 
   it('split into reading, watching and one-shot', () => {
-    expect(BUILTIN_TYPE_NAMES.filter(isReadingType).sort()).toEqual(['Manga', 'Manhua', 'Manhwa']);
+    expect(BUILTIN_TYPE_NAMES.filter(isReadingType).sort()).toEqual(['Manga', 'Manhua', 'Manhwa', 'Novel']);
     expect(BUILTIN_TYPE_NAMES.filter(isWatchingType).sort()).toEqual(['Anime', 'JDrama', 'KDrama', 'Series']);
     expect(kindOf('Movie')).toBe('one-shot');
-    expect(readingTypeNames().sort()).toEqual(['Manga', 'Manhua', 'Manhwa']);
+    expect(readingTypeNames().sort()).toEqual(['Manga', 'Manhua', 'Manhwa', 'Novel']);
   });
 
   it('match ignoring case', () => {
@@ -132,7 +132,6 @@ describe('inferType', () => {
     expect(inferType({ medium: 'screen', format: 'TV', country: null })).toBe('Series');
   });
   it('a medium no category takes is null (the UI asks)', () => {
-    expect(inferType({ medium: 'novel', format: 'Novel', country: 'KR' })).toBeNull();
     expect(inferType({ medium: 'other', format: null, country: null })).toBeNull();
   });
 });

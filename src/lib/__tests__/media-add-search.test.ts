@@ -9,6 +9,7 @@ const SOURCES: Record<SearchLeg, MediaSource[]> = {
   anime: ['anilist', 'tmdb'],
   tv: ['tmdb', 'tvmaze'],
   film: ['tmdb'],
+  novel: ['anilist', 'mangaupdates'],
 };
 type Call = { q: string; leg: SearchLeg; signal: AbortSignal; answer: (o: LegOutcome) => void };
 
@@ -147,7 +148,7 @@ describe('createAddSearch', () => {
     expect(lane('film:tmdb')).toMatchObject({ status: 'busy', retryAfterMs: 9000 });
     expect(st.results.map((r) => [r.source_id, r.category, r.fit])).toEqual([
       ['10', 'Manhwa', 'exact'],
-      ['x', null, 'mismatch'],
+      ['x', 'Novel', 'exact'], // a novel that strays into the comic leg lands in Novel, labelled as one
       ['20', 'Donghua', 'exact'],
     ]);
     expect(st).toMatchObject({ phase: 'settled', canRetry: true });
@@ -519,8 +520,9 @@ describe('Add says where a pick lands and what it searches', async () => {
     expect(addScopeLine('Manhwa', 'comic', 'comic')).toEqual({ adds: 'Adds to Manhwa', searching: 'Searching comics only', switchTo: 'all', switchLabel: 'Search every kind' });
     expect(addScopeLine('Manhwa', 'all', 'comic')).toMatchObject({ adds: 'Each result shows where it goes', searching: 'Searching every kind', switchTo: 'comic', switchLabel: 'Only comics' });
   });
-  it('on All: each result says where it lands; a novel category has nothing to search', () => {
-    expect(addScopeLine(null, 'all', null)).toMatchObject({ adds: 'Adds to the category each result shows', switchTo: null });
+  it('on All: each result says where it lands, novels one switch away; a by-name category has nothing to search', () => {
+    expect(addScopeLine(null, 'all', null)).toMatchObject({ adds: 'Adds to the category each result shows', switchTo: 'novel', switchLabel: 'Novels instead' });
+    expect(addScopeLine(null, 'novel', null)).toMatchObject({ adds: 'Adds to Novel', searching: 'Searching novels only', switchTo: 'all' });
     expect(addScopeLine('zz Novels', 'all', null)).toMatchObject({ adds: 'Adds to zz Novels', switchTo: null });
   });
 });
@@ -579,5 +581,17 @@ describe('K: the right labels in the add box', async () => {
       cand({ source: 'mangaupdates', source_id: 'd', title: 'Ember Pact (Doujinshi)', format: 'Doujinshi' }),
     ], [['mangaupdates', 'ok']]));
     expect(h.s.getState().results.map((r) => r.source_id)).toEqual(['w']);
+  });
+});
+
+describe('a result found under another name says which', async () => {
+  const { matchedAlias } = await import('@/lib/media-add-search');
+  it('names the alt title his text matched, never when the main title matches', () => {
+    const c = { title: '[audit] Beseech the Devil', alt_titles: ['[audit] Beseech the Devil', 'Qiu Mo', '[audit] Pursuit of the Truth'] };
+    expect(matchedAlias(c, 'pursuit of the truth')).toBe('[audit] Pursuit of the Truth');
+    expect(matchedAlias(c, 'beseech')).toBeNull();
+    expect(matchedAlias(c, 'truth pursuit')).toBe('[audit] Pursuit of the Truth');
+    expect(matchedAlias(c, 'something else entirely')).toBeNull();
+    expect(matchedAlias({ title: 'X', alt_titles: [] }, 'y')).toBeNull();
   });
 });

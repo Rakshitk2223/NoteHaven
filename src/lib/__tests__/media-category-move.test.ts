@@ -145,8 +145,9 @@ describe('media-categories pure helpers', () => {
   it('nameProblem', () => {
     expect(nameProblem('  ', [])).toBe('Give it a name.');
     expect(nameProblem('manga', [])).toMatch(/built-in/);
-    expect(nameProblem('Novel', ['novel'])).toBe('You already have Novel.');
-    expect(nameProblem('Novel', ['Novel'], 'Novel')).toBeNull(); // renaming to itself
+    expect(nameProblem('Books', ['books'])).toBe('You already have Books.');
+    expect(nameProblem('Books', ['Books'], 'Books')).toBeNull(); // renaming to itself
+    expect(nameProblem('Novel', [])).toMatch(/built-in/);
     expect(nameProblem('x'.repeat(41), [])).toMatch(/40/);
     expect(nameProblem('Donghua', ['Novel'])).toBeNull();
   });

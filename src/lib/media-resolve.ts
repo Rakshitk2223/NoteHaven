@@ -203,7 +203,9 @@ export function pendingRows(rows: ResolveRow[], proposals: ProposalRow[]): Resol
   const byId = new Map(proposals.map((p) => [p.media_id, p]));
   return rows.filter((r) => {
     if (r.link_status === 'linked') return false;
-    if (!isSearchable(r.type)) return false; // novel / other: added by name, nothing to link to
+    // other: added by name, nothing to link to. novel: only find searches novels, and the resolver
+    // searches by type (action=search), so a novel is linked from Add by hand.
+    if (!isSearchable(r.type) || familyOf(r.type) === 'novel') return false;
     const p = byId.get(r.id);
     return !p || !isCurrent(p, r);
   });
@@ -227,7 +229,7 @@ export function tally(rows: ResolveRow[], proposals: ProposalRow[]): Pick<Resolv
   const byId = new Map(proposals.map((p) => [p.media_id, p]));
   const out = { done: 0, total: 0, auto: 0, review: 0, unlinked: 0, errors: 0 };
   for (const r of rows) {
-    if (r.link_status === 'linked' || !isSearchable(r.type)) continue;
+    if (r.link_status === 'linked' || !isSearchable(r.type) || familyOf(r.type) === 'novel') continue;
     out.total += 1;
     const p = byId.get(r.id);
     if (!p || (p.band !== 'error' && !isCurrent(p, r))) continue;

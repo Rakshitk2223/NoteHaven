@@ -2,7 +2,7 @@
 // detail view, progress bounds and behind-badge logic already read.
 import type { MediaMeta } from '@/lib/media-metadata';
 import type { SourceDetail } from '@/lib/media-sources';
-import { isReadingType, isWatchingType } from '@/lib/media-types';
+import { familyOf, isReadingType, isWatchingType } from '@/lib/media-types';
 
 /** What the legacy title-matched cache may still fill on a LINKED title: descriptions only. */
 const DESCRIPTIVE: Array<keyof MediaMeta> = ['description', 'genres', 'banner_image', 'cast_members', 'rating', 'runtime'];
@@ -108,6 +108,8 @@ export function plausibleMeta(item: PlausibilityItem, meta: MediaMeta | null | u
   const ep = item.current_episode ?? 0;
   const season = item.current_season ?? 0;
   if (reading && out.chapters != null && out.chapters < ch) out.chapters = null;
+  // A novel is count-less (MangaUpdates' numbers count volumes or a translator's run, not his chapters).
+  if (familyOf(item.type) === 'novel') out.chapters = null;
   if (!reading) {
     if (out.total_seasons != null && out.total_seasons < season) out.total_seasons = null;
     if (!out.seasons?.length && out.episodes != null && (season || 1) === 1 && out.episodes < ep) out.episodes = null;

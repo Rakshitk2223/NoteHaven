@@ -296,7 +296,8 @@ export async function fetchSourceDetailBatch(
 // When the edge gets a one-call typeless action, write a second adapter with
 // the same shape and swap it in (typelessSearch); nothing above it changes.
 
-export type SearchLeg = 'comic' | 'anime' | 'tv' | 'film';
+/** novel is only ever searched on its own (the edge never puts it inside "every kind"). */
+export type SearchLeg = 'comic' | 'anime' | 'tv' | 'film' | 'novel';
 
 /** Each leg, and the tracker type whose edge routing it borrows. */
 export const SEARCH_LEGS: ReadonlyArray<{ leg: SearchLeg; via: TrackerType }> = [
@@ -304,6 +305,7 @@ export const SEARCH_LEGS: ReadonlyArray<{ leg: SearchLeg; via: TrackerType }> = 
   { leg: 'anime', via: 'Anime' },  // AniList (ANIME), MyAnimeList
   { leg: 'tv', via: 'Series' },    // TMDB (tv), TVmaze
   { leg: 'film', via: 'Movie' },   // TMDB (movie)
+  { leg: 'novel', via: 'Novel' as TrackerType },  // find only (action=search has no novel type)
 ];
 
 export type LegOutcome =
@@ -358,6 +360,7 @@ export const fanOutSearch: TypelessSearchAdapter = {
   sourcesOf: (leg) => sourcesForType(viaOf(leg)),
   async search(q, legs, { signal, limit = 6, onLeg }) {
     await Promise.all(legs.map(async (leg) => {
+      if (leg === 'novel') { onLeg(leg, { ok: false, reason: 'server' }); return; } // only action=find has a novel leg
       const via = viaOf(leg);
       const r = await mediaSearchCall({ action: 'search', q: q.trim(), type: via.toLowerCase(), limit }, { signal });
       // A 429 / 503 from search still carries every source's state (and any candidates): use it.
@@ -517,12 +520,14 @@ onFindCacheReset(resetFindState);
 /** The deployed edge has no action=find (it's his deploy to make): use the fan-out for the session. */
 let findMissing = false;
 
-const LEG_ORDER: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film'];
+const LEG_ORDER: readonly SearchLeg[] = ['comic', 'anime', 'tv', 'film', 'novel'];
 const FIND_SOURCES: Record<SearchLeg, MediaSource[]> = {
   comic: ['anilist', 'mangaupdates', 'mangadex'],
   anime: ['anilist', 'tmdb'],
   tv: ['tmdb', 'tvmaze'],
   film: ['tmdb'],
+  // Same order as the edge's novel leg. AniList has light novels; MangaUpdates the Chinese web novels.
+  novel: ['anilist', 'mangaupdates'],
 };
 
 /** The one-call adapter: action=find, with the fan-out as its fallback until find is deployed. */

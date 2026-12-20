@@ -1,4 +1,5 @@
-// novel / other families: no search, no link, no cover judging, never a reader match.
+// novel / other families: other has no search and no link; novel is searched on its own (2026-12-20).
+// Neither has its cover judged as a comic's, and Link your library skips both.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const edgeCalls: unknown[] = [];
@@ -31,14 +32,14 @@ describe('the family vocabulary', () => {
   });
 });
 
-describe('novel and other are added by name', () => {
-  it('have no sources and no search scope', () => {
-    setCustomTypes([NOVEL, ZINE]);
-    expect(sourcesFor('Novel')).toEqual([]);
+describe('other is added by name; novel searches its own leg', () => {
+  it('other has no sources and no search scope; Novel is built in and searches novels only', () => {
+    setCustomTypes([ZINE]);
     expect(sourcesFor('Zines')).toEqual([]);
-    expect(isSearchable('Novel')).toBe(false);
-    expect(searchScopeOf('Novel')).toBeNull();
     expect(searchScopeOf('Zines')).toBeNull();
+    expect(sourcesFor('Novel')).toEqual(['mangaupdates', 'anilist']);
+    expect(isSearchable('Novel')).toBe(true);
+    expect(searchScopeOf('Novel')).toBe('novel');
   });
 
   it('leave the searchable families alone', () => {
@@ -55,10 +56,11 @@ describe('novel and other are added by name', () => {
     expect(familyOf('Novel')).toBe('novel');
   });
 
-  it('searchSources makes no request for them; the batch refuses them', async () => {
-    setCustomTypes([NOVEL, ZINE]);
+  it('searchSources makes no request for them (only find has a novel leg); the batch refuses them', async () => {
+    setCustomTypes([ZINE]);
     expect((await searchSources('[audit] Some Title', custom('Novel'))).candidates).toEqual([]);
     expect(await searchSourcesBatch([{ q: '[audit] A', type: 'Manhwa' }, { q: '[audit] B', type: custom('Zines') }])).toBeNull();
+    expect(await searchSourcesBatch([{ q: '[audit] A', type: 'Manhwa' }, { q: '[audit] C', type: custom('Novel') }])).toBeNull();
     expect(edgeCalls).toHaveLength(0);
   });
 });
@@ -88,10 +90,9 @@ describe('type fit and inference', () => {
     setCustomTypes([ZINE]);
     expect(typeFit({ medium: 'screen', format: 'movie', country: 'US' }, 'Zines')).toBe('family');
   });
-  it('a light novel lands in his novel category when he has one, else asks', () => {
-    expect(inferType(ln)).toBeNull();
-    setCustomTypes([NOVEL]);
+  it('a light novel or web novel lands in Novel', () => {
     expect(inferType(ln)).toBe('Novel');
+    expect(inferType({ medium: 'novel', format: 'Novel', country: 'CN' })).toBe('Novel');
   });
   it('nothing is ever inferred into other', () => {
     setCustomTypes([ZINE]);
@@ -106,7 +107,7 @@ describe('Link your library skips them', () => {
     updated_at: '2026-11-01T00:00:00.000Z', last_activity_at: '2026-11-01T00:00:00.000Z',
   } as ResolveRow);
   it('never proposes or counts a novel / other row', () => {
-    setCustomTypes([NOVEL, ZINE]);
+    setCustomTypes([ZINE]);
     const rows = [row('[audit] Comic', 'Manhwa'), row('[audit] Book', 'Novel'), row('[audit] Zine', 'Zines')];
     expect(pendingRows(rows, []).map((r) => r.title)).toEqual(['[audit] Comic']);
     expect(tally(rows, []).total).toBe(1);

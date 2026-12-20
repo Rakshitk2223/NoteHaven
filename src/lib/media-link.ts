@@ -19,6 +19,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { isMissingTableError } from '@/lib/work';
 import { urlToSave } from '@/lib/cover-copy';
 import { coverVerdict } from '@/lib/cover-medium';
+import { familyOf } from '@/lib/media-types';
 import {
   fetchSourceDetail,
   type Candidate,
@@ -224,7 +225,8 @@ export async function linkEntry(
   if (!opts.fromProposal) {
     patch.alt_ids = (detail?.alt_ids ?? {}) as Json;
     const latest = detail?.latest_chapter ?? candidate.latest_chapter ?? null;
-    if (latest != null) {
+    // A novel stays count-less: MangaUpdates' "latest" isn't a chapter count he can log against.
+    if (latest != null && familyOf(type) !== 'novel') {
       patch.last_known_latest_chapter = latest;
       patch.latest_checked_at = now;
     }
@@ -412,11 +414,13 @@ export async function refreshLinked(
   const patch: Partial<LinkFields> = {};
   const latest = detail.latest_chapter ?? null;
   const prev = before.last_known_latest_chapter;
-  const latestGrew = latest != null && prev != null && latest > prev;
+  // A novel stays count-less (its latest is unknown; he logs chapters by hand).
+  const counted = familyOf(before.type) !== 'novel';
+  const latestGrew = counted && latest != null && prev != null && latest > prev;
   // Never LOWER a stored latest when a source drops (review §B.9): a latest
   // only fills an unknown or grows. A source that forgets chapters can't
   // shrink "N behind".
-  if (latest != null && (prev == null || latest > prev)) patch.last_known_latest_chapter = latest;
+  if (counted && latest != null && (prev == null || latest > prev)) patch.last_known_latest_chapter = latest;
   if (latestGrew) patch.latest_changed_at = now;
   patch.latest_checked_at = now;
 

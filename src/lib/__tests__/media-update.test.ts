@@ -50,6 +50,8 @@ describe('dueForUpdate (throttle + scope)', () => {
     const looked = row({ status: 'Completed', latest_checked_at: new Date(NOW_MS - 60_000).toISOString(), linked_at: new Date(NOW_MS - 120_000).toISOString() });
     expect(dueForUpdate([relinked, looked], NOW_MS).map((r) => r.id)).toEqual([relinked.id]);
     expect(dueForUpdate([fresh, stale], NOW_MS, { force: true }).map((r) => r.id)).toEqual([stale.id, fresh.id]);
+    // A linked novel is count-less: never checked, not even a first look.
+    expect(dueForUpdate([row({ type: 'Novel' }), row({ type: 'Novel', status: 'Completed' })], NOW_MS, { force: true })).toEqual([]);
   });
 });
 

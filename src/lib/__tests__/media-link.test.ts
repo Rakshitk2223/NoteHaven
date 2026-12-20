@@ -139,6 +139,13 @@ describe('refreshLinked', () => {
     expect(r2.ok && r2.latestChanged).toBe(true);
   });
 
+  it('a linked novel stays count-less: no latest mirror, no "new" stamp', async () => {
+    rows.set(3, baseRow({ id: 3, type: 'Novel', link_status: 'linked', source: 'mangaupdates', source_id: '7' }));
+    const r = await refreshLinked(3);
+    expect(rows.get(3)).toMatchObject({ last_known_latest_chapter: null, latest_changed_at: null });
+    expect(r.ok && r.latestChanged).toBe(false);
+  });
+
   it('never touches the cover or user fields, and refuses unlinked entries', async () => {
     rows.set(1, baseRow({ link_status: 'linked', source: 'anilist', source_id: '105398', cover_image: ANIME_COVER }));
     const before = { ...rows.get(1)! };

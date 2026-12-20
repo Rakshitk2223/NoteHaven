@@ -21,7 +21,7 @@ import { CoverArt } from '@/components/media/CoverArt';
 import { useAddEntry, useAddSearch } from '@/hooks/media/useAddFlow';
 import { landingCategory, searchScopeOf, typeNames } from '@/lib/media-types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { addScopeLine, enterAction, linkModeRows, orderResults, preferOrigin, splitLibraryHits, workLabel, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
+import { addScopeLine, enterAction, linkModeRows, matchedAlias, orderResults, preferOrigin, splitLibraryHits, workLabel, type AddCandidate, type ResultGroup } from '@/lib/media-add-search';
 import { SOURCE_LABEL } from '@/lib/media-sources';
 import { parseParts, partsCountLabel, showFacts } from '@/lib/show-parts';
 import { useShowParts, type ShowItem } from '@/hooks/media/useShowParts';
@@ -30,7 +30,7 @@ import type { MediaItem } from '@/components/media/types';
 import { posterLabel } from './wall-view';
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
-const GROUP_LABEL: Record<ResultGroup['family'], string> = { comic: 'Comics', anime: 'Anime', screen: 'TV and films' };
+const GROUP_LABEL: Record<ResultGroup['family'], string> = { comic: 'Comics', anime: 'Anime', screen: 'TV and films', novel: 'Novels' };
 const COUNTRY: Record<string, string> = { JP: 'Japan', KR: 'Korea', CN: 'China', TW: 'Taiwan', HK: 'Hong Kong', US: 'USA', GB: 'UK' };
 
 interface AddSheetProps {
@@ -69,7 +69,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
     || (!!linkItem.structure_source && c.source === linkItem.structure_source && c.source_id === linkItem.structure_id));
   // "Save as typed" from All: the category is his choice, shown in the row (default: his last one).
   const [typedCat, setTypedCat] = useState<string | null>(null);
-  const typedCategory = target ?? typedCat ?? box.bare?.category ?? null;
+  // Searching novels only (from All): a typed title is a novel too.
+  const typedCategory = target ?? typedCat ?? (box.scope === 'novel' ? 'Novel' : box.bare?.category) ?? null;
   const input = useRef<HTMLInputElement | null>(null);
 
   // Link mode starts with his title in the box; "Add “x”" with x.
@@ -205,6 +206,8 @@ function AddSheetBody({ category, linkItem, library, onClose, onOpenTitle, onAdd
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate font-bold text-foreground">{c.title}</p>
+            {/* Found under another name (a novel's English title, a show's original one): say which, so he knows it. */}
+            {(() => { const alias = matchedAlias(c, box.query); return alias ? <p className="truncate text-xs text-muted-foreground">Also “{alias}”</p> : null; })()}
             <p className="truncate text-xs text-muted-foreground">
               {/* Link mode: year and country on every row (same-named works are told apart only by them). */}
               {(linkItem

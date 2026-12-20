@@ -10,7 +10,7 @@
 //
 // "N behind" needs source meta the page holds, so it comes in through ctx.
 
-import { isReadingType, isSearchable, isWatchingType, typeNames } from '@/lib/media-types';
+import { familyOf, isReadingType, isSearchable, isWatchingType, typeNames } from '@/lib/media-types';
 import { closeTitleMatches, FUZZY_MAX_RESULTS } from '@/lib/wall-fuzzy';
 
 /** The fields the wall reads (MediaItem fits). */
@@ -357,6 +357,8 @@ export function updateTruth(i: WallItem, ctx: { now?: number; checking?: Readonl
   if (i.link_status !== 'linked') return { kind: 'unlinked', text: 'Can’t update · tap to link', canLink: true };
   if (ctx.checking?.has(i.id)) return { kind: 'checking', text: 'Checking the source now', canLink: false };
   if (!isReadingType(i.type) && !isWatchingType(i.type)) return { kind: 'one-shot', text: 'Linked', canLink: false };
+  // Linked for its cover and name; the sources give a novel no chapter counts, so he logs it by hand.
+  if (familyOf(i.type) === 'novel') return { kind: 'one-shot', text: 'Linked · you log chapters by hand', canLink: false };
   if (i.status === 'Dropped') return { kind: 'dropped', text: 'Not checked while dropped', canLink: false };
   const at = ms(i.latest_checked_at);
   if (!at) return { kind: 'pending', text: 'Not checked yet', canLink: false };

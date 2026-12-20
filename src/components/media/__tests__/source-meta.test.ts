@@ -51,6 +51,8 @@ describe('Hand Jumper fix: linked counts from the source only; implausible total
     expect(plausibleMeta(item, meta({ chapters: 200 }))!.chapters).toBe(200);
     const w = { id: 2, type: 'Anime', current_season: 3, current_episode: 5 };
     expect(plausibleMeta(w, meta({ total_seasons: 1 }))!.total_seasons).toBeNull();
+    // A novel is count-less: "Ch 40", never "40 of 12" from MangaUpdates' volume count.
+    expect(plausibleMeta({ type: 'Novel', current_chapter: 4 }, meta({ chapters: 12 }))!.chapters).toBeNull();
   });
   it('(c) "upcoming" on a title he has started is junk; kept for one he has not', async () => {
     const { plausibleMeta } = await import('../source-meta');

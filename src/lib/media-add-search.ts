@@ -32,9 +32,11 @@ const LEGS_OF: Record<SearchScope, readonly SearchLeg[]> = {
   comic: ['comic'],
   anime: ['anime'],
   screen: ['tv', 'film'],
+  // Novels on their own only: never inside "every kind", so a manhua's novel never mixes in.
+  novel: ['novel'],
 };
-const FAMILY_OF_LEG: Record<SearchLeg, SearchFamily> = { comic: 'comic', anime: 'anime', tv: 'screen', film: 'screen' };
-const GROUP_ORDER: readonly SearchFamily[] = ['comic', 'anime', 'screen'];
+const FAMILY_OF_LEG: Record<SearchLeg, SearchFamily> = { comic: 'comic', anime: 'anime', tv: 'screen', film: 'screen', novel: 'novel' };
+const GROUP_ORDER: readonly SearchFamily[] = ['comic', 'anime', 'screen', 'novel'];
 
 /** The source results grouped by kind, for labelled sections ("Comics", "Anime", "TV & film"). */
 export interface ResultGroup { family: SearchFamily; results: AddCandidate[] }
@@ -574,7 +576,29 @@ export function linkModeRows(groups: readonly ResultGroup[], linkType: string): 
   return { best: best ? plain(best) : null, groups: rest };
 }
 
-const SCOPE_WORDS: Record<SearchFamily, string> = { comic: 'comics', anime: 'anime', screen: 'TV and films' };
+/**
+ * The other name a result was found under, when his text matches it and not the
+ * main title ("Beseech the Devil" found by "Pursuit of the Truth"), so he
+ * recognizes the work. Null when the main title already matches (pure).
+ */
+export function matchedAlias(c: Pick<AddCandidate, 'title' | 'alt_titles'>, query: string): string | null {
+  const q = normalizeTitle(query);
+  if (q.length < 2 || normalizeTitle(c.title).includes(q)) return null;
+  const words = q.split(' ');
+  let best: string | null = null;
+  let bestScore = 0;
+  for (const alt of c.alt_titles ?? []) {
+    const a = normalizeTitle(alt);
+    if (!a || a === normalizeTitle(c.title)) continue;
+    if (a.includes(q)) return alt;
+    const have = new Set(a.split(' '));
+    const score = words.filter((w) => have.has(w)).length / words.length;
+    if (score > bestScore) { bestScore = score; best = alt; }
+  }
+  return bestScore >= 0.5 ? best : null;
+}
+
+const SCOPE_WORDS: Record<SearchFamily, string> = { comic: 'comics', anime: 'anime', screen: 'TV and films', novel: 'novels' };
 
 /**
  * The Add sheet's one line under its heading: where a pick lands, what's being
@@ -583,7 +607,12 @@ const SCOPE_WORDS: Record<SearchFamily, string> = { comic: 'comics', anime: 'ani
  */
 export function addScopeLine(target: string | null, scope: SearchScope, own: SearchScope | null):
   { adds: string; searching: string; switchTo: SearchScope | null; switchLabel: string | null } {
-  if (!target) return { adds: 'Adds to the category each result shows', searching: 'Searching every kind', switchTo: null, switchLabel: null };
+  if (!target) {
+    // Novels are never in "every kind" (their comic and anime adaptations would mix in): one switch away.
+    return scope === 'novel'
+      ? { adds: 'Adds to Novel', searching: 'Searching novels only', switchTo: 'all', switchLabel: 'Search every kind' }
+      : { adds: 'Adds to the category each result shows', searching: 'Searching every kind', switchTo: 'novel', switchLabel: 'Novels instead' };
+  }
   if (!own) return { adds: `Adds to ${target}`, searching: 'Nothing to search for this category: saved as you type it', switchTo: null, switchLabel: null };
   if (own === 'all') return { adds: `Adds to ${target}`, searching: 'Searching every kind', switchTo: null, switchLabel: null };
   if (scope === 'all') {
