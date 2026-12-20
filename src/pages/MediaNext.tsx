@@ -32,6 +32,7 @@ import { WallPoster } from '@/components/media/wall/WallPoster';
 import { WallHero } from '@/components/media/wall/WallHero';
 import { upNext } from '@/components/media/next-up';
 import { UpNextRail, UpNextTray } from '@/components/media/wall/UpNext';
+import { WeekInMedia } from '@/components/media/stats/WeekInMedia';
 import { lastUpdatedHero } from '@/components/media/wall/hero-pick';
 import { TitleSheet } from '@/components/media/wall/TitleSheet';
 import { PositionEditor } from '@/components/media/wall/PositionEditor';
@@ -584,14 +585,14 @@ export default function MediaNext() {
         </section>
       </div>
       <UpNextRail entries={upNextList?.entries ?? []} withNew={upNextList?.withNew ?? 0} loading={!upNextList && status === 'loading'}
-        onStep={onStep} onSet={onSet} onOpen={onOpen} />
+        top={<WeekInMedia onOpenTitle={setOpenId} />} onStep={onStep} onSet={onSet} onOpen={onOpen} />
       </div>
       {/* A sheet open on a phone or iPad: toasts go to the top, so an Undo toast never sits on the
           sheet's −, Catch up or Set place (a tap there landed on the toast and was lost). */}
       <style>{`@media (max-width: 1023px) { body:has([role="dialog"][data-state="open"]) [data-toast-viewport] { top: 0; bottom: auto; padding-top: calc(1rem + env(safe-area-inset-top)); padding-bottom: 1rem; } }`}</style>
       {/* The wall's last row is never under the tray. */}
       <div aria-hidden="true" className="lg:hidden" style={{ height: trayH }} />
-      {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
+      {upNextList && <UpNextTray entries={upNextList.entries} withNew={upNextList.withNew} onHeight={setTrayH} top={<WeekInMedia onOpenTitle={setOpenId} />} onStep={onStep} onSet={onSet} onOpen={onOpen} />}
 
       {/* A run searches the sources once per title, so it starts only on a second, named tap (like every heavy tool). */}
       <AlertDialog open={confirmLink} onOpenChange={setConfirmLink}>

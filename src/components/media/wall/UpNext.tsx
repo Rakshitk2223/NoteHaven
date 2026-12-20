@@ -3,7 +3,7 @@
 // "See all"); a laptop gets a rail on the right. Only the FIRST +1 is accent-filled.
 // Every +1 goes through onStep: the same queued compare-and-swap and Undo toast as
 // anywhere else, and it is never disabled (fast taps queue).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -69,7 +69,7 @@ function Row({ entry, first, big, side, onOpen, ...act }: { entry: StripEntry<Me
 }
 
 /** The laptop's right rail (lg and up). Always there from lg, so the wall never reflows when it fills. */
-export function UpNextRail({ entries, withNew, loading, ...rest }: UpNextProps & { loading?: boolean }) {
+export function UpNextRail({ entries, withNew, loading, top, ...rest }: UpNextProps & { loading?: boolean; top?: ReactNode }) {
   const [head, ...tail] = entries;
   return (
     <aside aria-labelledby="up-next-rail" className="sticky top-8 hidden max-h-[calc(100dvh-4rem)] flex-col gap-4 overflow-y-auto border-l border-border pl-6 lg:flex">
@@ -77,6 +77,7 @@ export function UpNextRail({ entries, withNew, loading, ...rest }: UpNextProps &
         <h2 id="up-next-rail" className="text-h2 text-foreground">Up next</h2>
         {!loading && head && <span className="text-caption text-muted-foreground">{withNew > 0 ? `${withNew.toLocaleString()} new this week` : entries.length}</span>}
       </div>
+      {top}
       {loading ? (
         <div aria-hidden="true" className="loading-shimmer h-[200px] rounded-md" />
       ) : !head ? (
@@ -103,7 +104,7 @@ export function UpNextRail({ entries, withNew, loading, ...rest }: UpNextProps &
  * height so the wall's last row is never under it. Hidden while he types (the search box,
  * or any field: that's when the keyboard is up).
  */
-export function UpNextTray({ entries, withNew, onHeight, ...rest }: UpNextProps & { onHeight: (px: number) => void }) {
+export function UpNextTray({ entries, withNew, onHeight, top, ...rest }: UpNextProps & { onHeight: (px: number) => void; top?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -149,6 +150,7 @@ export function UpNextTray({ entries, withNew, onHeight, ...rest }: UpNextProps 
         </div>
         {open ? (
           <ul className="-mx-4 flex flex-col gap-3 overflow-y-auto px-4 pb-1 sm:-mx-6 sm:px-6">
+            {top && <li>{top}</li>}
             {entries.map((e, k) => <li key={e.item.id}><Row entry={e} first={k === 0} {...rest} /></li>)}
           </ul>
         ) : (

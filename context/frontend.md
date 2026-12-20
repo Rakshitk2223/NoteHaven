@@ -275,7 +275,8 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
   `history-labels.ts` (pure), `picker-utils.ts`. `import/`: `apply.ts`, `weekly-apply.ts`, `import-inputs.ts`,
   `selection.ts` (pure), `useBackupGate.ts` + `BackupNote` (the shared backup gate). `link/`: `AutoMatched`,
   `LinkQueue`, `useLinkRun`, `useLinkApprove`, `apply-links.ts`, `link-data.ts`, `MatchCompare`,
-  `match-signals.ts` (pure). Gone with the old page (2026-12-02): `MediaTracker`, `LibraryGrid`,
+  `match-signals.ts` (pure). `stats/`: `WeekInMedia` (the "This week" line atop Up next, opening Week / Month / Year
+  stats; read-only from `media_progress_log`), `useMediaStats`, `week-stats.ts` (pure). Gone with the old page (2026-12-02): `MediaTracker`, `LibraryGrid`,
   `MediaDetailView`/`Panel`, `MediaEditForm`, `LogSheet`, `SourcePicker`, `UpdatesView`, the rails, `sniff`.
 - **`recipes/`:** `DictateParse`, `PantryPanel`. **`settings/`:** `primitives.tsx`.
 - **`vault/`:** `VaultFileCard`, `VaultFolderCard`, `FilePreviewModal`, `MoveToFolderDialog`, `DuplicateResolveDialog`.
