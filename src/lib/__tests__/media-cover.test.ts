@@ -279,6 +279,24 @@ describe('setCover / setCovers (the one writer)', () => {
     expect(tracker.get(1)).toMatchObject({ cover_image: ANILIST_MANGA, cover_origin: 'source', cover_pinned: false });
   });
 
+  it('keepPin (move to storage): a pinned cover becomes its own copy and stays pinned; Undo puts the outside link back while still pinned', async () => {
+    const COPY = 'https://proj.supabase.co/storage/v1/object/public/media-covers/' + 'c'.repeat(64) + '.jpg';
+    seed(base({ type: 'Series', cover_image: TMDB, cover_origin: 'manual', cover_pinned: true }));
+    // without keepPin, or to anything but one of his copies, a pinned cover is never written
+    expect((await setCovers([{ id: 1, url: COPY, origin: 'manual', expect: TMDB }])).skipped[1]).toBe('pinned');
+    expect((await setCovers([{ id: 1, url: UNKNOWN, origin: 'manual', expect: TMDB }], { keepPin: true })).skipped[1]).toBe('pinned');
+    const res = await setCovers([{ id: 1, url: COPY, origin: 'manual', expect: TMDB }], { keepPin: true });
+    expect(res.written).toEqual([1]);
+    expect(tracker.get(1)).toMatchObject({ cover_image: COPY, cover_origin: 'manual', cover_pinned: true });
+    expect(journal[0]).toMatchObject({ before: { cover_image: TMDB, cover_pinned: true }, after: { cover_image: COPY, cover_pinned: true } });
+    const entry = { media_id: 1, op: 'update' as const, before: journal[0].before as Row, after: journal[0].after as Row };
+    tracker.set(1, { ...tracker.get(1)!, cover_pinned: false });   // he unpinned it since: Undo leaves it
+    expect(await restoreEntry(entry, 'cover', 'u')).toBe('skipped');
+    tracker.set(1, { ...tracker.get(1)!, cover_pinned: true });
+    expect(await restoreEntry(entry, 'cover', 'u')).toBe('restored');
+    expect(tracker.get(1)).toMatchObject({ cover_image: TMDB, cover_pinned: true });
+  });
+
   it('Undo restores the old cover, but not once he has pinned the new one', async () => {
     seed(base({ cover_image: TMDB }));
     await setCover(1, ANILIST_MANGA, 'source', { expect: TMDB });

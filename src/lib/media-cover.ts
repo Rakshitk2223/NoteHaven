@@ -18,7 +18,7 @@
 // automatic. Import lazily (it pulls in the Supabase client).
 
 import { supabase } from '@/integrations/supabase/client';
-import { coverVerdict, isReadingType, type CoverOrigin, type CoverVerdict } from '@/lib/cover-medium';
+import { coverVerdict, isOwnCoverCopy, isReadingType, type CoverOrigin, type CoverVerdict } from '@/lib/cover-medium';
 import { newBatchId, writeJournal, type BulkKind, type JournalEntry } from '@/lib/media-bulk';
 import { readSourceMeta } from '@/lib/media-link';
 import { fetchSourceDetail, searchSources, type MediaSource, type TrackerType } from '@/lib/media-sources';
@@ -253,9 +253,15 @@ export class CoverJournalError extends Error {
  * guarded write and the same journal entry, so no link replaces it again and
  * the batch's Undo unpins it as it puts the previous cover back (and leaves
  * a row alone once he has unpinned or changed it since).
+ *
+ * `journal.keepPin` (moving covers into his storage): a PINNED cover may be swapped for
+ * its copy in his storage (the same picture, so it stays pinned; the new url must be one
+ * of his copies). The entry records cover_pinned: true on both sides, so Undo puts the
+ * outside link back only while it's still pinned and still the copy.
  */
-export async function setCovers(changes: CoverChange[], journal: { batchId?: string; kind?: BulkKind; pin?: boolean } = {}): Promise<CoverWriteResult> {
+export async function setCovers(changes: CoverChange[], journal: { batchId?: string; kind?: BulkKind; pin?: boolean; keepPin?: boolean } = {}): Promise<CoverWriteResult> {
   const pin = !!journal.pin;
+  const keepPin = !!journal.keepPin;
   const uid = await sessionUserId();
   const rows = await readRows([...new Set(changes.map((c) => c.id))]);
   const skipped: Record<number, CoverWriteReason> = {};
@@ -263,24 +269,24 @@ export async function setCovers(changes: CoverChange[], journal: { batchId?: str
   const unchanged: number[] = [];
   let batchId: string | null = journal.batchId ?? null;
 
-  let chunk: Array<{ c: CoverChange; before: CoverRow }> = [];
+  let chunk: Array<{ c: CoverChange; before: CoverRow; held: boolean }> = [];
   const flush = async () => {
     if (!chunk.length) return;
     batchId ??= newBatchId();
     // cover_pinned: false sits in `after`, so Undo's guard also requires the row
     // to be unpinned: pinning the cover afterwards makes it his, and Undo leaves it.
-    const entries: JournalEntry[] = chunk.map(({ c, before }) => ({
+    const entries: JournalEntry[] = chunk.map(({ c, before, held }) => ({
       media_id: c.id,
       op: 'update',
-      before: { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null, cover_pinned: false },
-      after: { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, cover_pinned: pin },
+      before: { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null, cover_pinned: held },
+      after: { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, cover_pinned: pin || held },
     }));
     try {
       await writeJournal(batchId, journal.kind ?? 'cover', entries);
     } catch (e) {
       // This chunk can't be undone → put it back (guarded on what we wrote) and stop.
-      for (const { c, before } of chunk) {
-        await casWrite(uid, c.id, { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null, ...(pin ? { cover_pinned: false } : {}) }, c.url, c.url === null ? null : c.origin, pin)
+      for (const { c, before, held } of chunk) {
+        await casWrite(uid, c.id, { cover_image: before.cover_image ?? null, cover_origin: before.cover_origin ?? null, ...(pin && !held ? { cover_pinned: false } : {}) }, c.url, c.url === null ? null : c.origin, pin || held)
           .catch(() => false);
       }
       throw new CoverJournalError({ batchId: written.length ? batchId : null, written: [...written], skipped, unchanged }, e);
@@ -292,12 +298,14 @@ export async function setCovers(changes: CoverChange[], journal: { batchId?: str
   for (const c of changes) {
     const row = rows.get(c.id);
     if (!row) { skipped[c.id] = 'not-found'; continue; }
-    if (row.cover_pinned) { skipped[c.id] = 'pinned'; continue; }
+    // A pinned cover is his; only its own copy into his storage may replace it (keepPin).
+    const held = !!row.cover_pinned;
+    if (held && !(keepPin && c.url !== null && isOwnCoverCopy(c.url))) { skipped[c.id] = 'pinned'; continue; }
     if ((row.cover_image ?? null) !== c.expect) { skipped[c.id] = 'changed'; continue; }
     if (!acceptCover(c.url, row.type, c.origin)) { skipped[c.id] = 'rejected'; continue; }
     if ((row.cover_image ?? null) === c.url && row.cover_origin === c.origin) { unchanged.push(c.id); continue; } // nothing to do
-    const ok = await casWrite(uid, c.id, { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, ...(pin ? { cover_pinned: true } : {}) }, c.expect);
-    if (ok) chunk.push({ c, before: row }); else skipped[c.id] = 'changed';
+    const ok = await casWrite(uid, c.id, { cover_image: c.url, cover_origin: c.url === null ? null : c.origin, ...(pin ? { cover_pinned: true } : {}) }, c.expect, undefined, held);
+    if (ok) chunk.push({ c, before: row, held }); else skipped[c.id] = 'changed';
     if (chunk.length >= COVER_JOURNAL_CHUNK) await flush();
   }
   await flush();
