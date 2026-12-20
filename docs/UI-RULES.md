@@ -155,7 +155,9 @@ Phone          [☰]   Title   [primary as an icon, or ⋯]
   - Title (`text-h2`, verb + noun, sentence case: "Add entry"), then an optional one-line
     description, then the body, then the footer.
   - **Footer:** Cancel (`ghost`), then the primary (`default`) on the right. On a phone the footer
-    stacks full width with the primary on top (`DialogFooter` already does this).
+    stacks full width with the primary on top (`DialogFooter` already does this). `DialogFooter` is
+    sticky: in a form taller than the screen it stays at the dialog's bottom edge on an opaque band,
+    so Save is never below the fold. Put the actions in it, not in a plain div at the end.
   - Never use a full-width lone submit button with no Cancel.
   - Enter submits and Esc cancels. Autofocus the first field.
   - Opened from a ⋯ menu item: `ui/dropdown-menu` hands focus to the new dialog's first field

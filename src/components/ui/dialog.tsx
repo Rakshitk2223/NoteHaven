@@ -97,6 +97,12 @@ const DialogFooter = ({
     className={cn(
       // Cancel, then the primary on the right; on a phone they stack with the primary on top (UI-RULES §6).
       "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+      // Sticky to the dialog's bottom edge, so Save stays on screen in a long form (an iPad in
+      // landscape). It spans the surface's padding (px-4 / sm:p-6 and the phone's safe-area bottom)
+      // with an opaque background, so fields scroll under it, never through it. Sticky insets count
+      // from inside the scroller's padding, so `bottom` is minus that padding: flush with the edge.
+      "sticky -bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-[calc(1.25rem+env(safe-area-inset-bottom))] border-t border-border bg-popover px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
+      "sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6",
       className
     )}
     {...props}
