@@ -29,6 +29,7 @@ import { NotesList } from "@/components/notes/NotesList";
 import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
 import { useListQuery } from "@/hooks/use-list-query";
 import { fetchUserTags, fetchNoteTags, setNoteTags, createTag, type Tag } from "@/lib/tags";
+import { fetchNoteRows, NOTES_KEY, UNSAVED_KEY } from "@/lib/notes-data";
 import {
   groupNotes, noteDateLabel, notebooksOf, wordCountOf, readLastNote, writeLastNote, readNotebook, writeNotebook,
   NOTE_COLOURS,
@@ -78,7 +79,6 @@ interface FailedSave {
   /** Server updated_at the edit was made on top of — restore only if unchanged. */
   baseUpdatedAt: string | null;
 }
-const UNSAVED_KEY = 'notehaven_unsaved_notes_v1';
 function readUnsaved(): FailedSave[] {
   try {
     const raw = localStorage.getItem(UNSAVED_KEY);
@@ -109,8 +109,6 @@ function loadIntoEditor(editor: Editor, html: string, keepCaret = false) {
 
 // HTML-only persistence: any legacy markdown handling removed
 
-/** The Notes list in the query cache (one key; nothing persisted to disk). */
-const NOTES_KEY = ['notes', 'list'] as const;
 
 // ── Deleting with Undo ───────────────────────────────────────────────────────
 // A deleted note leaves the list at once; its row (with its tags and share link) is
@@ -359,24 +357,8 @@ const Notes = () => {
 
   // The list's query function. Runs on every visit (behind the cached copy).
   const loadNotes = async (): Promise<Note[]> => {
-      // Tags come embedded in the same request — this used to be a second, sequential
-      // `note_tags … .in('note_id', <every id>)` round trip whose error was ignored (P-01).
-      const { data, error } = await supabase
-        .from('notes')
-        .select('*, note_tags(tags(*))')
-        .order('is_pinned', { ascending: false })
-        .order('updated_at', { ascending: false });
-
-      if (error) {
-        throw error;
-      }
-
-      let loaded: Note[] = (data || []).map(({ note_tags, ...note }) => ({
-        ...note,
-        tags: ((note_tags ?? []) as unknown as { tags: Tag | null }[])
-          .map((nt) => nt.tags)
-          .filter((t): t is Tag => !!t),
-      }));
+      // The read itself is shared with the route warm-up (lib/notes-data); throws on error.
+      let loaded = await fetchNoteRows<Note>();
 
       // Re-apply saves that failed before the page was left (UX-48) — only onto notes
       // the server hasn't changed since; anything else is parked, not applied.

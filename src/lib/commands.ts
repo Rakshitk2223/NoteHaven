@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import type { PromptLike } from '@/lib/project-items';
 
 // Commands share the snippet_folders "project" layer with code snippets —
 // a project is defined once and holds both env files and its commands.
@@ -21,6 +22,19 @@ export interface Command {
 
 /** Category shown for commands whose `category` is NULL/empty. */
 export const UNCATEGORIZED = 'General';
+
+/** The Saved text (prompts) rows a project view needs. Its own key under 'prompts', so the Saved
+ *  text tab's invalidations refresh it too. Exported for route-prefetch, which warms it in memory. */
+export const PROJECT_PROMPTS_KEY = ['prompts', 'project-view'] as const;
+
+export async function fetchProjectPrompts(): Promise<PromptLike[]> {
+  const { data, error } = await supabase
+    .from('prompts')
+    .select('id, title, prompt_text, category, is_pinned, is_favorited, created_at')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
 
 export async function fetchCommands(): Promise<Command[]> {
   const { data, error } = await supabase

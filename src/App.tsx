@@ -18,7 +18,7 @@ import { getStoredMode, resolveMode, getCachedPrefs, applyPreferencesToDOM } fro
 import { supabase } from "@/integrations/supabase/client";
 import { AuroraBackdrop } from "@/components/AuroraBackdrop";
 import { RouteFallback } from "@/components/RouteFallback";
-import { prefetchWhenIdle } from "@/lib/route-prefetch";
+import { prefetchWhenIdle, setPrefetchClient, warmRouteData } from "@/lib/route-prefetch";
 import { CommandPalette } from "@/components/CommandPalette";
 
 // Auth/landing routes load eagerly (tiny, first paint). Everything behind auth
@@ -87,6 +87,7 @@ const queryClient = new QueryClient({
     },
   },
 });
+setPrefetchClient(queryClient);
 
 // Signing out must drop every cached query. Query keys carry no user id, so the
 // next account to sign in on this browser was served the previous account's
@@ -151,7 +152,11 @@ const AppInner = () => {
   // Warm his four daily pages once he's signed in: hover prefetch never fires on a phone.
   useEffect(() => {
     void supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) prefetchWhenIdle(['/media', '/library', '/notes', '/vault']);
+      if (!session) return;
+      // The page he opened starts its data now, alongside its chunk (a cold /media waited ~1.9 s for
+      // MediaNext's chunks before asking for the wall). Then his daily pages warm after the first render.
+      warmRouteData(window.location.pathname);
+      prefetchWhenIdle(['/media', '/library', '/notes', '/vault']);
     });
   }, []);
   // Suspense sits OUTSIDE the keyed div. Inside it, every route change mounted a

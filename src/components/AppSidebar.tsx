@@ -254,7 +254,8 @@ const AppSidebar = () => {
     const el = navRef.current;
     if (!el) return;
     const check = () => setNavMore(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
-    check();
+    // No first check() here: reading scrollHeight mid-render forced a full layout (~50 ms at 4× CPU on a
+    // repeat open). The observer's first callback, which runs after layout, does the first check.
     const ro = new ResizeObserver(check);
     ro.observe(el);
     el.addEventListener('scroll', check, { passive: true });

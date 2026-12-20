@@ -4,7 +4,16 @@
  * it's already in cache by the time they click — turning the lazy-load pause
  * into an instant transition. Vite dedupes these against App.tsx's own
  * import()s, so we just warm the same chunk.
+ *
+ * His daily pages' DATA is warmed too (warmRouteData), in memory only: the same query keys and
+ * fetchers the pages use, so their first visit paints at once instead of waiting one round trip.
+ * Nothing here writes to disk (the Media wall's own IndexedDB copy is lib/query-persist's).
  */
+import type { QueryClient } from "@tanstack/react-query";
+// Already in the entry chunk (the ⌘K palette reads them), so static: a dynamic import() would split nothing.
+import { fetchCommands, fetchProjectPrompts, PROJECT_PROMPTS_KEY } from "@/lib/commands";
+import { fetchFolders } from "@/lib/codeSnippets";
+
 const loaders: Record<string, () => Promise<unknown>> = {
   "/dashboard": () => import("@/pages/Dashboard"),
   "/calendar": () => import("@/pages/Calendar"),
@@ -24,6 +33,34 @@ const loaders: Record<string, () => Promise<unknown>> = {
   "/bucket-list": () => import("@/pages/BucketList"),
   "/tags": () => import("@/pages/TagsIndex"),
 };
+
+/** The app's QueryClient, handed over by App.tsx (data warm-ups need it). */
+let client: QueryClient | null = null;
+export function setPrefetchClient(qc: QueryClient): void { client = qc; }
+
+/** Data each route reads first, fetched with the route's own keys and fetchers (memory only). */
+const dataWarmers: Record<string, (qc: QueryClient) => Promise<unknown>> = {
+  "/media": (qc) => import("@/hooks/media/useWallLibrary").then((m) => m.prefetchWall(qc)),
+  "/library": (qc) => Promise.all([
+    qc.prefetchQuery({ queryKey: ["commands"], queryFn: fetchCommands }),
+    qc.prefetchQuery({ queryKey: ["snippetFolders"], queryFn: fetchFolders }),
+    qc.prefetchQuery({ queryKey: PROJECT_PROMPTS_KEY, queryFn: fetchProjectPrompts }),
+  ]),
+  // Not while a failed save is parked: the page's own read re-applies it, a warm copy wouldn't.
+  "/notes": (qc) => import("@/lib/notes-data").then((n) => (n.hasParkedNoteSaves() ? undefined
+    : qc.prefetchQuery({ queryKey: n.NOTES_KEY, queryFn: () => n.fetchNoteRows(), retry: 0 }))),
+};
+
+const warmed = new Set<string>();
+
+/** Start a route's first data read now (signed in only: the caller checks). Once per path per app load;
+ *  prefetchQuery skips data that's already cached and fresh. */
+export function warmRouteData(path: string): void {
+  const warm = dataWarmers[path];
+  if (!client || !warm || warmed.has(path)) return;
+  warmed.add(path);
+  warm(client).catch(() => warmed.delete(path));
+}
 
 const prefetched = new Set<string>();
 
@@ -47,7 +84,7 @@ const SETTLE_MS = 1500;
  * Safari has no requestIdleCallback: a short timeout stands in.
  */
 export function prefetchWhenIdle(paths: string[]): void {
-  const run = () => paths.forEach(prefetchRoute);
+  const run = () => paths.forEach((p) => { prefetchRoute(p); warmRouteData(p); });
   const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
   const idle = () => {
     if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(run, { timeout: 2000 });

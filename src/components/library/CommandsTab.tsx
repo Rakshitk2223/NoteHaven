@@ -34,8 +34,9 @@ import { fetchFolders, createFolder, type SnippetFolder } from '@/lib/codeSnippe
 import {
   type Command,
   fetchCommands, createCommand, updateCommand, deleteCommand, reorderCommands,
+  fetchProjectPrompts, PROJECT_PROMPTS_KEY,
 } from '@/lib/commands';
-import { mergeProjectItems, type ProjectItem, type PromptLike } from '@/lib/project-items';
+import { mergeProjectItems, type ProjectItem } from '@/lib/project-items';
 import {
   copyKey, markCopied, readCopied, readProject, readSort, writeProject, writeSort, type LibrarySort,
 } from '@/lib/library-recent';
@@ -68,17 +69,6 @@ const emptyForm = (folderId: number | null = null): CommandFormState => ({
   open: false, id: null, label: '', command: '', category: '', description: '', folder_id: folderId,
 });
 
-// The Saved text (prompts) rows a project view needs. Its own key under 'prompts',
-// so the Saved text tab's invalidations refresh it too.
-async function fetchProjectPrompts(): Promise<PromptLike[]> {
-  const { data, error } = await supabase
-    .from('prompts')
-    .select('id, title, prompt_text, category, is_pinned, is_favorited, created_at')
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return data || [];
-}
-
 interface ProjectSummary {
   id: number;
   name: string;
@@ -103,7 +93,7 @@ export const CommandsTab = () => {
     queryFn: fetchFolders,
   });
   const { data: prompts = [], isLoading: promptsLoading } = useQuery({
-    queryKey: ['prompts', 'project-view'],
+    queryKey: PROJECT_PROMPTS_KEY,
     queryFn: fetchProjectPrompts,
     refetchOnMount: 'always', // cheap, and the Saved text tab edits these behind our back
   });

@@ -193,7 +193,7 @@ items appended automatically.
 | `calendar.ts` | event colour / label / icon maps, grouping by date | — |
 | `category-init.ts` | seed default ledger and subscription categories once per account | `ledger_categories`, `subscription_categories`, `user_preferences` (seed flag) |
 | `codeSnippets.ts` | snippets and project folders, supported languages, tag wiring; re-exports the secret masking | `code_snippets`, `code_snippet_tags`, `snippet_folders` |
-| `commands.ts` | Commands tab CRUD and reorder (projects = `snippet_folders`) | `commands` |
+| `commands.ts` | Commands tab CRUD and reorder (projects = `snippet_folders`); `fetchProjectPrompts` (a project's Saved text, `PROJECT_PROMPTS_KEY`) | `commands`, `prompts` |
 | `dashboard.ts` | widget types, metadata, default layout, load / save / reset | `user_preferences` (`dashboard_widgets`) |
 | `date-utils.ts` | local `YYYY-MM-DD` helpers: `dateToYMD`, `parseYMD`, `formatDateForDisplay`, `formatDateDDMMYYYY`, `isToday`, `addDays` | — |
 | `cover-copy.ts` | pure E2 save rule: `urlToSave` (copy → storage URL; action unreachable → the original unless copy-only; other failures → nothing) and `COPY_FAILURE_TEXT` | — |
@@ -220,7 +220,8 @@ items appended automatically.
 | `recipe-parse.ts` | free-text → recipe parser (pure) | — |
 | `recipes.ts` | recipes and folders, TheMealDB search / import, image suggestions | `recipes`, `recipe_folders`; TheMealDB; Openverse |
 | `restore.ts` | JSON-backup restore: inserts new rows parents-first, remaps every FK and tag link through old → new ids, maps natural-key clashes onto existing rows; never updates or deletes; skips Vault and `user_preferences` | every restorable user table |
-| `route-prefetch.ts` | `prefetchRoute`: warm a lazy route chunk on nav hover / focus; `prefetchWhenIdle`: warm his daily pages 1.5 s after the load event (not during the first render) | — |
+| `route-prefetch.ts` | `prefetchRoute`: warm a lazy route chunk on nav hover / focus; `prefetchWhenIdle`: warm his daily pages 1.5 s after the load event (not during the first render); `warmRouteData`: their first data read in memory with the pages' own keys (Media `prefetchWall`, Library commands / projects / project Saved text, Notes unless a failed save is parked), and the opened page's at boot beside its chunk | — |
+| `notes-data.ts` | The Notes list read (`fetchNoteRows`), `NOTES_KEY`, the parked-saves key, shared by Notes and the warm-up | `notes`, `note_tags` |
 | `secret-mask.ts` | pure secret masking: the snippet viewer, Library rows and list previews (`maskPreviewText`), and `secretRanges` (the same rules as offsets) for the Notes editor's blur (`components/notes/secret-blur.ts`, a Tiptap decoration: display only, a secret shows once the caret goes into it, until the note is switched) | — |
 | `subscriptions.ts` | subscriptions and categories, renewal maths, summary, status labels; `getUpcomingRenewals` (Dashboard) | `subscriptions`, `subscription_categories`; RPC `get_upcoming_renewals` |
 | `tachimanga/*` | the reader-backup import: `types.ts` (contract, types only), `parse.ts` (main thread: size check, Worker), `parse.worker.ts` + `parse-core.ts` (sql.js over the backup's one `.db`; tables and columns discovered, not assumed; read-only), `plan.ts` (**pure** planner, `IMPORT_MATCH_MIN` 0.95 / `IMPORT_REVIEW_MIN` 0.8 / `IMPORT_NEAR_TIE` 0.05), `limits.ts`. `__fixtures__/make-fixture.ts` builds synthetic `[audit]` backups | — (the apply step lives in `components/media/import/`) |
