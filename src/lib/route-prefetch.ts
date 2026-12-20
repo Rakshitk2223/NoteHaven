@@ -36,14 +36,24 @@ export function prefetchRoute(path: string): void {
   loader().catch(() => prefetched.delete(path));
 }
 
+/** How long after the window's load event the warm-up waits, so the page he opened renders first. */
+const SETTLE_MS = 1500;
+
 /**
- * Prefetch a few routes once the browser is idle after first paint. Hover/focus
- * prefetch never fires on a phone or iPad, so his daily pages are warmed here.
- * Safari has no requestIdleCallback: fall back to a short timeout.
+ * Warm a few routes once the page he opened has rendered. Hover/focus prefetch never fires on a phone or
+ * iPad, so his daily pages are warmed here. Waits for the load event plus SETTLE_MS, then the next idle
+ * moment: started at the first idle moment, the warm-up (Notes pulls in the ~90 KB gz editor) shared the
+ * connection and the main thread with the opening page's own chunks and first render.
+ * Safari has no requestIdleCallback: a short timeout stands in.
  */
 export function prefetchWhenIdle(paths: string[]): void {
   const run = () => paths.forEach(prefetchRoute);
   const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
-  if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(run, { timeout: 4000 });
-  else window.setTimeout(run, 1500);
+  const idle = () => {
+    if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(run, { timeout: 2000 });
+    else window.setTimeout(run, 200);
+  };
+  const start = () => window.setTimeout(idle, SETTLE_MS);
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
 }

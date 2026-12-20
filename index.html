@@ -34,10 +34,9 @@
       })();
     </script>
 
-    <!-- Inter (variable) — the UI font -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Inter (variable) — the UI font, self-hosted (@font-face in src/index.css). Preloaded so text
+         doesn't wait for the CSS to name it; latin-ext loads only when a page needs it. -->
+    <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <meta property="og:title" content="NoteHaven - Your Personal Sanctuary" />
     <meta property="og:description" content="Your personal sanctuary for notes, tasks, and AI prompts" />

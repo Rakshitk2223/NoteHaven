@@ -220,7 +220,7 @@ items appended automatically.
 | `recipe-parse.ts` | free-text → recipe parser (pure) | — |
 | `recipes.ts` | recipes and folders, TheMealDB search / import, image suggestions | `recipes`, `recipe_folders`; TheMealDB; Openverse |
 | `restore.ts` | JSON-backup restore: inserts new rows parents-first, remaps every FK and tag link through old → new ids, maps natural-key clashes onto existing rows; never updates or deletes; skips Vault and `user_preferences` | every restorable user table |
-| `route-prefetch.ts` | `prefetchRoute`: warm a lazy route chunk on nav hover / focus | — |
+| `route-prefetch.ts` | `prefetchRoute`: warm a lazy route chunk on nav hover / focus; `prefetchWhenIdle`: warm his daily pages 1.5 s after the load event (not during the first render) | — |
 | `secret-mask.ts` | pure secret masking: the snippet viewer, Library rows and list previews (`maskPreviewText`), and `secretRanges` (the same rules as offsets) for the Notes editor's blur (`components/notes/secret-blur.ts`, a Tiptap decoration: display only, a secret shows once the caret goes into it, until the note is switched) | — |
 | `subscriptions.ts` | subscriptions and categories, renewal maths, summary, status labels; `getUpcomingRenewals` (Dashboard) | `subscriptions`, `subscription_categories`; RPC `get_upcoming_renewals` |
 | `tachimanga/*` | the reader-backup import: `types.ts` (contract, types only), `parse.ts` (main thread: size check, Worker), `parse.worker.ts` + `parse-core.ts` (sql.js over the backup's one `.db`; tables and columns discovered, not assumed; read-only), `plan.ts` (**pure** planner, `IMPORT_MATCH_MIN` 0.95 / `IMPORT_REVIEW_MIN` 0.8 / `IMPORT_NEAR_TIE` 0.05), `limits.ts`. `__fixtures__/make-fixture.ts` builds synthetic `[audit]` backups | — (the apply step lives in `components/media/import/`) |
@@ -303,7 +303,7 @@ Fix match is open: the "In library" marks), `['mediaBulkLatest']` (the newest un
 - **Tokens:** HSL CSS variables on `:root` and `.dark` in `src/index.css`, mapped in `tailwind.config.ts`
   (`hsl(var(--x))`, plus `shadow-glow*`). Aurora adds `--accent-2[-hover]`, `--glow`,
   `--gradient-brand[-soft]`, `--glow-sm/md/lg` (the glow tokens remain for focus and legacy call sites;
-  UI-RULES §3 keeps glow off buttons, cards and icons). Font: Inter (Google Fonts). `tailwind.config.ts`
+  UI-RULES §3 keeps glow off buttons, cards and icons). Font: Inter, self-hosted (`public/fonts`, variable latin + latin-ext, `@font-face` in `index.css`, latin preloaded in `index.html`; no Google Fonts request). `tailwind.config.ts`
   adds a `touch:` variant (`@media (pointer: coarse)`) and makes `text-xs` `max(0.75rem, 12px)`.
 - **Utilities** (`index.css`; `.gradient-text` is retired from titles and numbers by UI-RULES §3):
   `.gradient-text[-soft]`, `.bg-gradient-brand[-soft]`, `.zen-card`,
@@ -375,8 +375,8 @@ before an automatic update reload so the toast shows once).
   (recharts / d3), `motion`, `icons`, `supabase`, `query` and `react-vendor`.
 - **PWA** (`vite-plugin-pwa`): `autoUpdate`, `injectRegister: false` (registration and update checks are
   `lib/app-update.ts`); dark `#141414` theme and background colours; Workbox
-  precaches the build (except the import's `parse.worker-*.js`, fetched only when used) and runtime-caches Google Fonts (CacheFirst, 1 year)
-  only: no Supabase runtime cache (removed, UX-35).
+  precaches the build, the Inter files included (except the import's `parse.worker-*.js`, fetched only when used), and has no runtime
+  cache at all: the Supabase one was removed (UX-35).
 - **TypeScript:** `tsconfig.app.json` covers `src/` and is loose (`strict: false`). The root
   `tsconfig.json` only holds references (`files: []`), so run `npm run typecheck`, not bare `tsc`.
 - **ESLint** (`eslint.config.js`, flat config): JS + typescript-eslint recommended, react-hooks

@@ -68,20 +68,7 @@ export default defineConfig(({ mode }) => ({
         globIgnores: ['**/parse.worker-*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-cache',
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365 // 1 year
-              },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
-            }
-          }
+          // Inter is self-hosted (public/fonts, precached by globPatterns), so there is no Google Fonts cache.
           // No Supabase runtime cache (UX-35). It kept every API GET — private rows,
           // /auth/v1/user, Vault files — in Cache Storage after logout, keyed by URL
           // only, and its 10 s NetworkFirst timeout turned a slow network into a

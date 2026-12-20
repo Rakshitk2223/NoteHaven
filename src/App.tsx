@@ -122,6 +122,8 @@ const AppInner = () => {
     // Drop the Supabase API responses the old service worker runtime-cached
     // (UX-35). Cache Storage only — never user data in the database.
     if ('caches' in window) caches.delete('supabase-api-cache').catch(() => undefined);
+    // Inter is self-hosted now; the old Google Fonts runtime cache is dead weight.
+    if ('caches' in window) caches.delete('google-fonts-cache').catch(() => undefined);
 
     const savedColorTheme = getCurrentTheme();
     const apply = () => {

@@ -304,7 +304,7 @@ const AppSidebar = () => {
                 aria-expanded={!isCollapsed}
                 className="flex min-w-0 items-center gap-2.5 rounded-lg p-1 -m-1 touch:min-h-[44px] touch:min-w-[44px] transition-[background-color,transform] duration-fast ease-out-soft hover:bg-secondary/60 active:scale-[0.96] active:duration-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <img src="/icon-512.png" alt="" className="h-[36px] w-[36px] flex-shrink-0 rounded-xl object-cover shadow-glow ring-1 ring-white/10" />
+                <img src="/icon-192.png" alt="" className="h-[36px] w-[36px] flex-shrink-0 rounded-xl object-cover shadow-glow ring-1 ring-white/10" />
                 <span className={cn(
                   "font-heading font-bold text-lg gradient-text-soft truncate",
                   isCollapsed && "lg:hidden"

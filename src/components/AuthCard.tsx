@@ -23,7 +23,7 @@ export function AuthCard({ title, description, children, footer, documentTitle }
     <main className="relative z-10 flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-[400px]">
         <div className="rounded-lg border border-border bg-card p-6 sm:p-8">
-          <img src="/icon-512.png" alt="NoteHaven" className="mb-6 h-12 w-12 rounded-md object-cover" />
+          <img src="/icon-192.png" alt="NoteHaven" className="mb-6 h-12 w-12 rounded-md object-cover" />
           <h1 className="text-h1 font-heading text-foreground">{title}</h1>
           {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
           {children && <div className="mt-6">{children}</div>}
